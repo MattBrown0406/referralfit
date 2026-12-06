@@ -452,6 +452,16 @@ assert.match(source, /supabase\.from\('partners'\)\.select\('\*'\)/, 'snapshot r
 // field added on one side without the other fails here rather than at runtime
 // (the RPC rejects unknown keys outright).
 const directorySource = await readFile(new URL('../src/lib/directory.ts', import.meta.url), 'utf8');
+// The newest migration that (re)defines the allowlist is the live one
+// (first 20260928170000_claimed_listings_authoritative.sql; stay prices were
+// added in 20261206100000_stay_length_price.sql).
+const { readdir: readDirectory } = await import('node:fs/promises');
+const migrationFiles = (await readDirectory(new URL('../supabase/migrations/', import.meta.url))).filter((file) => file.endsWith('.sql')).sort();
+let fieldsMigration = '';
+for (const file of migrationFiles) {
+  const sql = await readFile(new URL(`../supabase/migrations/${file}`, import.meta.url), 'utf8');
+  if (/FUNCTION public\.org_directory_profile_fields\(\)/.test(sql)) fieldsMigration = sql;
+}
 const claimedMigration = await readFile(
   new URL('../supabase/migrations/20260928170000_claimed_listings_authoritative.sql', import.meta.url),
   'utf8',
@@ -459,7 +469,7 @@ const claimedMigration = await readFile(
 const clientFieldsMatch = directorySource.match(/export const ORG_DIRECTORY_PROFILE_FIELDS = \[([\s\S]*?)\] as const;/);
 assert.ok(clientFieldsMatch, 'directory.ts must export ORG_DIRECTORY_PROFILE_FIELDS');
 const clientFields = [...clientFieldsMatch[1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
-const dbFieldsMatch = claimedMigration.match(/FUNCTION public\.org_directory_profile_fields\(\)[\s\S]*?SELECT ARRAY\[([\s\S]*?)\]\s*\$\$;/);
+const dbFieldsMatch = fieldsMigration.match(/FUNCTION public\.org_directory_profile_fields\(\)[\s\S]*?SELECT ARRAY\[([\s\S]*?)\]\s*\$\$;/);
 assert.ok(dbFieldsMatch, 'migration must define org_directory_profile_fields()');
 const dbFields = [...dbFieldsMatch[1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
 assert.deepEqual(clientFields, dbFields, 'client profile payload fields must match the database allowlist');

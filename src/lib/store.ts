@@ -39,6 +39,7 @@ import type {
   Referral,
   ReferralMatch,
 } from '../data';
+import { stayPriceFromRow } from './directory-submission';
 import type { PlacementCandidate } from './matching';
 
 // ─── Types ──────────────────────────────────────────────────────────────────
@@ -1847,6 +1848,8 @@ type PartnerRow = {
   email: string | null;
   website: string | null;
   monthly_cost: number | null;
+  stay_cost?: number | null;
+  stay_days?: number | null;
   insurance_networks: unknown;
   cash_min: number | null;
   cash_max: number | null;
@@ -2030,6 +2033,7 @@ function mapPartnerRow(row: PartnerRow, balance: BalanceRow | undefined): Partne
     email: row.email || '',
     website: row.website || undefined,
     monthlyCost: toNumber(row.monthly_cost) || toNumber(row.cash_max) || toNumber(row.cash_min),
+    ...stayPriceFromRow(row),
     insuranceNetworks: sanitizeInsuranceNetworks(row.insurance_networks, row.insurance || []),
     cashMin: toNumber(row.cash_min),
     cashMax: toNumber(row.cash_max),
@@ -2230,6 +2234,11 @@ function partnerToRow(partner: Partner): Record<string, unknown> {
     email: partner.email,
     website: partner.website || null,
     monthly_cost: partner.monthlyCost ?? partner.cashMax ?? partner.cashMin ?? 0,
+    // Always sent (null when there is none): updates send only changed
+    // columns, so a stay that is dropped or replaced reaches the server even
+    // when the 30-day figure is unchanged (20261206100000_stay_length_price).
+    stay_cost: partner.stayCost && partner.stayDays ? partner.stayCost : null,
+    stay_days: partner.stayCost && partner.stayDays ? partner.stayDays : null,
     insurance_networks: partner.insuranceNetworks || {},
     // Keep legacy clients coherent while the monthly-cost UI rolls out.
     cash_min: partner.monthlyCost ?? partner.cashMin ?? 0,
@@ -3229,11 +3238,20 @@ export async function createPartner(partner: Partner, expectedUserId: string): P
   await runOrQueue(expectedUserId, { kind: 'partner.insert', row }, (userId) => supabase.from('partners').insert({ ...row, owner_id: userId }));
 }
 
+const PRICE_COLUMNS = ['monthly_cost', 'stay_cost', 'stay_days', 'cash_min', 'cash_max'] as const;
+
 export async function updatePartner(partner: Partner, expectedUserId: string): Promise<void> {
   const row = partnerToRow(partner);
   const before = await savedRow(expectedUserId, (snapshot) => snapshot.partners.find((item) => safeId(item.id) === row.id));
   const patch = changedColumns(withoutId(row), before ? withoutId(partnerToRow(before)) : null);
   if (!Object.keys(patch).length) return; // nothing changed since the saved copy
+  // The price is one value in five columns: the server works monthly_cost out
+  // from the stay, so half a price laid over a row that moved since (a
+  // listing's new stay, a teammate's edit) would make a price nobody chose.
+  // Any change to one sends them all.
+  if (PRICE_COLUMNS.some((column) => column in patch)) {
+    for (const column of PRICE_COLUMNS) if (column in row) patch[column] = row[column];
+  }
   await runOrQueue(expectedUserId, { kind: 'partner.update', id: safeId(partner.id) as string, patch }, (_userId, orgId) =>
     supabase.from('partners').update(patch).eq('id', safeId(partner.id)).eq('org_id', orgId).select('id'));
 }

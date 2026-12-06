@@ -35,6 +35,16 @@ const {
   directoryTextIsBlank,
   hasDirectoryType,
   isIndividualProfessional,
+  STAY_LENGTHS,
+  stayLengthLabel,
+  stayPriceMonthly,
+  listedPrice,
+  programPriceText,
+  priceFromForm,
+  priceForForm,
+  fixedStayDays,
+  stayPriceProblem,
+  stayPriceFromRow,
 } = require(path.join(tmpDir, 'directory-submission.js'));
 
 let failures = 0;
@@ -104,8 +114,8 @@ check("isIndividualProfessional(['Interventionist', 'Therapist'])", isIndividual
 check("isIndividualProfessional(['Therapist', 'Sober Living'])", isIndividualProfessional(['Therapist', 'Sober Living']), false);
 check('isIndividualProfessional([])', isIndividualProfessional([]), false);
 check("directoryCostLabel(['Interventionist'])", directoryCostLabel(['Interventionist']), 'Typical fee');
-check("directoryCostLabel(['Inpatient'])", directoryCostLabel(['Inpatient']), 'Monthly cash cost');
-check("directoryCostLabel(['Therapist', 'IOP / PHP'])", directoryCostLabel(['Therapist', 'IOP / PHP']), 'Monthly cash cost');
+check("directoryCostLabel(['Inpatient'])", directoryCostLabel(['Inpatient']), 'Cash price');
+check("directoryCostLabel(['Therapist', 'IOP / PHP'])", directoryCostLabel(['Therapist', 'IOP / PHP']), 'Cash price');
 
 console.log('\n— directoryMissingFieldsMessage (mirrors public.directory_missing_fields_message) —');
 const pick = (...wanted) => DIRECTORY_SUBMISSION_FIELDS.filter((field) => wanted.includes(field.key));
@@ -137,6 +147,45 @@ if (defining.length > 0) {
   check(`keys and labels match ${defining[defining.length - 1]}`, sqlFields, DIRECTORY_SUBMISSION_FIELDS);
   const typeList = `ARRAY[${DIRECTORY_LISTABLE_TYPES.map((type) => `'${type}'`).join(', ')}]::text[]`;
   check('the SQL type list matches DIRECTORY_LISTABLE_TYPES', sql.includes(typeList), true);
+}
+
+// ─── A program's price for its usual stay ──────────────────────────────────
+// Same figures as supabase/tests/stay_length_price_test.sql.
+check('stay choices', [...STAY_LENGTHS], [7, 14, 30, 60, 90]);
+check('stay labels', STAY_LENGTHS.map(stayLengthLabel), ['1 week', '2 weeks', '30 days', '60 days', '90 days']);
+check('90-day price → 30-day figure', stayPriceMonthly(45000, 90), 15000);
+check('weekly rent → 30-day figure', stayPriceMonthly(1500, 7), 6429);
+check('two-week price → 30-day figure', stayPriceMonthly(20000, 14), 42857);
+check('listed price prefers the stay', listedPrice({ monthlyCost: 15000, stayCost: 45000, stayDays: 90 }), { price: 45000, days: 90 });
+check('no stay → monthly for 30 days', listedPrice({ monthlyCost: 9000 }), { price: 9000, days: 30 });
+check('an odd stay is ignored', listedPrice({ monthlyCost: 9000, stayCost: 30000, stayDays: 45 }), { price: 9000, days: 30 });
+check('nothing on file', listedPrice({ monthlyCost: 0 }), null);
+check('90-day text', programPriceText({ monthlyCost: 15000, stayCost: 45000, stayDays: 90, types: ['Inpatient'] }), '$45,000 for the full 90-day stay (about $15,000 per 30 days)');
+check('2-week text', programPriceText({ monthlyCost: 42857, stayCost: 20000, stayDays: 14, types: ['Detox'] }), '$20,000 for 2 weeks (about $42,857 per 30 days)');
+check('weekly text', programPriceText({ monthlyCost: 6429, stayCost: 1500, stayDays: 7, types: ['Sober Living'] }), '$1,500 per week (about $6,429 per 30 days)');
+check('30-day text', programPriceText({ monthlyCost: 15000, types: ['IOP / PHP'] }), '$15,000 per 30 days');
+check('short 90-day text', programPriceText({ monthlyCost: 15000, stayCost: 45000, stayDays: 90 }, { short: true }), '$45,000 for 90 days (~$15,000/mo)');
+check('short weekly text', programPriceText({ monthlyCost: 6429, stayCost: 1500, stayDays: 7 }, { short: true }), '$1,500/week (~$6,429/mo)');
+check('60 and 90 days are set stays', [7, 14, 30, 60, 90].map((stayDays) => fixedStayDays({ monthlyCost: 1, stayCost: 9000, stayDays })), [null, null, null, 60, 90]);
+check('a monthly price is no set stay', fixedStayDays({ monthlyCost: 9000 }), null);
+check('a stay price over $10M is refused', stayPriceProblem(12000000, 90, ['Inpatient']), 'A price for a stay can be at most $10,000,000.');
+check('a 30-day price has no cap here', stayPriceProblem(12000000, 30, ['Inpatient']), null);
+check('$10M is allowed', stayPriceProblem(10000000, 90, ['Inpatient']), null);
+check('a row with no stay clears both keys', stayPriceFromRow({ stay_cost: null, stay_days: null }), { stayCost: undefined, stayDays: undefined });
+check('a professional has no set stay', fixedStayDays({ monthlyCost: 2500, stayCost: 9000, stayDays: 90, types: ['Interventionist'] }), null);
+check('short 30-day text', programPriceText({ monthlyCost: 15000 }, { short: true }), '$15,000/mo');
+check('professional fee ignores any stay', programPriceText({ monthlyCost: 2500, stayCost: 9000, stayDays: 90, types: ['Interventionist'] }), '$2,500 typical fee');
+check('no price → null', programPriceText({ monthlyCost: 0, types: ['Detox'] }), null);
+check('form: a 90-day price saves its stay', priceFromForm(45000, 90, ['Inpatient']), { monthlyCost: 15000, stayCost: 45000, stayDays: 90 });
+check('form: a 30-day price saves no stay', priceFromForm(15000, 30, ['Inpatient']), { monthlyCost: 15000, stayCost: undefined, stayDays: undefined });
+check('form: a professional fee saves no stay', priceFromForm(2500, 90, ['Interventionist']), { monthlyCost: 2500, stayCost: undefined, stayDays: undefined });
+check('form: blank', priceFromForm(null, 90, ['Inpatient']), { monthlyCost: 0, stayCost: undefined, stayDays: undefined });
+check('form loads the stay price', priceForForm({ monthlyCost: 15000, stayCost: 45000, stayDays: 90, types: ['Inpatient'] }), { price: '45000', stayDays: 90 });
+check('form loads a monthly price as 30 days', priceForForm({ monthlyCost: 9000, types: ['Inpatient'] }), { price: '9000', stayDays: 30 });
+check('form loads a professional fee', priceForForm({ monthlyCost: 2500, stayCost: 9000, stayDays: 90, types: ['Therapist'] }), { price: '2500', stayDays: 30 });
+{
+  const stayMigration = readFileSync(path.join(repoRoot, 'supabase/migrations/20261206100000_stay_length_price.sql'), 'utf8');
+  check('the SQL stay list matches STAY_LENGTHS', /stay_days IN \(7, 14, 30, 60, 90\)/.test(stayMigration), true);
 }
 
 console.log(failures === 0 ? '\nAll directory-submission checks passed.' : `\n${failures} directory-submission check(s) FAILED.`);

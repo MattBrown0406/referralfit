@@ -1,3 +1,4 @@
+import { fixedStayDays, listedPrice, programPriceText } from './directory-submission';
 // True cost to the family: what a family would pay out of pocket for a stay
 // at one program, from the plan's benefits on the case (case_benefits), the
 // program's VOB answer (vob_requests) and the program's own cash cost.
@@ -60,7 +61,7 @@ export type CostRoute = 'in_network' | 'out_of_network' | 'full_cost' | 'cash' |
 /** The network for one program: a VOB answer on the case, else what the program reports. */
 export type NetworkAnswer = 'in_network' | 'out_of_network' | 'not_accepted' | 'unknown';
 
-export type ProgramCashCost = Pick<Partner, 'monthlyCost' | 'cashMin' | 'cashMax'>;
+export type ProgramCashCost = Pick<Partner, 'monthlyCost' | 'cashMin' | 'cashMax'> & Partial<Pick<Partner, 'stayCost' | 'stayDays'>>;
 
 export type VobCostAnswer = VobCosts & Pick<VobRequest, 'quotedOutOfPocket'>;
 
@@ -119,6 +120,27 @@ const NEED = {
 export function normalizeStayDays(days?: number | null): number {
   if (typeof days !== 'number' || !Number.isFinite(days) || days < 1) return DEFAULT_STAY_DAYS;
   return Math.min(MAX_STAY_DAYS, Math.round(days));
+}
+
+/**
+ * The days an estimate covers: the program's set stay when its price is for
+ * one (a hard 90-day program costs the whole 90 days, whatever was planned),
+ * else the planned days.
+ */
+export function estimateDays(program: ProgramCashCost | null | undefined, days?: number | null): number {
+  const fixed = program ? fixedStayDays({ ...program, types: [] }) : null;
+  return fixed ?? normalizeStayDays(days);
+}
+
+/** "Set 90-day stay: the estimate is for all 90 days", when it replaced the planned days. */
+function fixedStayLine(program: ProgramCashCost | null | undefined, days?: number | null): string[] {
+  const fixed = program ? fixedStayDays({ ...program, types: [] }) : null;
+  return fixed && fixed !== normalizeStayDays(days) ? [`The program has a set ${fixed}-day stay, so this is for all ${fixed} days`] : [];
+}
+
+function withFixedStay(result: FamilyCostEstimate, program: ProgramCashCost | null | undefined, days?: number | null): FamilyCostEstimate {
+  const line = fixedStayLine(program, days);
+  return line.length ? { ...result, basis: [...line, ...result.basis] } : result;
 }
 
 function dollars(value: number): number {
@@ -256,6 +278,18 @@ function cashRange(program: ProgramCashCost | null, days: number): { low: number
     };
   }
   if (monthly == null) return null;
+  // A price listed for its stay ("$45,000 for 90 days") gives the daily rate
+  // exactly, without the rounding in its 30-day figure.
+  const listed = listedPrice({ ...program, monthlyCost: monthly });
+  if (listed && listed.days !== DAYS_PER_MONTH) {
+    const stayTotal = dollars((listed.price * days) / listed.days);
+    const perDay = listed.price / listed.days;
+    return {
+      low: stayTotal,
+      high: stayTotal,
+      basis: `The program’s cash price: ${programPriceText({ ...program, monthlyCost: monthly, types: [] })} — about ${formatMoney(perDay)} a day × ${days} days`,
+    };
+  }
   const total = dollars((monthly * days) / DAYS_PER_MONTH);
   return {
     low: total,
@@ -393,7 +427,10 @@ function outOfNetworkEstimate(input: FamilyCostInput, days: number, common: Part
 // ─── The estimate ───────────────────────────────────────────────────────────
 
 export function estimateFamilyCost(input: FamilyCostInput): FamilyCostEstimate {
-  const days = normalizeStayDays(input.days);
+  return withFixedStay(estimateForDays(input, estimateDays(input.program, input.days)), input.program, input.days);
+}
+
+function estimateForDays(input: FamilyCostInput, days: number): FamilyCostEstimate {
   if (input.payment === 'cash') return cashEstimate(input.program, days);
   const precertRequired = input.vob?.precertRequired ?? null;
   const common: Partial<FamilyCostEstimate> = { precertRequired, warnings: precertRequired === true ? [PRECERT_WARNING] : [] };
@@ -569,9 +606,9 @@ export function familyCostForProgram(args: ProgramCostArgs): FamilyCostEstimate 
   }
   if (args.planCarrier !== undefined && !paymentMatchesPlan(args.insurance, args.planCarrier)) {
     // Not this family's plan for this payment: no estimate from its numbers.
-    const days = normalizeStayDays(args.days);
+    const days = estimateDays(args.partner, args.days);
     const need = (args.planCarrier || '').trim() ? NEED.paymentMismatch : NEED.planCarrier;
-    return unknownEstimate('unknown', days, [need], [`The match’s payment is ${args.insurance.trim() || 'not set'}; the plan on file is ${(args.planCarrier || '').trim() || 'not named'}`]);
+    return withFixedStay(unknownEstimate('unknown', days, [need], [`The match’s payment is ${args.insurance.trim() || 'not set'}; the plan on file is ${(args.planCarrier || '').trim() || 'not named'}`]), args.partner, args.days);
   }
   const vob = vobForProgram(args.requests, { partnerId: args.partner?.id, programName: args.partner?.organization || args.programName || '' });
   const answered = vob && isVobAnswered(vob.status) && vob.answeredAt ? vob.status as NetworkAnswer : null;
@@ -621,7 +658,8 @@ export function caseCostPrograms(
 // gets these lines (buildPacket drops them for that audience).
 
 export function familyCostPacketLines(args: ProgramCostArgs): string[] {
-  const days = normalizeStayDays(args.days);
+  // A set stay (a hard 90-day program) is costed for the whole stay.
+  const days = estimateDays(args.partner, args.days);
   const insured = args.insurance && args.insurance !== 'Cash pay' ? familyCostForProgram({ ...args, days }) : null;
   const cash = familyCostForProgram({ ...args, insurance: 'Cash pay', days });
   if (!insured?.known && !cash.known) return [];

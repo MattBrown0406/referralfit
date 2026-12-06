@@ -1,3 +1,4 @@
+import type { StayLength } from '../lib/directory-submission';
 import { FinancialRelationship, InsuranceNetworkPreference, Partner } from '../data';
 import { type CardDifference } from '../lib/card-reading';
 import { type PlanCosts, type SubscriberRelationship, type VobCosts, type VobStatus } from '../lib/insurance';
@@ -128,7 +129,13 @@ export type PartnerForm = {
   phone: string;
   email: string;
   website: string;
+  // A program's price for stayDays (a professional's typical fee).
   monthlyCost: string;
+  stayDays: StayLength;
+  // The price and stay the form opened with: untouched, the save keeps the
+  // partner's price as it is now (a listing's newer stay may have arrived).
+  openedPrice?: string;
+  openedStayDays?: StayLength;
   insurance: string[];
   insuranceNetworks: Partial<Record<string, InsuranceNetworkPreference[]>>;
   // The program takes no insurance. Stored as the 'Cash pay' insurance entry.
@@ -152,7 +159,9 @@ export type OrgProfileForm = {
   phone: string;
   email: string;
   website: string;
+  // A program's price for stayDays (a professional's typical fee).
   monthlyCost: string;
+  stayDays: StayLength;
   insurance: string[];
   insuranceNetworks: Partial<Record<string, InsuranceNetworkPreference[]>>;
   therapies: string[];

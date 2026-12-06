@@ -1,3 +1,4 @@
+import { listedPrice, programPriceText } from './directory-submission';
 import { financialRelationshipLabel, formatMoney, stateOptions } from '../data';
 import type { InsuranceNetworkPreference, Partner, ReferralMatch } from '../data';
 import { hasFinancialRelationship, knownMonthlyCostForPartner, type ProgramScore } from './matching';
@@ -85,7 +86,13 @@ export function buildFitReasons(matchProfile: ReferralMatch, partner: Partner, f
     // within budget". A budget of 0 is no budget, as in the ranking.
     const monthlyCost = knownMonthlyCostForPartner(partner);
     const budget = audience === 'family' && matchProfile.maxBudget && matchProfile.maxBudget > 0 ? matchProfile.maxBudget : null;
+    // A stay price is said as listed ("$45,000 for the full 90-day stay
+    // (about $15,000 per 30 days)"); the budget is a monthly one, so it is
+    // compared with the 30-day figure.
+    const listed = monthlyCost == null ? null : listedPrice({ ...partner, monthlyCost });
+    const stayPrice = listed && listed.days !== 30 ? `Cash price: ${programPriceText({ ...partner, monthlyCost, types: [] })}` : null;
     if (monthlyCost == null) reasons.push('Monthly cash cost not on file — confirm it with the program');
+    else if (stayPrice) reasons.push(budget != null && monthlyCost <= budget ? `${stayPrice} — within the ${formatMoney(budget)} monthly budget` : stayPrice);
     else if (budget != null && monthlyCost <= budget) reasons.push(`Monthly cash cost is ${formatMoney(monthlyCost)} — within the ${formatMoney(budget)} budget`);
     else reasons.push(`Monthly cash cost: ${formatMoney(monthlyCost)}`);
   } else if (fit.networkStatus === 'In-network') {

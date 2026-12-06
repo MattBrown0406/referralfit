@@ -57,6 +57,9 @@ export type Partner = {
   email: string;
   website?: string;
   monthlyCost?: number;
+  /** The program's price for its usual stay (stayDays); monthlyCost is its 30-day equivalent. */
+  stayCost?: number;
+  stayDays?: 7 | 14 | 30 | 60 | 90;
   insuranceNetworks?: Partial<Record<string, InsuranceNetworkPreference[]>>;
   /** Legacy fields retained so existing cached records remain readable. */
   cashMin: number;

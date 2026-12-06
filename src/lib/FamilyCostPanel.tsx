@@ -106,7 +106,7 @@ export default function FamilyCostPanel({ plan, requests, partners, insurance, a
             key={program.key}
             accessibilityRole="button"
             accessibilityState={{ expanded: open }}
-            accessibilityLabel={`${program.programName}: estimated family cost for ${days} days, ${formatCostRange(result)}. ${open ? 'Tap to show less.' : 'Tap to see how it was worked out.'}`}
+            accessibilityLabel={`${program.programName}: estimated family cost for ${result.days} days, ${formatCostRange(result)}. ${open ? 'Tap to show less.' : 'Tap to see how it was worked out.'}`}
             onPress={() => setExpanded(open ? null : program.key)}
             style={[styles.row, index === programs.length - 1 && styles.rowLast]}
           >

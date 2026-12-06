@@ -28,6 +28,7 @@ function transpileTo(relSrc, outName) {
 transpileTo('src/data.ts', 'data.js');
 transpileTo('src/lib/beds.ts', 'lib/beds.js');
 transpileTo('src/lib/matching.ts', 'lib/matching.js');
+transpileTo('src/lib/directory-submission.ts', 'lib/directory-submission.js');
 transpileTo('src/lib/packet.ts', 'lib/packet.js');
 transpileTo('src/lib/match-explanation.ts', 'lib/match-explanation.js');
 const { rankPrograms } = require(path.join(tmpDir, 'lib', 'matching.js'));
@@ -137,6 +138,12 @@ check(() => {
   assert.equal(x.orderReason({ ...base, bedAvailability: true }, next), 'It ties with B Place on fit and comes first because it has a confirmed open bed.');
   assert.equal(x.orderReason(base, { ...next, familyCost: 1 }), 'It ties with B Place on fit and comes first because it is likely to cost your family less.');
   assert.equal(x.orderReason(base, next), 'It ties with B Place on fit; the app sets the order between them fairly.');
+  // A set 90-day stay is ranked on its 30-day price; never "costs your family less".
+  const ninety = { ...base, partner: { organization: 'A Place', monthlyCost: 15000, stayCost: 45000, stayDays: 90 } };
+  assert.equal(x.orderReason(ninety, { ...next, total: 70, components: { ...base.components, cost: 10 } }), 'It ranks above B Place mainly because its price per 30 days is lower.');
+  assert.equal(x.orderReason(ninety, { ...next, familyCost: 1 }), 'It ties with B Place on fit and comes first because its price per 30 days is lower.');
+  // With insurance the cost compared is the network: the usual words.
+  assert.equal(x.orderReason(ninety, { ...next, familyCost: 1 }, false), 'It ties with B Place on fit and comes first because it is likely to cost your family less.');
   assert.equal(x.orderReason({ ...base, familyCost: 60000 }, { ...next, familyCost: null }),
     'It ties with B Place on fit and comes first because its cost to your family is on file and B Place\'s is not yet.', 'never "costs less" than a cost nobody has');
   assert.equal(x.orderReason({ ...base, familyCost: 60000 }, { ...next, familyCost: null, total: 70, components: { ...base.components, cost: 10 } }),

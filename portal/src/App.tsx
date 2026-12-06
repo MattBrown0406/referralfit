@@ -41,6 +41,10 @@ type Listing = {
   email: string;
   website: string;
   monthly_cost: number;
+  // The price for the program's usual stay; monthly_cost is its 30-day
+  // equivalent (20261206100000_stay_length_price.sql).
+  stay_cost: number | null;
+  stay_days: number | null;
   insurance: string[];
   insurance_networks: InsuranceNetworks;
   therapies: string[];
@@ -59,7 +63,9 @@ type ListingForm = {
   phone: string;
   email: string;
   website: string;
+  // The price for stayDays.
   monthlyCost: string;
+  stayDays: StayDays;
   insurance: string;
   insuranceNetworks: InsuranceNetworks;
   therapies: string;
@@ -67,6 +73,33 @@ type ListingForm = {
   levels: string;
   description: string;
 };
+
+// A program can list its price for the stay it sells: a hard 90-day program
+// its full 90-day price, sober living or IOP a weekly fee. Families and
+// referring practices also see the 30-day equivalent, so a longer stay never
+// looks dearer. Same choices as the app (src/lib/directory-submission.ts).
+const STAY_DAYS = [7, 14, 30, 60, 90] as const;
+type StayDays = (typeof STAY_DAYS)[number];
+
+// An interventionist or therapist lists a typical fee, never a stay (the
+// app's isIndividualProfessional in src/lib/directory-submission.ts).
+const INDIVIDUAL_PROFESSIONAL_TYPES = ['Interventionist', 'Therapist'];
+function isIndividualProfessional(types: string[]): boolean {
+  return types.length > 0 && types.every((type) => INDIVIDUAL_PROFESSIONAL_TYPES.includes(type));
+}
+const MAX_STAY_PRICE = 10_000_000;
+
+function isStayDays(value: unknown): value is StayDays {
+  return typeof value === 'number' && (STAY_DAYS as readonly number[]).includes(value);
+}
+
+function stayLabel(days: StayDays): string {
+  return days === 7 ? '1 week' : days === 14 ? '2 weeks' : `${days} days`;
+}
+
+function stayMonthly(price: number, days: StayDays): number {
+  return Math.round((price * 30) / days);
+}
 
 function toForm(listing: Listing): ListingForm {
   return {
@@ -77,7 +110,9 @@ function toForm(listing: Listing): ListingForm {
     phone: listing.phone,
     email: listing.email,
     website: listing.website || '',
-    monthlyCost: listing.monthly_cost ? String(listing.monthly_cost) : '',
+    ...(listing.stay_cost && isStayDays(listing.stay_days) && !isIndividualProfessional(listing.types)
+      ? { monthlyCost: String(listing.stay_cost), stayDays: listing.stay_days }
+      : { monthlyCost: listing.monthly_cost ? String(listing.monthly_cost) : '', stayDays: 30 as StayDays }),
     insurance: listing.insurance.join(', '),
     insuranceNetworks: listing.insurance_networks,
     therapies: listing.therapies.join(', '),
@@ -276,7 +311,7 @@ export default function App() {
     if (!membership) { setListing('none'); return; }
     const { data, error: listingError } = await supabase
       .from('global_partners')
-      .select('id, name, organization, types, city, state, phone, email, website, monthly_cost, insurance, insurance_networks, therapies, populations, levels, description, status, verified_at')
+      .select('id, name, organization, types, city, state, phone, email, website, monthly_cost, stay_cost, stay_days, insurance, insurance_networks, therapies, populations, levels, description, status, verified_at')
       .eq('id', membership.global_partner_id)
       .maybeSingle();
     if (listingError) { setError(listingError.message); return; }
@@ -462,8 +497,14 @@ export default function App() {
     setError('');
     setNotice('');
     try {
-      const monthly = form.monthlyCost.trim() === '' ? 0 : Number(form.monthlyCost);
-      if (!Number.isInteger(monthly) || monthly < 0) throw new Error('Monthly cost must be a whole dollar amount.');
+      const price = form.monthlyCost.trim() === '' ? 0 : Number(form.monthlyCost.replace(/[$,\s]/g, ''));
+      if (!Number.isInteger(price) || price < 0) throw new Error('The price must be a whole dollar amount.');
+      // A 30-day price is the monthly cost with no stay. The stay is always
+      // sent, so moving from "$45,000 for 90 days" to "$15,000 for 30 days"
+      // clears it even though the 30-day figure is the same.
+      const withStay = price > 0 && form.stayDays !== 30 && !isIndividualProfessional(listing.types);
+      if (withStay && price > MAX_STAY_PRICE) throw new Error(`A price for a stay can be at most $${MAX_STAY_PRICE.toLocaleString('en-US')}.`);
+      const monthly = withStay ? stayMonthly(price, form.stayDays) : price;
       const insuranceNetworks = buildInsuranceNetworks(form);
       const unclassified = Object.keys(insuranceNetworks).find((carrier) => insuranceNetworks[carrier].length === 0);
       if (unclassified) {
@@ -480,6 +521,8 @@ export default function App() {
           email: form.email.trim(),
           website: form.website.trim() || null,
           monthly_cost: monthly,
+          stay_cost: withStay ? price : null,
+          stay_days: withStay ? form.stayDays : null,
           insurance: carriersOf(form.insurance),
           insurance_networks: insuranceNetworks,
           therapies: csv(form.therapies),
@@ -736,8 +779,22 @@ export default function App() {
             <input value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
             <label>Website</label>
             <input value={form.website} onChange={(e) => setForm({ ...form, website: e.target.value })} />
-            <label>Estimated monthly cost (USD)</label>
+            <label>{isIndividualProfessional(listing.types) ? "Typical fee (USD)" : "Cash price (USD)"}</label>
             <input inputMode="numeric" value={form.monthlyCost} onChange={(e) => setForm({ ...form, monthlyCost: e.target.value })} />
+            {!isIndividualProfessional(listing.types) ? (<>
+            <label>This price covers</label>
+            <select value={form.stayDays} onChange={(e) => setForm({ ...form, stayDays: Number(e.target.value) as StayDays })}>
+              {STAY_DAYS.map((days) => <option key={days} value={days}>{stayLabel(days)}</option>)}
+            </select>
+            <p className="help">
+              {(() => {
+                const price = Number(form.monthlyCost.replace(/[$,\s]/g, ''));
+                return Number.isInteger(price) && price > 0 && form.stayDays !== 30
+                  ? `Families see $${price.toLocaleString('en-US')} for ${stayLabel(form.stayDays)}, about $${stayMonthly(price, form.stayDays).toLocaleString('en-US')} per 30 days. Matches compare the 30-day amount, so a longer stay never looks more expensive.${form.stayDays >= 60 ? ` Cost estimates for families cover the whole ${form.stayDays}-day stay.` : ''}`
+                  : 'If your program has a set length (for example a 90-day stay), enter the full price and choose that length. Sober living and IOP can enter a weekly fee.';
+              })()}
+            </p>
+            </>) : null}
             <label>Insurance carriers (comma-separated)</label>
             <input value={form.insurance} onChange={(e) => setForm({ ...form, insurance: e.target.value })} />
             {carriers.length ? (

@@ -1,3 +1,4 @@
+import { estimateDays } from './family-cost';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -341,7 +342,8 @@ export default function PlacementCompare({
     const integrity = partner ? integrityFor(partner.id) : undefined;
     const cost = partner ? familyCostLineFor(view, partner) : null;
     const answered = isAnswered(recipient);
-    const estimate = quotedStayEstimate(recipient.dailyRate);
+    // A set 60- or 90-day stay is quoted for the whole stay, like the family cost.
+    const estimate = quotedStayEstimate(recipient.dailyRate, partner ? estimateDays(partner) : undefined);
     const missingAnswer = answered ? 'Not provided' : '—';
     const loggable = canLogAnswer(view.request, recipient);
     // The summary asks for an answer by the deadline: only while it is still ahead.

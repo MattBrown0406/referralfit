@@ -39,7 +39,7 @@ function transpileTo(relSrc, outName) {
 
 mkdirSync(path.join(tmpDir, 'lib'), { recursive: true });
 transpileTo('src/data.ts', 'data.js');
-for (const name of ['beds', 'matching', 'insurance', 'family-cost', 'family-cost-form', 'packet', 'business', 'paging', 'outcomes']) {
+for (const name of ['beds', 'matching', 'insurance', 'directory-submission', 'family-cost', 'family-cost-form', 'packet', 'business', 'paging', 'outcomes']) {
   transpileTo(`src/lib/${name}.ts`, `lib/${name}.js`);
 }
 // business.ts (parseWholeDollars) reaches Supabase at module load; stub only that.
@@ -248,6 +248,27 @@ const est = (over) => estimateFamilyCost({ payment: 'insurance', network: 'in_ne
   check('cash: legacy range', formatCostRange(cash(range)), '$18,000–$42,000');
   check('cash: legacy range, monthly blank', formatCostRange(cash({ monthlyCost: 0, cashMin: 18000, cashMax: 42000 })), '$18,000–$42,000');
   check('cash: an explicit monthly cost beats the range', formatCostRange(cash({ monthlyCost: 25000, cashMin: 18000, cashMax: 42000 })), '$25,000');
+  // A set stay (Matt, 2026-12-06): a hard 90-day program costs the whole 90
+  // days whatever was planned; a weekly or 2-week price is a rate.
+  const ninety = { monthlyCost: 15000, cashMin: 15000, cashMax: 15000, stayCost: 45000, stayDays: 90 };
+  check('set 90-day stay: 30 planned days cost all 90', [cash(ninety, 30).days, cash(ninety, 30).low], [90, 45000]);
+  check('set 90-day stay: 120 planned days still 90', cash(ninety, 120).low, 45000);
+  ok('set 90-day stay: says why first', cash(ninety, 30).basis[0] === 'The program has a set 90-day stay, so this is for all 90 days');
+  ok('set 90-day stay: no note when 90 was planned', !cash(ninety, 90).basis.some((line) => line.includes('set 90-day stay')));
+  const sixty = { monthlyCost: 15000, cashMin: 15000, cashMax: 15000, stayCost: 30000, stayDays: 60 };
+  check('set 60-day stay', [cash(sixty, 30).days, cash(sixty, 30).low], [60, 30000]);
+  const weekly = { monthlyCost: 6429, cashMin: 6429, cashMax: 6429, stayCost: 1500, stayDays: 7 };
+  check('weekly rent is a rate: 30 days', [cash(weekly, 30).days, cash(weekly, 30).low], [30, 6429]);
+  const twoWeeks = { monthlyCost: 42857, cashMin: 42857, cashMax: 42857, stayCost: 20000, stayDays: 14 };
+  check('2-week price is a rate: 14 days', cash(twoWeeks, 14).low, 20000);
+  check('estimateDays: set stay', fc.estimateDays(ninety, 30), 90);
+  check('estimateDays: no stay', fc.estimateDays(program, 45), 45);
+  const insuredNinety = familyCostForProgram({ insurance: 'Aetna', plan: null, requests: [], partner: { ...ninety, id: 'p90', organization: 'Ninety Day Ranch' }, perProgram: 'unknown', days: 30 });
+  check('set 90-day stay: insured estimates are for 90 days too', insuredNinety.days, 90);
+  const mismatchNinety = familyCostForProgram({ insurance: 'Aetna', plan: null, planCarrier: 'Cigna', requests: [], partner: { ...ninety, id: 'p90', organization: 'Ninety Day Ranch' }, perProgram: 'unknown', days: 30 });
+  check('set 90-day stay: a plan mismatch still says why it is 90 days', [mismatchNinety.days, mismatchNinety.basis[0]], [90, 'The program has a set 90-day stay, so this is for all 90 days']);
+  const packetLines = familyCostPacketLines({ insurance: 'Cash pay', plan: null, requests: [], partner: { ...ninety, id: 'p90', organization: 'Ninety Day Ranch' }, perProgram: 'unknown', days: 30 });
+  check('set 90-day stay: packet heading and total', packetLines.slice(0, 2), ['ESTIMATED COST TO YOUR FAMILY (90 DAYS)', '- Paying privately: $45,000']);
   const blank = cash({ monthlyCost: 0, cashMin: 0, cashMax: 0 });
   check('cash: nothing on file is unknown, never $0', [blank.known, formatCostRange(blank)], [false, 'unknown']);
   check('cash: card line for unknown', familyCostCardLine(blank), 'Est. family cost (30 days): unknown — add the cash cost');

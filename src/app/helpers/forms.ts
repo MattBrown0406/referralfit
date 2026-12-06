@@ -1,3 +1,4 @@
+import { DEFAULT_STAY_LENGTH, priceForForm } from '../../lib/directory-submission';
 import { ReferralMatch } from '../../data';
 import { defaultMustHaveNeeds } from '../../lib/matching';
 import { type OrgDirectoryProfile } from '../../lib/directory';
@@ -47,6 +48,7 @@ export function makeEmptyPartnerForm(): PartnerForm {
   email: '',
   website: '',
   monthlyCost: '',
+  stayDays: DEFAULT_STAY_LENGTH,
   insurance: [],
   insuranceNetworks: {},
   privatePayOnly: false,
@@ -69,6 +71,7 @@ export function makeEmptyOrgProfileForm(): OrgProfileForm {
     email: '',
     website: '',
     monthlyCost: '',
+    stayDays: DEFAULT_STAY_LENGTH,
     insurance: [],
     insuranceNetworks: {},
     therapies: [],
@@ -86,7 +89,7 @@ export function orgProfileFormFromListing(profile: OrgDirectoryProfile): OrgProf
     phone: profile.phone,
     email: profile.email,
     website: profile.website || '',
-    monthlyCost: profile.monthlyCost ? String(profile.monthlyCost) : '',
+    ...(({ price, stayDays }) => ({ monthlyCost: price, stayDays }))(priceForForm(profile)),
     insurance: profile.insurance,
     insuranceNetworks: profile.insuranceNetworks,
     therapies: profile.therapies,
