@@ -110,7 +110,7 @@ function toForm(listing: Listing): ListingForm {
     phone: listing.phone,
     email: listing.email,
     website: listing.website || '',
-    ...(listing.stay_cost && isStayDays(listing.stay_days)
+    ...(listing.stay_cost && isStayDays(listing.stay_days) && !isIndividualProfessional(listing.types)
       ? { monthlyCost: String(listing.stay_cost), stayDays: listing.stay_days }
       : { monthlyCost: listing.monthly_cost ? String(listing.monthly_cost) : '', stayDays: 30 as StayDays }),
     insurance: listing.insurance.join(', '),

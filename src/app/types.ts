@@ -132,6 +132,10 @@ export type PartnerForm = {
   // A program's price for stayDays (a professional's typical fee).
   monthlyCost: string;
   stayDays: StayLength;
+  // The price and stay the form opened with: untouched, the save keeps the
+  // partner's price as it is now (a listing's newer stay may have arrived).
+  openedPrice?: string;
+  openedStayDays?: StayLength;
   insurance: string[];
   insuranceNetworks: Partial<Record<string, InsuranceNetworkPreference[]>>;
   // The program takes no insurance. Stored as the 'Cash pay' insurance entry.

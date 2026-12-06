@@ -1,4 +1,4 @@
-import { priceForForm, priceFromForm, stayPriceProblem } from '../../lib/directory-submission';
+import { isIndividualProfessional, priceForForm, priceFromForm, stayPriceProblem } from '../../lib/directory-submission';
 import { useState } from 'react';
 import { Alert, Share } from 'react-native';
 import { Partner } from '../../data';
@@ -92,7 +92,7 @@ export function usePartnerActions(
       phone: partner.phone,
       email: partner.email,
       website: partner.website || '',
-      ...(({ price, stayDays }) => ({ monthlyCost: price, stayDays }))(priceForForm({ ...partner, monthlyCost: monthlyCostForPartner(partner), types: typesForPartner(partner) })),
+      ...(({ price, stayDays }) => ({ monthlyCost: price, stayDays, openedPrice: price, openedStayDays: stayDays }))(priceForForm({ ...partner, monthlyCost: monthlyCostForPartner(partner), types: typesForPartner(partner) })),
       insurance: partner.insurance.filter((plan) => plan !== 'Cash pay'),
       insuranceNetworks: Object.fromEntries(
         partner.insurance.filter((plan) => plan !== 'Cash pay').map((plan) => [plan, networkCapabilitiesForPartner(partner, plan)]),
@@ -161,7 +161,19 @@ export function usePartnerActions(
     }
     if (!mutationSlotAvailable('The partner')) return;
     const existing = partners.find((partner) => partner.id === editingPartnerId);
-    const price = priceFromForm(monthlyCost, partnerForm.stayDays, partnerForm.types);
+    // An untouched price keeps the partner's price as it is now, so a sheet
+    // opened before a listing's new stay arrived never sends the old one back.
+    const priceUntouched = Boolean(existing)
+      && partnerForm.openedPrice !== undefined
+      && partnerForm.monthlyCost === partnerForm.openedPrice
+      && partnerForm.stayDays === partnerForm.openedStayDays
+      && isIndividualProfessional(partnerForm.types) === isIndividualProfessional(typesForPartner(existing!));
+    const price = priceUntouched && existing
+      ? { monthlyCost: existing.monthlyCost ?? 0, stayCost: existing.stayCost, stayDays: existing.stayDays }
+      : priceFromForm(monthlyCost, partnerForm.stayDays, partnerForm.types);
+    const cash = priceUntouched && existing
+      ? { cashMin: existing.cashMin ?? price.monthlyCost, cashMax: existing.cashMax ?? price.monthlyCost }
+      : { cashMin: price.monthlyCost, cashMax: price.monthlyCost };
     const cadence = partnerForm.touchCadence ? Number(partnerForm.touchCadence) : undefined;
     const partner: Partner = {
       id: existing?.id || makeId('p'),
@@ -176,8 +188,7 @@ export function usePartnerActions(
       email: partnerForm.email.trim(),
       website: partnerForm.website.trim(),
       ...price,
-      cashMin: price.monthlyCost,
-      cashMax: price.monthlyCost,
+      ...cash,
       insurance: partnerForm.insurance.length ? partnerForm.insurance : partnerForm.privatePayOnly ? [PRIVATE_PAY_ONLY] : [],
       insuranceNetworks: partnerForm.insuranceNetworks,
       therapies: partnerForm.therapies,

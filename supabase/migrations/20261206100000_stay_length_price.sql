@@ -177,8 +177,10 @@ SECURITY DEFINER
 SET search_path = public
 AS $$
 BEGIN
+  -- A new monthly_cost is pushed by partners_seed_publish, stay and all.
   IF NOT public.org_is_platform_seed(NEW.org_id)
-     OR (NEW.stay_cost IS NOT DISTINCT FROM OLD.stay_cost AND NEW.stay_days IS NOT DISTINCT FROM OLD.stay_days) THEN
+     OR (NEW.stay_cost IS NOT DISTINCT FROM OLD.stay_cost AND NEW.stay_days IS NOT DISTINCT FROM OLD.stay_days)
+     OR NEW.monthly_cost IS DISTINCT FROM OLD.monthly_cost THEN
     RETURN NULL;
   END IF;
   BEGIN
@@ -685,7 +687,8 @@ BEGIN
   v_row := public.org_directory_profile_row(p_payload);
   -- An older build sends no stay. Leaving the monthly cost as it was keeps
   -- the listing's stay (as on the table); a new monthly cost is a 30-day price.
-  IF NOT (p_payload ? 'stay_cost' OR p_payload ? 'stay_days') THEN
+  IF NOT (p_payload ? 'stay_cost' OR p_payload ? 'stay_days')
+     AND NOT (v_row.types <@ ARRAY['Interventionist', 'Therapist']::text[]) THEN
     SELECT g.stay_cost, g.stay_days INTO v_keep_cost, v_keep_days
       FROM public.global_partners g
      WHERE g.owner_org_id = v_org AND g.monthly_cost = v_row.monthly_cost;

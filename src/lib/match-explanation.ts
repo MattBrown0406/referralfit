@@ -101,7 +101,15 @@ function introFor(profile: ReferralMatch, shown: number, eligible: number): stri
   return `These are ${which} your loved one's needs best, in order${of}.${each}`;
 }
 
-const HOW_RANKED = `How the order was decided: each program gets a fit score out of 100. Up to ${WEIGHT_CLINICAL_FIT} points for offering what your loved one needs, ${WEIGHT_FAMILY_COST} for the cost to your family, ${WEIGHT_LOCATION} for location, and ${WEIGHT_TRACK_RECORD} for how families placed there have done. When two programs tie, a confirmed open bed comes first, then the lower cost to your family. Costs are compared per 30 days, so a program with a set 60- or 90-day stay is compared by 30 days of its price. How many people a program refers, and any business relationship with a program, are never part of the score.`;
+const HOW_RANKED = `How the order was decided: each program gets a fit score out of 100. Up to ${WEIGHT_CLINICAL_FIT} points for offering what your loved one needs, ${WEIGHT_FAMILY_COST} for the cost to your family, ${WEIGHT_LOCATION} for location, and ${WEIGHT_TRACK_RECORD} for how families placed there have done. When two programs tie, a confirmed open bed comes first, then the lower cost to your family. How many people a program refers, and any business relationship with a program, are never part of the score.`;
+
+// Said only when the family pays privately: cash costs are ranked per 30 days.
+const PER_30_DAYS = ' Cash prices are compared per 30 days, so a program with a set 60- or 90-day stay is compared by 30 days of its price.';
+
+function howRanked(cashPay: boolean, ranked: ProgramScore[]): string {
+  if (!cashPay || !ranked.some((score) => fixedStayDays(score.partner))) return HOW_RANKED;
+  return HOW_RANKED.replace(' then the lower cost to your family.', ` then the lower cost to your family.${PER_30_DAYS}`);
+}
 
 const CLOSING = 'This is a starting point for our conversation, not a medical decision. Each program confirms admission, an open bed and the cost before anything is final, and you are free to choose any program.';
 
@@ -120,15 +128,16 @@ export function namedDisclosure(name: string, line: string | null): string {
   return line.startsWith('Disclosure: ') ? `Disclosure about ${name}: ${line.slice('Disclosure: '.length)}` : `${name}: ${line}`;
 }
 
-// Cost is ranked on the 30-day figure. A program with a set 60- or 90-day
-// stay can cost the family more in all while costing less per 30 days, so
-// then say exactly that.
-function costReason(a: ProgramScore, b: ProgramScore): string {
-  return fixedStayDays(a.partner) || fixedStayDays(b.partner) ? 'its price per 30 days is lower' : COMPONENT_REASON.cost;
+// A cash cost is ranked on the 30-day figure. A program with a set 60- or
+// 90-day stay can cost the family more in all while costing less per 30
+// days, so then say exactly that. With insurance the cost compared is the
+// network, so the usual wording stands.
+function costReason(a: ProgramScore, b: ProgramScore, cashPay: boolean): string {
+  return cashPay && (fixedStayDays(a.partner) || fixedStayDays(b.partner)) ? 'its price per 30 days is lower' : COMPONENT_REASON.cost;
 }
 
 /** Why `a` is listed before `b`, from the same comparison the ranker made (compareScored). */
-export function orderReason(a: ProgramScore, b: ProgramScore): string {
+export function orderReason(a: ProgramScore, b: ProgramScore, cashPay = true): string {
   const next = programName(b);
   // A cost that is not on file is listed last, but it is not a higher cost:
   // say what is known, never "costs less" against a cost nobody has.
@@ -136,7 +145,7 @@ export function orderReason(a: ProgramScore, b: ProgramScore): string {
   if (round1(a.total) === round1(b.total)) {
     if (compareBedAvailability(a, b) < 0) return `It ties with ${next} on fit and comes first because it has a confirmed open bed.`;
     if (costUnknown) return `It ties with ${next} on fit and comes first because its cost to your family is on file and ${next}'s is not yet.`;
-    if (compareFamilyCost(a, b) < 0) return `It ties with ${next} on fit and comes first because ${costReason(a, b)}.`;
+    if (compareFamilyCost(a, b) < 0) return `It ties with ${next} on fit and comes first because ${costReason(a, b, cashPay)}.`;
     return `It ties with ${next} on fit; the app sets the order between them fairly.`;
   }
   const keys = Object.keys(COMPONENT_REASON) as (keyof ScoreComponents)[];
@@ -146,7 +155,7 @@ export function orderReason(a: ProgramScore, b: ProgramScore): string {
   if (!best || best[1] <= 0.05) return `It ranks above ${next} on overall fit.`;
   if (best[0] === 'cost' && costUnknown) return `It ranks above ${next} mainly because its cost to your family is on file and ${next}'s is not yet.`;
   if (best[0] === 'cost' && a.familyCost == null) return `It ranks above ${next} on overall fit.`;
-  return `It ranks above ${next} mainly because ${best[0] === 'cost' ? costReason(a, b) : COMPONENT_REASON[best[0]]}.`;
+  return `It ranks above ${next} mainly because ${best[0] === 'cost' ? costReason(a, b, cashPay) : COMPONENT_REASON[best[0]]}.`;
 }
 
 // A fit reason that is really something to check moves to the cautions.
@@ -177,7 +186,7 @@ export function explainMatches(profile: ReferralMatch, ranked: ProgramScore[], s
       where: [kind, place].filter(Boolean).join(', '),
       fit: Math.round(score.total),
       reasons,
-      order: index < list.length - 1 ? orderReason(score, list[index + 1]) : '',
+      order: index < list.length - 1 ? orderReason(score, list[index + 1], profile.insurance === 'Cash pay') : '',
       cautions,
       // Named, so two programs' disclosures are never the same words and
       // each one is checked for on its own (withDisclosures).
@@ -188,7 +197,7 @@ export function explainMatches(profile: ReferralMatch, ranked: ProgramScore[], s
     eligible: ranked.length,
     intro: list.length ? introFor(profile, list.length, ranked.length) : 'No program meets every requirement yet.',
     programs,
-    howRanked: HOW_RANKED,
+    howRanked: howRanked(profile.insurance === 'Cash pay', list),
     closing: CLOSING,
   };
 }
