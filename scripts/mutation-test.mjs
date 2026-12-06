@@ -27,12 +27,12 @@ assert.match(source, /accessibilityLabel=\{`Remove the saved match for \$\{activ
 assert.match(source, /accessibilityLabel=\{`Remove \$\{item\.clientLabel\} from matches without a case`\} accessibilityRole="button" style=\{styles\.savedMatchRemoveButton\} onPress=\{\(\) => removeReferralMatch\(item\)\}/, 'each match without a case must expose a clear accessible remove action');
 assert.match(source, /const stillCurrent = \(\) => active[\s\S]*activeUserIdRef\.current === userId/);
 // One cost field (no cash min/max). Its wording follows the partner's types:
-// "MONTHLY CASH COST" for programs, "TYPICAL FEE" for an interventionist or
+// "CASH PRICE" for programs, "TYPICAL FEE" for an interventionist or
 // therapist (src/lib/directory-submission.ts directoryCostLabel).
 assert.match(source, /label=\{directoryCostLabel\(partnerForm\.types\)\.toUpperCase\(\)\}/);
 assert.match(
   await readFile(new URL('../src/lib/directory-submission.ts', import.meta.url), 'utf8'),
-  /isIndividualProfessional\(types\) \? 'Typical fee' : 'Monthly cash cost'/,
+  /isIndividualProfessional\(types\) \? 'Typical fee' : 'Cash price'/,
 );
 assert.doesNotMatch(source, /label="CASH MIN"|label="CASH MAX"/);
 assert.match(source, /accessibilityLabel=\{`\$\{plan\} \$\{status\}`\}/);

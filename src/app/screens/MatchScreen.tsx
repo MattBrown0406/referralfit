@@ -1,3 +1,4 @@
+import { programPriceText } from '../../lib/directory-submission';
 import { ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import {
   clientPopulations,
@@ -347,7 +348,7 @@ export function MatchScreen({ app }: { app: AppModel }) {
                 <Text numberOfLines={1} style={[styles.matchDetailText, styles.matchInsuranceText]}>{matchInsurance === 'Cash pay'
                   ? match.partner.insurance.slice(0, 2).join(' · ') || 'Cash pay'
                   : `${match.networkStatus} · ${matchInsurance}`}</Text>
-                <Text numberOfLines={1} style={styles.matchPriceText}>{knownMonthlyCostForPartner(match.partner) == null ? 'Cost not on file' : `${formatMoney(monthlyCostForPartner(match.partner))}/month`}</Text>
+                <Text numberOfLines={1} style={styles.matchPriceText}>{knownMonthlyCostForPartner(match.partner) == null ? 'Cost not on file' : programPriceText({ ...match.partner, monthlyCost: monthlyCostForPartner(match.partner), types: [] }, { short: true }) ?? `${formatMoney(monthlyCostForPartner(match.partner))}/mo`}</Text>
               </View>
               {bedLineForPartner(match.partner) ? (
                 <Text numberOfLines={1} style={bedLineForPartner(match.partner).endsWith('Unconfirmed') ? styles.bedLineUnconfirmed : styles.bedLineOpen}>{bedLineForPartner(match.partner)}</Text>

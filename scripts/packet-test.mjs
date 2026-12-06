@@ -34,6 +34,7 @@ execFileSync('mkdir', ['-p', tmpDir]);
 transpileTo('src/data.ts', 'data.js');
 transpileTo('src/lib/beds.ts', 'lib/beds.js');
 transpileTo('src/lib/matching.ts', 'lib/matching.js');
+transpileTo('src/lib/directory-submission.ts', 'lib/directory-submission.js');
 transpileTo('src/lib/packet.ts', 'lib/packet.js');
 
 const { buildFitReasons, buildPacket, labelLooksLikeFullName } = require(path.join(tmpDir, 'lib', 'packet.js'));

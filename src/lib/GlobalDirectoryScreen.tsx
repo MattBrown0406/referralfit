@@ -27,7 +27,7 @@ import {
   type GlobalPartner,
   type GlobalPartnerStats,
 } from './directory';
-import { isIndividualProfessional } from './directory-submission';
+import { isIndividualProfessional, programPriceText } from './directory-submission';
 import ListingBedsEditor from './ListingBedsEditor';
 import { fetchListingCredentials } from './credentials';
 import CredentialsCard, { ShieldChip } from './CredentialsCard';
@@ -120,10 +120,9 @@ function listingSubtitle(listing: GlobalPartner): string {
   const parts = [
     [listing.city, listing.state].filter(Boolean).join(', '),
     listing.levels.slice(0, 2).join(' · '),
-    // One cost column: a program's monthly cost, a professional's typical fee.
-    listing.monthlyCost > 0
-      ? `$${listing.monthlyCost.toLocaleString()}${isIndividualProfessional(listing.types) ? ' typical fee' : '/mo'}`
-      : '',
+    // One cost column: a program's price (30-day figure first, then the stay
+    // it was listed for), a professional's typical fee.
+    listing.monthlyCost > 0 ? programPriceText(listing, { short: true }) ?? '' : '',
   ].filter(Boolean);
   return parts.join('  ·  ');
 }

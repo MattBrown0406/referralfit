@@ -10,7 +10,7 @@ import {
 import { bedsCadenceLine, bedsLine } from '../../lib/beds';
 import { describeDue, outreachTimeline, partnerTarget } from '../../lib/outreach';
 import { memberDisplayName } from '../../lib/org';
-import { directoryCostLabel, directoryMissingFields, directoryMissingFieldsMessage, PRIVATE_PAY_ONLY } from '../../lib/directory-submission';
+import { directoryCostLabel, directoryMissingFields, directoryMissingFieldsMessage, isIndividualProfessional, PRIVATE_PAY_ONLY, programPriceText } from '../../lib/directory-submission';
 import { billsOutOfNetwork, formatDays, formatRate } from '../../lib/outcomes';
 import CredentialsCard, { credentialProgramForPartner } from '../../lib/CredentialsCard';
 import ProgramInviteCard from '../../lib/ProgramInviteCard';
@@ -210,7 +210,7 @@ export function PartnerDetailModal({ app }: { app: AppModel }) {
 
           <View style={styles.infoCard}>
             <Text style={styles.infoTitle}>Placement details</Text>
-            <View style={styles.infoLine}><AppIcon name="wallet-outline" size={18} color={COLORS.gray} /><View style={{ flex: 1 }}><Text style={styles.infoLabel}>{directoryCostLabel(typesForPartner(selectedPartner))}</Text><Text style={styles.infoValue}>{knownMonthlyCostForPartner(selectedPartner) == null ? 'Not on file' : formatMoney(monthlyCostForPartner(selectedPartner))}</Text></View></View>
+            <View style={styles.infoLine}><AppIcon name="wallet-outline" size={18} color={COLORS.gray} /><View style={{ flex: 1 }}><Text style={styles.infoLabel}>{directoryCostLabel(typesForPartner(selectedPartner))}</Text><Text style={styles.infoValue}>{knownMonthlyCostForPartner(selectedPartner) == null ? 'Not on file' : isIndividualProfessional(typesForPartner(selectedPartner)) ? formatMoney(monthlyCostForPartner(selectedPartner)) : programPriceText({ ...selectedPartner, monthlyCost: monthlyCostForPartner(selectedPartner) }) ?? formatMoney(monthlyCostForPartner(selectedPartner))}</Text></View></View>
             <View style={styles.infoLine}><AppIcon name="shield-checkmark-outline" size={18} color={COLORS.gray} /><View style={{ flex: 1 }}><Text style={styles.infoLabel}>Insurance (per program)</Text><Text style={styles.infoValue}>{selectedPartner.insurance.filter((plan) => plan !== PRIVATE_PAY_ONLY).map((plan) => `${plan} (${networkCapabilitiesForPartner(selectedPartner, plan).map((status) => status === 'In-network' ? 'IN' : 'OON').join(' + ')})`).join(' · ') || (selectedPartner.insurance.includes(PRIVATE_PAY_ONLY) ? 'Private pay only' : 'Not recorded')}</Text><TouchableOpacity accessibilityRole="button" accessibilityLabel={`Request a verification of benefits from ${selectedPartner.organization}`} onPress={() => quickRequestVob(selectedPartner, activeCaseId || undefined)} style={[styles.caseSectionAction, { alignSelf: 'flex-start', marginTop: 6 }]}><AppIcon name="shield-checkmark-outline" size={14} color={COLORS.forest} /><Text style={styles.caseSectionActionText}>Request VOB</Text></TouchableOpacity></View></View>
             <View style={styles.infoLine}><AppIcon name="location-outline" size={18} color={COLORS.gray} /><View style={{ flex: 1 }}><Text style={styles.infoLabel}>Service area</Text><Text style={styles.infoValue}>{selectedPartner.regions.join(' · ')}</Text></View></View>
           </View>

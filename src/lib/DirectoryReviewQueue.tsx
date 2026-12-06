@@ -16,7 +16,7 @@ import {
   reviewDirectorySubmission,
   type PendingDirectorySubmission,
 } from './directory';
-import { DIRECTORY_SUBMISSION_FIELDS, PRIVATE_PAY_ONLY, directoryCostLabel } from './directory-submission';
+import { DIRECTORY_SUBMISSION_FIELDS, PRIVATE_PAY_ONLY, directoryCostLabel, programPriceText } from './directory-submission';
 
 // Platform-admin review queue for the programs and professionals practices
 // submitted to the shared directory. Rendered inside the Workspace sheet (no second modal). Showing
@@ -169,7 +169,7 @@ export default function DirectoryReviewQueue({ onBack, onCountChange }: Props) {
                   <Field label="Phone" value={item.phone} />
                   <Field label="Email" value={item.email} />
                   <Field label="Website" value={item.website} />
-                  <Field label={directoryCostLabel(item.types)} value={item.monthlyCost > 0 ? formatMoney(item.monthlyCost) : ''} />
+                  <Field label={directoryCostLabel(item.types)} value={item.monthlyCost > 0 ? programPriceText(item) ?? formatMoney(item.monthlyCost) : ''} />
                   <Field label="Insurance" value={insuranceSummary(item)} />
                   {item.therapies.length ? <Field label="Specialties" value={item.therapies.join(' · ')} /> : null}
                   {/* The listing's PUBLIC description. Submissions never carry the practice's private note, so this is normally empty. */}

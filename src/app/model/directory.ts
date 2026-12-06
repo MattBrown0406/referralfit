@@ -1,3 +1,4 @@
+import { priceForForm, priceFromForm } from '../../lib/directory-submission';
 import { useState } from 'react';
 import { Alert, Share } from 'react-native';
 import { Partner } from '../../data';
@@ -91,7 +92,7 @@ export function usePartnerActions(
       phone: partner.phone,
       email: partner.email,
       website: partner.website || '',
-      monthlyCost: monthlyCostForPartner(partner) ? String(monthlyCostForPartner(partner)) : '',
+      ...(({ price, stayDays }) => ({ monthlyCost: price, stayDays }))(priceForForm({ ...partner, monthlyCost: monthlyCostForPartner(partner), types: typesForPartner(partner) })),
       insurance: partner.insurance.filter((plan) => plan !== 'Cash pay'),
       insuranceNetworks: Object.fromEntries(
         partner.insurance.filter((plan) => plan !== 'Cash pay').map((plan) => [plan, networkCapabilitiesForPartner(partner, plan)]),
@@ -150,11 +151,12 @@ export function usePartnerActions(
     }
     const monthlyCost = parseWholeDollars(partnerForm.monthlyCost);
     if (monthlyCost === undefined) {
-      Alert.alert('Check the monthly cost', WHOLE_DOLLARS_HINT);
+      Alert.alert('Check the price', WHOLE_DOLLARS_HINT);
       return;
     }
     if (!mutationSlotAvailable('The partner')) return;
     const existing = partners.find((partner) => partner.id === editingPartnerId);
+    const price = priceFromForm(monthlyCost, partnerForm.stayDays, partnerForm.types);
     const cadence = partnerForm.touchCadence ? Number(partnerForm.touchCadence) : undefined;
     const partner: Partner = {
       id: existing?.id || makeId('p'),
@@ -168,9 +170,9 @@ export function usePartnerActions(
       phone: partnerForm.phone.trim(),
       email: partnerForm.email.trim(),
       website: partnerForm.website.trim(),
-      monthlyCost: monthlyCost ?? 0,
-      cashMin: monthlyCost ?? 0,
-      cashMax: monthlyCost ?? 0,
+      ...price,
+      cashMin: price.monthlyCost,
+      cashMax: price.monthlyCost,
       insurance: partnerForm.insurance.length ? partnerForm.insurance : partnerForm.privatePayOnly ? [PRIVATE_PAY_ONLY] : [],
       insuranceNetworks: partnerForm.insuranceNetworks,
       therapies: partnerForm.therapies,
@@ -343,7 +345,7 @@ export function usePartnerActions(
         phone: orgProfileForm.phone,
         email: orgProfileForm.email,
         website: orgProfileForm.website,
-        monthlyCost: parseWholeDollars(orgProfileForm.monthlyCost) || 0,
+        ...priceFromForm(parseWholeDollars(orgProfileForm.monthlyCost) || 0, orgProfileForm.stayDays, orgProfileForm.types),
         insurance: orgProfileForm.insurance,
         insuranceNetworks: orgProfileForm.insuranceNetworks,
         therapies: orgProfileForm.therapies,

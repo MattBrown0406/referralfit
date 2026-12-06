@@ -39,6 +39,7 @@ import type {
   Referral,
   ReferralMatch,
 } from '../data';
+import { stayPriceFromRow } from './directory-submission';
 import type { PlacementCandidate } from './matching';
 
 // ─── Types ──────────────────────────────────────────────────────────────────
@@ -1847,6 +1848,8 @@ type PartnerRow = {
   email: string | null;
   website: string | null;
   monthly_cost: number | null;
+  stay_cost?: number | null;
+  stay_days?: number | null;
   insurance_networks: unknown;
   cash_min: number | null;
   cash_max: number | null;
@@ -2030,6 +2033,7 @@ function mapPartnerRow(row: PartnerRow, balance: BalanceRow | undefined): Partne
     email: row.email || '',
     website: row.website || undefined,
     monthlyCost: toNumber(row.monthly_cost) || toNumber(row.cash_max) || toNumber(row.cash_min),
+    ...stayPriceFromRow(row),
     insuranceNetworks: sanitizeInsuranceNetworks(row.insurance_networks, row.insurance || []),
     cashMin: toNumber(row.cash_min),
     cashMax: toNumber(row.cash_max),
@@ -2230,6 +2234,11 @@ function partnerToRow(partner: Partner): Record<string, unknown> {
     email: partner.email,
     website: partner.website || null,
     monthly_cost: partner.monthlyCost ?? partner.cashMax ?? partner.cashMin ?? 0,
+    // Always sent (null when there is none): updates send only changed
+    // columns, so a stay that is dropped or replaced reaches the server even
+    // when the 30-day figure is unchanged (20261206100000_stay_length_price).
+    stay_cost: partner.stayCost && partner.stayDays ? partner.stayCost : null,
+    stay_days: partner.stayCost && partner.stayDays ? partner.stayDays : null,
     insurance_networks: partner.insuranceNetworks || {},
     // Keep legacy clients coherent while the monthly-cost UI rolls out.
     cash_min: partner.monthlyCost ?? partner.cashMin ?? 0,

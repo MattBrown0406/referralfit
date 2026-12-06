@@ -49,7 +49,7 @@ function transpileTo(relSrc, outName, rewrite = (js) => js) {
 
 mkdirSync(path.join(tmpDir, 'lib'), { recursive: true });
 transpileTo('src/data.ts', 'data.js');
-for (const name of ['beds', 'matching', 'packet', 'errors', 'identifying-text', 'level-of-care']) transpileTo(`src/lib/${name}.ts`, `lib/${name}.js`);
+for (const name of ['beds', 'matching', 'directory-submission', 'packet', 'errors', 'identifying-text', 'level-of-care']) transpileTo(`src/lib/${name}.ts`, `lib/${name}.js`);
 
 // level-of-care-api.ts with its network edges stubbed: a fake Supabase
 // client the tests drive, a uuid, and React hooks it never calls here.

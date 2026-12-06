@@ -5,6 +5,7 @@ import { styles } from '../styles';
 import { COLORS } from '../theme';
 import { AppIcon } from '../components/AppIcon';
 import { FormField } from '../components/FormField';
+import { StayLengthPicker } from '../components/StayLengthPicker';
 import { MultiSelectDropdown } from '../components/MultiSelectDropdown';
 import type { AppModel } from '../useAppModel';
 
@@ -40,7 +41,10 @@ export function OrgProfileModal({ app }: { app: AppModel }) {
             <FormField label="PHONE" value={orgProfileForm.phone} onChangeText={(phone) => setOrgProfileForm((current) => ({ ...current, phone }))} placeholder="Phone number" keyboardType="phone-pad" />
             <FormField label="EMAIL" value={orgProfileForm.email} onChangeText={(email) => setOrgProfileForm((current) => ({ ...current, email }))} placeholder="name@practice.com" keyboardType="email-address" />
             <FormField label="WEBSITE" value={orgProfileForm.website} onChangeText={(website) => setOrgProfileForm((current) => ({ ...current, website }))} placeholder="https://practice.com" keyboardType="url" />
-            <FormField label={directoryCostLabel(orgProfileForm.types).toUpperCase()} value={orgProfileForm.monthlyCost} onChangeText={(monthlyCost) => setOrgProfileForm((current) => ({ ...current, monthlyCost }))} placeholder={isIndividualProfessional(orgProfileForm.types) ? '$0' : '$0 per month'} keyboardType="number-pad" />
+            <FormField label={directoryCostLabel(orgProfileForm.types).toUpperCase()} value={orgProfileForm.monthlyCost} onChangeText={(monthlyCost) => setOrgProfileForm((current) => ({ ...current, monthlyCost }))} placeholder="$0" keyboardType="number-pad" />
+            {!isIndividualProfessional(orgProfileForm.types) ? (
+              <StayLengthPicker price={orgProfileForm.monthlyCost} value={orgProfileForm.stayDays} onChange={(stayDays) => setOrgProfileForm((current) => ({ ...current, stayDays }))} />
+            ) : null}
             <MultiSelectDropdown
               label="INSURANCES ACCEPTED"
               values={orgProfileForm.insurance}

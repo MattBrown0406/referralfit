@@ -218,6 +218,7 @@ for (const [rel, out] of [
   ['src/lib/paging.ts', 'paging.js'],
   ['src/lib/case-cache.ts', 'case-cache.js'],
   ['src/lib/org.ts', 'org.js'],
+  ['src/lib/directory-submission.ts', 'directory-submission.js'],
 ]) transpile(rel, out);
 
 const Module = require('node:module');
@@ -2127,7 +2128,7 @@ exports.forgetWorkspaceBinding = async (userId) => { s.forgotBinding = userId; }
 {
   const directoryDir = path.join(tmpDir, 'directory');
   transpile('src/lib/directory.ts', 'directory.js', directoryDir);
-  for (const name of ['errors', 'paging', 'supabase', 'auth-session', 'cases']) {
+  for (const name of ['errors', 'paging', 'supabase', 'auth-session', 'cases', 'directory-submission']) {
     writeFileSync(path.join(directoryDir, `${name}.js`), `module.exports = require('../${name}.js');`);
   }
   writeFileSync(path.join(directoryDir, 'beds.js'), 'exports.mapListingBeds = () => ({});');

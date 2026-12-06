@@ -5,6 +5,7 @@ import { styles } from '../styles';
 import { COLORS } from '../theme';
 import { AppIcon } from '../components/AppIcon';
 import { FormField } from '../components/FormField';
+import { StayLengthPicker } from '../components/StayLengthPicker';
 import { Pill } from '../components/Pill';
 import { MultiSelectDropdown } from '../components/MultiSelectDropdown';
 import type { AppModel } from '../useAppModel';
@@ -38,7 +39,10 @@ export function AddPartnerModal({ app }: { app: AppModel }) {
             <FormField label="PHONE" value={partnerForm.phone} onChangeText={(phone) => setPartnerForm((current) => ({ ...current, phone }))} placeholder="Phone number" keyboardType="phone-pad" />
             <FormField label="EMAIL" value={partnerForm.email} onChangeText={(email) => setPartnerForm((current) => ({ ...current, email }))} placeholder="name@program.com" keyboardType="email-address" />
             <FormField label="WEBSITE" value={partnerForm.website} onChangeText={(website) => setPartnerForm((current) => ({ ...current, website }))} placeholder="https://program.com" keyboardType="url" />
-            <FormField label={directoryCostLabel(partnerForm.types).toUpperCase()} value={partnerForm.monthlyCost} onChangeText={(monthlyCost) => setPartnerForm((current) => ({ ...current, monthlyCost }))} placeholder={isIndividualProfessional(partnerForm.types) ? '$0' : '$0 per month'} keyboardType="number-pad" />
+            <FormField label={directoryCostLabel(partnerForm.types).toUpperCase()} value={partnerForm.monthlyCost} onChangeText={(monthlyCost) => setPartnerForm((current) => ({ ...current, monthlyCost }))} placeholder="$0" keyboardType="number-pad" />
+            {!isIndividualProfessional(partnerForm.types) ? (
+              <StayLengthPicker price={partnerForm.monthlyCost} value={partnerForm.stayDays} onChange={(stayDays) => setPartnerForm((current) => ({ ...current, stayDays }))} />
+            ) : null}
             <MultiSelectDropdown
               label="INSURANCES ACCEPTED"
               values={partnerForm.insurance}

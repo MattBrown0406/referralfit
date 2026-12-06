@@ -5,6 +5,7 @@ import { StoreError, describeError } from './errors';
 import { fetchAllPages } from './paging';
 import { supabase } from './supabase';
 import type { InsuranceNetworkPreference, Partner, PartnerType } from '../data';
+import { stayPriceFromRow, type StayLength } from './directory-submission';
 
 // The shared, verified placement directory (Phase 3). Listings are curated at
 // the platform level; workspaces on the 'directory' plan browse active
@@ -24,6 +25,9 @@ export type GlobalPartner = {
   email: string;
   website?: string;
   monthlyCost: number;
+  /** The price for the program's usual stay; monthlyCost is its 30-day equivalent. */
+  stayCost?: number;
+  stayDays?: StayLength;
   insurance: string[];
   insuranceNetworks: Partial<Record<string, InsuranceNetworkPreference[]>>;
   therapies: string[];
@@ -86,6 +90,8 @@ type GlobalPartnerRow = ListingBedsRow & {
   email: string | null;
   website: string | null;
   monthly_cost: number | null;
+  stay_cost?: number | null;
+  stay_days?: number | null;
   insurance: string[] | null;
   insurance_networks: Record<string, InsuranceNetworkPreference[]> | null;
   therapies: string[] | null;
@@ -110,6 +116,7 @@ function mapListing(row: GlobalPartnerRow): GlobalPartner {
     email: row.email || '',
     website: row.website || undefined,
     monthlyCost: row.monthly_cost || 0,
+    ...stayPriceFromRow(row),
     insurance: row.insurance || [],
     insuranceNetworks: row.insurance_networks || {},
     therapies: row.therapies || [],
@@ -347,6 +354,8 @@ export type PendingDirectorySubmission = {
   email: string;
   website: string;
   monthlyCost: number;
+  stayCost?: number;
+  stayDays?: StayLength;
   insurance: string[];
   insuranceNetworks: Partial<Record<string, InsuranceNetworkPreference[]>>;
   therapies: string[];
@@ -371,6 +380,8 @@ type PendingDirectorySubmissionRow = {
   email: string | null;
   website: string | null;
   monthly_cost: number | null;
+  stay_cost?: number | null;
+  stay_days?: number | null;
   insurance: string[] | null;
   insurance_networks: Record<string, InsuranceNetworkPreference[]> | null;
   therapies: string[] | null;
@@ -396,6 +407,7 @@ export async function fetchPendingDirectorySubmissions(): Promise<PendingDirecto
     email: row.email || '',
     website: row.website || '',
     monthlyCost: row.monthly_cost || 0,
+    ...stayPriceFromRow(row),
     insurance: row.insurance || [],
     insuranceNetworks: row.insurance_networks || {},
     therapies: row.therapies || [],
@@ -430,7 +442,7 @@ export async function clearPartnerOverride(partnerId: string, field: string): Pr
 export async function fetchGlobalDirectory(): Promise<GlobalPartner[]> {
   let rows: GlobalPartnerRow[];
   try {
-    rows = await fetchAllPages<GlobalPartnerRow>((from, to) => supabase.from('global_partners').select('id, name, organization, types, city, state, regions, phone, email, website, monthly_cost, insurance, insurance_networks, therapies, populations, levels, description, verified_at').eq('status', 'active').order('id').range(from, to));
+    rows = await fetchAllPages<GlobalPartnerRow>((from, to) => supabase.from('global_partners').select('id, name, organization, types, city, state, regions, phone, email, website, monthly_cost, stay_cost, stay_days, insurance, insurance_networks, therapies, populations, levels, description, verified_at').eq('status', 'active').order('id').range(from, to));
   } catch (error) {
     throw directoryReadError(error, 'Could not load the directory.');
   }
@@ -484,6 +496,7 @@ export async function importGlobalPartner(listing: GlobalPartner, expectedUserId
     email: listing.email,
     website: listing.website,
     monthlyCost: listing.monthlyCost,
+    ...(listing.stayCost && listing.stayDays ? { stayCost: listing.stayCost, stayDays: listing.stayDays } : {}),
     insuranceNetworks: listing.insuranceNetworks,
     cashMin: 0,
     cashMax: listing.monthlyCost,
@@ -510,7 +523,7 @@ export async function importGlobalPartner(listing: GlobalPartner, expectedUserId
 // scripts/store-account-test.mjs asserts the two lists agree.
 export const ORG_DIRECTORY_PROFILE_FIELDS = [
   'name', 'organization', 'types', 'city', 'state', 'regions', 'phone', 'email', 'website',
-  'monthly_cost', 'insurance', 'insurance_networks', 'therapies', 'populations', 'levels', 'description',
+  'monthly_cost', 'stay_cost', 'stay_days', 'insurance', 'insurance_networks', 'therapies', 'populations', 'levels', 'description',
 ] as const;
 
 export type OrgDirectoryProfileInput = {
@@ -524,6 +537,9 @@ export type OrgDirectoryProfileInput = {
   email: string;
   website?: string;
   monthlyCost: number;
+  /** A program's price for its usual stay; the server works out monthly_cost from it. */
+  stayCost?: number | null;
+  stayDays?: StayLength | null;
   insurance: string[];
   insuranceNetworks: Partial<Record<string, InsuranceNetworkPreference[]>>;
   therapies: string[];
@@ -580,7 +596,7 @@ export async function fetchOrgDirectoryProfile(): Promise<OrgDirectoryProfileSta
   const [listingResult, claimResult] = await Promise.all([
     supabase
       .from('global_partners')
-      .select('id, name, organization, types, city, state, regions, phone, email, website, monthly_cost, insurance, insurance_networks, therapies, populations, levels, description, verified_at, status, owner_org_id')
+      .select('id, name, organization, types, city, state, regions, phone, email, website, monthly_cost, stay_cost, stay_days, insurance, insurance_networks, therapies, populations, levels, description, verified_at, status, owner_org_id')
       .eq('owner_org_id', orgId)
       .maybeSingle(),
     supabase
@@ -625,6 +641,8 @@ export function orgDirectoryProfilePayload(input: OrgDirectoryProfileInput): Rec
     email: input.email.trim(),
     website: input.website?.trim() || '',
     monthly_cost: Math.max(0, Math.round(input.monthlyCost || 0)),
+    stay_cost: input.stayCost && input.stayDays ? Math.round(input.stayCost) : null,
+    stay_days: input.stayCost && input.stayDays ? input.stayDays : null,
     insurance: input.insurance,
     insurance_networks: input.insuranceNetworks,
     therapies: input.therapies,

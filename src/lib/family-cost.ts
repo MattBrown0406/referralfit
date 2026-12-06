@@ -1,3 +1,4 @@
+import { listedPrice, programPriceText } from './directory-submission';
 // True cost to the family: what a family would pay out of pocket for a stay
 // at one program, from the plan's benefits on the case (case_benefits), the
 // program's VOB answer (vob_requests) and the program's own cash cost.
@@ -60,7 +61,7 @@ export type CostRoute = 'in_network' | 'out_of_network' | 'full_cost' | 'cash' |
 /** The network for one program: a VOB answer on the case, else what the program reports. */
 export type NetworkAnswer = 'in_network' | 'out_of_network' | 'not_accepted' | 'unknown';
 
-export type ProgramCashCost = Pick<Partner, 'monthlyCost' | 'cashMin' | 'cashMax'>;
+export type ProgramCashCost = Pick<Partner, 'monthlyCost' | 'cashMin' | 'cashMax'> & Partial<Pick<Partner, 'stayCost' | 'stayDays'>>;
 
 export type VobCostAnswer = VobCosts & Pick<VobRequest, 'quotedOutOfPocket'>;
 
@@ -256,6 +257,18 @@ function cashRange(program: ProgramCashCost | null, days: number): { low: number
     };
   }
   if (monthly == null) return null;
+  // A price listed for its stay ("$45,000 for 90 days") gives the daily rate
+  // exactly, without the rounding in its 30-day figure.
+  const listed = listedPrice({ ...program, monthlyCost: monthly });
+  if (listed && listed.days !== DAYS_PER_MONTH) {
+    const stayTotal = dollars((listed.price * days) / listed.days);
+    const perDay = listed.price / listed.days;
+    return {
+      low: stayTotal,
+      high: stayTotal,
+      basis: `The program’s cash price: ${programPriceText({ ...program, monthlyCost: monthly, types: [] })} — about ${formatMoney(perDay)} a day × ${days} days`,
+    };
+  }
   const total = dollars((monthly * days) / DAYS_PER_MONTH);
   return {
     low: total,
