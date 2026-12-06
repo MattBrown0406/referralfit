@@ -1,3 +1,4 @@
+import { fixedStayDays } from './directory-submission';
 // ─── Why these programs: the family's explanation of a match ────────────────
 // Plain language, written from the ranking the Match screen already shows
 // (src/lib/matching.ts). It explains the order; it never changes it: the
@@ -100,7 +101,7 @@ function introFor(profile: ReferralMatch, shown: number, eligible: number): stri
   return `These are ${which} your loved one's needs best, in order${of}.${each}`;
 }
 
-const HOW_RANKED = `How the order was decided: each program gets a fit score out of 100. Up to ${WEIGHT_CLINICAL_FIT} points for offering what your loved one needs, ${WEIGHT_FAMILY_COST} for the cost to your family, ${WEIGHT_LOCATION} for location, and ${WEIGHT_TRACK_RECORD} for how families placed there have done. When two programs tie, a confirmed open bed comes first, then the lower cost to your family. How many people a program refers, and any business relationship with a program, are never part of the score.`;
+const HOW_RANKED = `How the order was decided: each program gets a fit score out of 100. Up to ${WEIGHT_CLINICAL_FIT} points for offering what your loved one needs, ${WEIGHT_FAMILY_COST} for the cost to your family, ${WEIGHT_LOCATION} for location, and ${WEIGHT_TRACK_RECORD} for how families placed there have done. When two programs tie, a confirmed open bed comes first, then the lower cost to your family. Costs are compared per 30 days, so a program with a set 60- or 90-day stay is compared by 30 days of its price. How many people a program refers, and any business relationship with a program, are never part of the score.`;
 
 const CLOSING = 'This is a starting point for our conversation, not a medical decision. Each program confirms admission, an open bed and the cost before anything is final, and you are free to choose any program.';
 
@@ -119,6 +120,13 @@ export function namedDisclosure(name: string, line: string | null): string {
   return line.startsWith('Disclosure: ') ? `Disclosure about ${name}: ${line.slice('Disclosure: '.length)}` : `${name}: ${line}`;
 }
 
+// Cost is ranked on the 30-day figure. A program with a set 60- or 90-day
+// stay can cost the family more in all while costing less per 30 days, so
+// then say exactly that.
+function costReason(a: ProgramScore, b: ProgramScore): string {
+  return fixedStayDays(a.partner) || fixedStayDays(b.partner) ? 'its price per 30 days is lower' : COMPONENT_REASON.cost;
+}
+
 /** Why `a` is listed before `b`, from the same comparison the ranker made (compareScored). */
 export function orderReason(a: ProgramScore, b: ProgramScore): string {
   const next = programName(b);
@@ -128,7 +136,7 @@ export function orderReason(a: ProgramScore, b: ProgramScore): string {
   if (round1(a.total) === round1(b.total)) {
     if (compareBedAvailability(a, b) < 0) return `It ties with ${next} on fit and comes first because it has a confirmed open bed.`;
     if (costUnknown) return `It ties with ${next} on fit and comes first because its cost to your family is on file and ${next}'s is not yet.`;
-    if (compareFamilyCost(a, b) < 0) return `It ties with ${next} on fit and comes first because it is likely to cost your family less.`;
+    if (compareFamilyCost(a, b) < 0) return `It ties with ${next} on fit and comes first because ${costReason(a, b)}.`;
     return `It ties with ${next} on fit; the app sets the order between them fairly.`;
   }
   const keys = Object.keys(COMPONENT_REASON) as (keyof ScoreComponents)[];
@@ -138,7 +146,7 @@ export function orderReason(a: ProgramScore, b: ProgramScore): string {
   if (!best || best[1] <= 0.05) return `It ranks above ${next} on overall fit.`;
   if (best[0] === 'cost' && costUnknown) return `It ranks above ${next} mainly because its cost to your family is on file and ${next}'s is not yet.`;
   if (best[0] === 'cost' && a.familyCost == null) return `It ranks above ${next} on overall fit.`;
-  return `It ranks above ${next} mainly because ${COMPONENT_REASON[best[0]]}.`;
+  return `It ranks above ${next} mainly because ${best[0] === 'cost' ? costReason(a, b) : COMPONENT_REASON[best[0]]}.`;
 }
 
 // A fit reason that is really something to check moves to the cautions.

@@ -7,8 +7,9 @@
 -- neither. monthly_cost stays what everything else already reads (ranking,
 -- budgets, family cost estimates, older app builds): the 30-day equivalent,
 -- kept in step by trigger. A monthly_cost written by itself (an older app,
--- or a copy by field name) is a 30-day price and clears the stay, unless it
--- is the linked listing's own price, whose stay is then taken with it.
+-- or a copy by field name) is a 30-day price and clears the stay; a new
+-- workspace copy, or the listing's own sync, writing the linked listing's
+-- monthly cost takes the listing's stay with it.
 BEGIN;
 
 ALTER TABLE public.global_partners
@@ -41,7 +42,17 @@ BEGIN
     NEW.stay_days := NULL;
   END IF;
   IF NEW.stay_cost IS NOT NULL AND NEW.stay_days IS NOT NULL THEN
-    NEW.monthly_cost := public.stay_price_monthly(NEW.stay_cost, NEW.stay_days);
+    -- Values the CHECKs refuse are left for them to refuse (23514).
+    IF NEW.stay_days IN (7, 14, 30, 60, 90) AND NEW.stay_cost BETWEEN 1 AND 10000000 THEN
+      IF NEW.stay_days = 30 THEN
+        -- A 30-day price is the monthly cost, with no stay.
+        NEW.monthly_cost := NEW.stay_cost;
+        NEW.stay_cost := NULL;
+        NEW.stay_days := NULL;
+      ELSE
+        NEW.monthly_cost := public.stay_price_monthly(NEW.stay_cost, NEW.stay_days);
+      END IF;
+    END IF;
   ELSE
     NEW.stay_cost := NULL;
     NEW.stay_days := NULL;
@@ -67,7 +78,9 @@ BEGIN
   IF (TG_OP = 'UPDATE' AND NEW.monthly_cost IS DISTINCT FROM OLD.monthly_cost
       AND NEW.stay_cost IS NOT DISTINCT FROM OLD.stay_cost AND NEW.stay_days IS NOT DISTINCT FROM OLD.stay_days)
      OR (TG_OP = 'INSERT' AND (NEW.stay_cost IS NULL OR NEW.stay_days IS NULL)) THEN
-    IF NEW.global_partner_id IS NOT NULL AND NEW.monthly_cost > 0 THEN
+    -- Only a new copy, or the listing's own sync, takes the listing's stay.
+    IF NEW.global_partner_id IS NOT NULL AND NEW.monthly_cost > 0
+       AND (TG_OP = 'INSERT' OR current_setting('referralfit.syncing', true) = 'on') THEN
       SELECT g.stay_cost, g.stay_days INTO v_cost, v_days
         FROM public.global_partners g
        WHERE g.id = NEW.global_partner_id AND g.monthly_cost = NEW.monthly_cost;
@@ -76,7 +89,17 @@ BEGIN
     NEW.stay_days := v_days;
   END IF;
   IF NEW.stay_cost IS NOT NULL AND NEW.stay_days IS NOT NULL THEN
-    NEW.monthly_cost := public.stay_price_monthly(NEW.stay_cost, NEW.stay_days);
+    -- Values the CHECKs refuse are left for them to refuse (23514).
+    IF NEW.stay_days IN (7, 14, 30, 60, 90) AND NEW.stay_cost BETWEEN 1 AND 10000000 THEN
+      IF NEW.stay_days = 30 THEN
+        -- A 30-day price is the monthly cost, with no stay.
+        NEW.monthly_cost := NEW.stay_cost;
+        NEW.stay_cost := NULL;
+        NEW.stay_days := NULL;
+      ELSE
+        NEW.monthly_cost := public.stay_price_monthly(NEW.stay_cost, NEW.stay_days);
+      END IF;
+    END IF;
   ELSE
     NEW.stay_cost := NULL;
     NEW.stay_days := NULL;
@@ -154,11 +177,15 @@ SECURITY DEFINER
 SET search_path = public
 AS $$
 BEGIN
-  IF NEW.global_partner_id IS NULL OR NOT public.org_is_platform_seed(NEW.org_id)
+  IF NOT public.org_is_platform_seed(NEW.org_id)
      OR (NEW.stay_cost IS NOT DISTINCT FROM OLD.stay_cost AND NEW.stay_days IS NOT DISTINCT FROM OLD.stay_days) THEN
     RETURN NULL;
   END IF;
   BEGIN
+    IF NEW.global_partner_id IS NULL THEN
+      PERFORM public.publish_partner_to_global(NEW.id);
+      RETURN NULL;
+    END IF;
     PERFORM public.push_seed_partner_fields(NEW, ARRAY['monthly_cost']);
   EXCEPTION WHEN OTHERS THEN
     RAISE WARNING 'seed directory stay publish skipped for partner % (%): %', NEW.id, SQLSTATE, SQLERRM;
@@ -504,6 +531,10 @@ BEGIN
   IF v_row.stay_cost IS NULL OR v_row.stay_days IS NULL THEN
     v_row.stay_cost := NULL;
     v_row.stay_days := NULL;
+  ELSIF v_row.stay_days = 30 THEN
+    v_row.monthly_cost := v_row.stay_cost;
+    v_row.stay_cost := NULL;
+    v_row.stay_days := NULL;
   ELSE
     v_row.monthly_cost := public.stay_price_monthly(v_row.stay_cost, v_row.stay_days);
   END IF;
@@ -576,6 +607,133 @@ BEGIN
     PERFORM set_config('referralfit.seed_publish', v_prev_pub, true);
   END IF;
   RETURN v_id;
+END
+$$;
+
+-- ─── 3. The legacy cash range never rewrites a stay's monthly cost ──────────
+-- (20260729215857, unchanged but for the stay test: a cash range written
+-- alone made monthly_cost its top, which would no longer match the stay.)
+CREATE OR REPLACE FUNCTION public.sync_partner_payment_compatibility()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = ''
+AS $$
+BEGIN
+  IF (TG_OP = 'INSERT' AND NEW.monthly_cost = 0)
+     OR (TG_OP = 'UPDATE'
+         AND NEW.stay_cost IS NULL
+         AND NEW.monthly_cost IS NOT DISTINCT FROM OLD.monthly_cost
+         AND (NEW.cash_min IS DISTINCT FROM OLD.cash_min OR NEW.cash_max IS DISTINCT FROM OLD.cash_max)) THEN
+    NEW.monthly_cost := CASE
+      WHEN NEW.cash_max > 0 THEN NEW.cash_max
+      WHEN NEW.cash_min > 0 THEN NEW.cash_min
+      ELSE 0
+    END;
+  END IF;
+
+  IF (TG_OP = 'INSERT' AND NEW.insurance_networks = '{}'::jsonb)
+     OR (TG_OP = 'UPDATE'
+         AND NEW.insurance_networks IS NOT DISTINCT FROM OLD.insurance_networks
+         AND NEW.insurance IS DISTINCT FROM OLD.insurance) THEN
+    SELECT COALESCE(
+      jsonb_object_agg(
+        plan,
+        CASE
+          WHEN TG_OP = 'UPDATE'
+               AND OLD.insurance_networks ? plan
+               AND public.is_valid_insurance_networks(jsonb_build_object(plan, OLD.insurance_networks -> plan))
+            THEN OLD.insurance_networks -> plan
+          ELSE jsonb_build_array('In-network')
+        END
+      ),
+      '{}'::jsonb
+    )
+    INTO NEW.insurance_networks
+    FROM unnest(NEW.insurance) AS plan
+    WHERE plan <> 'Cash pay';
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+-- ─── 4. An older build's profile save keeps the stay ───────────────────────
+-- (20261024120000, unchanged but for the block after org_directory_profile_row.)
+CREATE OR REPLACE FUNCTION public.upsert_org_directory_profile(p_payload jsonb)
+RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_user uuid := auth.uid();
+  v_org uuid := public.current_org_id();
+  v_row public.global_partners;
+  v_own uuid;
+  v_own_status text;
+  v_match public.global_partners%ROWTYPE;
+  v_domain text;
+  v_digits text;
+  v_keep_cost integer;
+  v_keep_days smallint;
+BEGIN
+  IF v_user IS NULL OR v_org IS NULL THEN
+    RAISE EXCEPTION 'Authentication is required' USING ERRCODE = '28000';
+  END IF;
+  IF public.current_org_role() IS DISTINCT FROM 'owner' THEN
+    RAISE EXCEPTION 'Only the workspace owner can manage the directory profile' USING ERRCODE = '42501';
+  END IF;
+  v_row := public.org_directory_profile_row(p_payload);
+  -- An older build sends no stay. Leaving the monthly cost as it was keeps
+  -- the listing's stay (as on the table); a new monthly cost is a 30-day price.
+  IF NOT (p_payload ? 'stay_cost' OR p_payload ? 'stay_days') THEN
+    SELECT g.stay_cost, g.stay_days INTO v_keep_cost, v_keep_days
+      FROM public.global_partners g
+     WHERE g.owner_org_id = v_org AND g.monthly_cost = v_row.monthly_cost;
+    v_row.stay_cost := v_keep_cost;
+    v_row.stay_days := v_keep_days;
+  END IF;
+
+  SELECT id, status INTO v_own, v_own_status FROM public.global_partners WHERE owner_org_id = v_org;
+  IF v_own IS NOT NULL THEN
+    IF v_own_status = 'archived' AND EXISTS (SELECT 1 FROM public.global_partners WHERE id = v_own AND merged_into IS NOT NULL) THEN
+      RETURN public.org_directory_profile_resubmit(v_own, v_org, v_user);
+    END IF;
+    PERFORM public.org_directory_profile_save(v_own, v_row, v_org, v_user, true);
+    IF v_own_status = 'archived' THEN
+      RETURN public.org_directory_profile_resubmit(v_own, v_org, v_user);
+    END IF;
+    RETURN public.org_directory_profile_update_result(v_own);
+  END IF;
+
+  v_digits := public.directory_phone_digits(v_row.phone);
+  v_domain := public.directory_website_domain(v_row.website);
+  SELECT * INTO v_match FROM public.global_partners g
+   WHERE g.status <> 'archived'
+     AND ((v_domain <> '' AND g.website_domain = v_domain) OR (v_digits <> '' AND g.phone_digits = v_digits))
+   ORDER BY (g.owner_org_id IS NOT NULL OR EXISTS (SELECT 1 FROM public.center_members c WHERE c.global_partner_id = g.id)) DESC,
+            (g.status = 'active') DESC, g.created_at
+   LIMIT 1;
+
+  IF v_match.id IS NULL THEN
+    -- Same name as an existing listing (but no shared phone or website):
+    -- review before it can appear as a second verified program.
+    v_match := public.directory_listing_named(v_row.organization);
+    IF v_match.id IS NOT NULL THEN
+      RETURN public.org_directory_profile_conflict(v_match, v_row, v_org, v_user, 'name');
+    END IF;
+    v_own := public.org_directory_profile_save(NULL, v_row, v_org, v_user, true);
+    RETURN jsonb_build_object('status', 'created', 'listing_id', v_own);
+  END IF;
+  IF v_match.owner_org_id IS NOT NULL THEN
+    RETURN public.org_directory_profile_conflict(v_match, v_row, v_org, v_user, 'contact');
+  END IF;
+
+  -- listing_id only when the caller may see that listing anyway.
+  RETURN jsonb_build_object('status', 'claim_requested',
+    'listing_id', CASE WHEN v_match.status = 'active' OR v_match.suggested_by_org_id = v_org OR v_match.created_by = v_user
+                       THEN v_match.id END,
+    'request_id', public.org_directory_claim_request(v_match, v_org, v_user, p_payload, v_row.organization),
+    'message', 'A directory listing with this phone number or website already exists. ReferralFit will review your request to manage it; nothing changes until then.');
 END
 $$;
 

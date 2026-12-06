@@ -2,7 +2,7 @@
 -- (1 week, 2 weeks, 30, 60 or 90 days), with monthly_cost kept as the 30-day
 -- equivalent everything else reads.
 BEGIN;
-SELECT plan(20);
+SELECT plan(30);
 
 INSERT INTO auth.users (id, email)
 VALUES ('e1000000-0000-0000-0000-0000000000e1', 'stay-practice@example.test'),
@@ -62,19 +62,49 @@ SELECT is((SELECT (monthly_cost, stay_cost, stay_days)::text FROM public.partner
 -- ─── 3. A workspace's own stay is an override ───────────────────────────────
 UPDATE public.global_partners SET stay_cost = 45000, stay_days = 90 WHERE id = 'e3000000-0000-0000-0000-0000000000e3';
 SET LOCAL ROLE authenticated;
-UPDATE public.partners SET stay_cost = 40000, stay_days = 90 WHERE id = 'e7000000-0000-0000-0000-0000000000e7';
+-- Same 30-day figure ($15,000), another stay: only the stay trigger sees it.
+UPDATE public.partners SET stay_cost = 30000, stay_days = 60 WHERE id = 'e7000000-0000-0000-0000-0000000000e7';
 RESET ROLE;
 SELECT ok((SELECT 'monthly_cost' = ANY (local_overrides) FROM public.partners WHERE id = 'e7000000-0000-0000-0000-0000000000e7'),
-  'changing a copy''s stay price marks its cost as the workspace''s own');
+  'changing a copy''s stay (even keeping its 30-day figure) marks its cost as the workspace''s own');
 UPDATE public.global_partners SET stay_cost = 50000, stay_days = 90 WHERE id = 'e3000000-0000-0000-0000-0000000000e3';
 SELECT is((SELECT (stay_cost, stay_days)::text FROM public.partners WHERE id = 'e7000000-0000-0000-0000-0000000000e7'),
-  (40000, 90::smallint)::text, 'and the listing no longer overwrites it');
+  (30000, 60::smallint)::text, 'and the listing no longer overwrites it');
 
+-- Back to the listing when its 30-day figure equals the copy's: the stay
+-- must still come back.
+UPDATE public.global_partners SET stay_cost = 45000, stay_days = 90 WHERE id = 'e3000000-0000-0000-0000-0000000000e3';
 SET LOCAL ROLE authenticated;
 SELECT public.clear_partner_override('e7000000-0000-0000-0000-0000000000e7', 'monthly_cost');
 RESET ROLE;
 SELECT is((SELECT (stay_cost, stay_days, monthly_cost)::text FROM public.partners WHERE id = 'e7000000-0000-0000-0000-0000000000e7'),
-  (50000, 90::smallint, 16667)::text, 'going back to the listing''s cost takes its stay');
+  (45000, 90::smallint, 15000)::text, 'going back to the listing''s cost takes its stay');
+
+-- A person's own monthly cost is a 30-day price, even when it equals the
+-- listing's 30-day figure.
+SET LOCAL ROLE authenticated;
+UPDATE public.partners SET monthly_cost = 14000 WHERE id = 'e7000000-0000-0000-0000-0000000000e7';
+UPDATE public.partners SET monthly_cost = 15000 WHERE id = 'e7000000-0000-0000-0000-0000000000e7';
+RESET ROLE;
+SELECT is((SELECT (monthly_cost, stay_cost, stay_days)::text FROM public.partners WHERE id = 'e7000000-0000-0000-0000-0000000000e7'),
+  (15000, NULL::integer, NULL::smallint)::text, 'a 30-day price typed in is never swapped for the listing''s 90-day stay');
+
+-- The legacy cash range written alone leaves a stay's monthly cost alone.
+UPDATE public.partners SET cash_min = 9000, cash_max = 9000 WHERE global_partner_id = 'e5000000-0000-0000-0000-0000000000e5';
+SELECT is((SELECT (stay_cost, stay_days, monthly_cost)::text FROM public.partners WHERE global_partner_id = 'e5000000-0000-0000-0000-0000000000e5'),
+  (20000, 14::smallint, 42857)::text, 'a cash range does not rewrite a stay''s 30-day figure');
+
+-- A 30-day price is stored as the monthly cost with no stay; bad values get
+-- the constraint error, not arithmetic errors.
+UPDATE public.global_partners SET stay_cost = 12000, stay_days = 30 WHERE id = 'e6000000-0000-0000-0000-0000000000e6';
+SELECT is((SELECT (monthly_cost, stay_cost, stay_days)::text FROM public.global_partners WHERE id = 'e6000000-0000-0000-0000-0000000000e6'),
+  (12000, NULL::integer, NULL::smallint)::text, 'a 30-day stay price is the monthly cost');
+SELECT throws_ok(
+  $$ UPDATE public.global_partners SET stay_cost = 30000, stay_days = 0 WHERE id = 'e6000000-0000-0000-0000-0000000000e6' $$,
+  '23514', NULL, 'a 0-day stay is refused by the constraint');
+SELECT throws_ok(
+  $$ UPDATE public.global_partners SET stay_cost = 2000000000, stay_days = 7 WHERE id = 'e6000000-0000-0000-0000-0000000000e6' $$,
+  '23514', NULL, 'a price over $10,000,000 is refused by the constraint');
 
 -- ─── 4. The owner's directory profile ───────────────────────────────────────
 SELECT is(
@@ -88,6 +118,27 @@ SELECT is(
   (SELECT (r.stay_cost, r.stay_days, r.monthly_cost)::text FROM public.org_directory_profile_row(
      '{"name":"Intake","organization":"Old Build","types":["Inpatient"],"monthly_cost":"12000"}'::jsonb) r),
   (NULL::integer, NULL::smallint, 12000)::text, 'an older build''s profile (no stay) is a 30-day price');
+
+-- An older build's profile save (no stay keys) keeps the stay when it leaves
+-- the monthly cost as it was, and a new monthly cost is a 30-day price.
+SELECT set_config('request.jwt.claim.sub', 'e2000000-0000-0000-0000-0000000000e2', true);
+SET LOCAL ROLE authenticated;
+SELECT is(
+  public.upsert_org_directory_profile('{"name":"Intake","organization":"Owner Ninety Ranch","types":["Inpatient"],"phone":"(541) 555-0950","website":"https://ownerninety.example","monthly_cost":"1","stay_cost":"45000","stay_days":"90"}'::jsonb) ->> 'status',
+  'created', 'the owner lists a 90-day price');
+SELECT lives_ok(
+  $$ SELECT public.upsert_org_directory_profile('{"name":"Intake","organization":"Owner Ninety Ranch","types":["Inpatient"],"phone":"(541) 555-0951","website":"https://ownerninety.example","monthly_cost":"15000"}'::jsonb) $$,
+  'an older build saves the profile');
+RESET ROLE;
+SELECT is((SELECT (stay_cost, stay_days, monthly_cost, phone)::text FROM public.global_partners WHERE organization = 'Owner Ninety Ranch'),
+  (45000, 90::smallint, 15000, '(541) 555-0951')::text, 'its unchanged monthly cost keeps the 90-day stay');
+SET LOCAL ROLE authenticated;
+SELECT lives_ok(
+  $$ SELECT public.upsert_org_directory_profile('{"name":"Intake","organization":"Owner Ninety Ranch","types":["Inpatient"],"phone":"(541) 555-0951","website":"https://ownerninety.example","monthly_cost":"16000"}'::jsonb) $$,
+  'an older build changes the price');
+RESET ROLE;
+SELECT is((SELECT (stay_cost, stay_days, monthly_cost)::text FROM public.global_partners WHERE organization = 'Owner Ninety Ranch'),
+  (NULL::integer, NULL::smallint, 16000)::text, 'a new monthly cost from an older build is a 30-day price');
 
 -- ─── 5. Readers ─────────────────────────────────────────────────────────────
 SET LOCAL ROLE authenticated;

@@ -608,7 +608,7 @@ export function familyCostForProgram(args: ProgramCostArgs): FamilyCostEstimate 
     // Not this family's plan for this payment: no estimate from its numbers.
     const days = estimateDays(args.partner, args.days);
     const need = (args.planCarrier || '').trim() ? NEED.paymentMismatch : NEED.planCarrier;
-    return unknownEstimate('unknown', days, [need], [`The match’s payment is ${args.insurance.trim() || 'not set'}; the plan on file is ${(args.planCarrier || '').trim() || 'not named'}`]);
+    return withFixedStay(unknownEstimate('unknown', days, [need], [`The match’s payment is ${args.insurance.trim() || 'not set'}; the plan on file is ${(args.planCarrier || '').trim() || 'not named'}`]), args.partner, args.days);
   }
   const vob = vobForProgram(args.requests, { partnerId: args.partner?.id, programName: args.partner?.organization || args.programName || '' });
   const answered = vob && isVobAnswered(vob.status) && vob.answeredAt ? vob.status as NetworkAnswer : null;

@@ -116,11 +116,25 @@ export function stayLengthLabel(days: StayLength): string {
   return `${days} days`;
 }
 
-/** A row's stay price, when it has a whole one (stay_cost + stay_days). */
-export function stayPriceFromRow(row: { stay_cost?: number | null; stay_days?: number | null }): { stayCost?: number; stayDays?: StayLength } {
+/**
+ * A row's stay price, when it has a whole one (stay_cost + stay_days). Both
+ * keys are always present (undefined when there is none), so laying it over
+ * an older copy clears a stay that was removed.
+ */
+export function stayPriceFromRow(row: { stay_cost?: number | null; stay_days?: number | null }): { stayCost: number | undefined; stayDays: StayLength | undefined } {
   const cost = Number(row.stay_cost ?? 0);
   const days = Number(row.stay_days ?? 0);
-  return cost > 0 && isStayLength(days) ? { stayCost: cost, stayDays: days } : {};
+  return cost > 0 && isStayLength(days) ? { stayCost: cost, stayDays: days } : { stayCost: undefined, stayDays: undefined };
+}
+
+/** The most a stay price can be (the stay_cost CHECK in 20261206100000). */
+export const MAX_STAY_PRICE = 10_000_000;
+
+/** A price the server would refuse for this stay, as a message, else null. */
+export function stayPriceProblem(price: number | null | undefined, days: StayLength, types: readonly string[] | null | undefined): string | null {
+  if (typeof price !== 'number' || price <= MAX_STAY_PRICE) return null;
+  if (isIndividualProfessional(types) || days === DEFAULT_STAY_LENGTH) return null;
+  return `A price for a stay can be at most $${MAX_STAY_PRICE.toLocaleString('en-US')}.`;
 }
 
 /**

@@ -81,6 +81,14 @@ type ListingForm = {
 const STAY_DAYS = [7, 14, 30, 60, 90] as const;
 type StayDays = (typeof STAY_DAYS)[number];
 
+// An interventionist or therapist lists a typical fee, never a stay (the
+// app's isIndividualProfessional in src/lib/directory-submission.ts).
+const INDIVIDUAL_PROFESSIONAL_TYPES = ['Interventionist', 'Therapist'];
+function isIndividualProfessional(types: string[]): boolean {
+  return types.length > 0 && types.every((type) => INDIVIDUAL_PROFESSIONAL_TYPES.includes(type));
+}
+const MAX_STAY_PRICE = 10_000_000;
+
 function isStayDays(value: unknown): value is StayDays {
   return typeof value === 'number' && (STAY_DAYS as readonly number[]).includes(value);
 }
@@ -494,7 +502,8 @@ export default function App() {
       // A 30-day price is the monthly cost with no stay. The stay is always
       // sent, so moving from "$45,000 for 90 days" to "$15,000 for 30 days"
       // clears it even though the 30-day figure is the same.
-      const withStay = price > 0 && form.stayDays !== 30;
+      const withStay = price > 0 && form.stayDays !== 30 && !isIndividualProfessional(listing.types);
+      if (withStay && price > MAX_STAY_PRICE) throw new Error(`A price for a stay can be at most $${MAX_STAY_PRICE.toLocaleString('en-US')}.`);
       const monthly = withStay ? stayMonthly(price, form.stayDays) : price;
       const insuranceNetworks = buildInsuranceNetworks(form);
       const unclassified = Object.keys(insuranceNetworks).find((carrier) => insuranceNetworks[carrier].length === 0);
@@ -770,8 +779,9 @@ export default function App() {
             <input value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
             <label>Website</label>
             <input value={form.website} onChange={(e) => setForm({ ...form, website: e.target.value })} />
-            <label>Cash price (USD)</label>
+            <label>{isIndividualProfessional(listing.types) ? "Typical fee (USD)" : "Cash price (USD)"}</label>
             <input inputMode="numeric" value={form.monthlyCost} onChange={(e) => setForm({ ...form, monthlyCost: e.target.value })} />
+            {!isIndividualProfessional(listing.types) ? (<>
             <label>This price covers</label>
             <select value={form.stayDays} onChange={(e) => setForm({ ...form, stayDays: Number(e.target.value) as StayDays })}>
               {STAY_DAYS.map((days) => <option key={days} value={days}>{stayLabel(days)}</option>)}
@@ -784,6 +794,7 @@ export default function App() {
                   : 'If your program has a set length (for example a 90-day stay), enter the full price and choose that length. Sober living and IOP can enter a weekly fee.';
               })()}
             </p>
+            </>) : null}
             <label>Insurance carriers (comma-separated)</label>
             <input value={form.insurance} onChange={(e) => setForm({ ...form, insurance: e.target.value })} />
             {carriers.length ? (

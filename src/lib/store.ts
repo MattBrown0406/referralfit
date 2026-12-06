@@ -3238,11 +3238,20 @@ export async function createPartner(partner: Partner, expectedUserId: string): P
   await runOrQueue(expectedUserId, { kind: 'partner.insert', row }, (userId) => supabase.from('partners').insert({ ...row, owner_id: userId }));
 }
 
+const PRICE_COLUMNS = ['monthly_cost', 'stay_cost', 'stay_days', 'cash_min', 'cash_max'] as const;
+
 export async function updatePartner(partner: Partner, expectedUserId: string): Promise<void> {
   const row = partnerToRow(partner);
   const before = await savedRow(expectedUserId, (snapshot) => snapshot.partners.find((item) => safeId(item.id) === row.id));
   const patch = changedColumns(withoutId(row), before ? withoutId(partnerToRow(before)) : null);
   if (!Object.keys(patch).length) return; // nothing changed since the saved copy
+  // The price is one value in five columns: the server works monthly_cost out
+  // from the stay, so half a price laid over a row that moved since (a
+  // listing's new stay, a teammate's edit) would make a price nobody chose.
+  // Any change to one sends them all.
+  if (PRICE_COLUMNS.some((column) => column in patch)) {
+    for (const column of PRICE_COLUMNS) if (column in row) patch[column] = row[column];
+  }
   await runOrQueue(expectedUserId, { kind: 'partner.update', id: safeId(partner.id) as string, patch }, (_userId, orgId) =>
     supabase.from('partners').update(patch).eq('id', safeId(partner.id)).eq('org_id', orgId).select('id'));
 }

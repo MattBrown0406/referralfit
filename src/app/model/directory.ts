@@ -1,4 +1,4 @@
-import { priceForForm, priceFromForm } from '../../lib/directory-submission';
+import { priceForForm, priceFromForm, stayPriceProblem } from '../../lib/directory-submission';
 import { useState } from 'react';
 import { Alert, Share } from 'react-native';
 import { Partner } from '../../data';
@@ -152,6 +152,11 @@ export function usePartnerActions(
     const monthlyCost = parseWholeDollars(partnerForm.monthlyCost);
     if (monthlyCost === undefined) {
       Alert.alert('Check the price', WHOLE_DOLLARS_HINT);
+      return;
+    }
+    const partnerPriceProblem = stayPriceProblem(monthlyCost, partnerForm.stayDays, partnerForm.types);
+    if (partnerPriceProblem) {
+      Alert.alert('Check the price', partnerPriceProblem);
       return;
     }
     if (!mutationSlotAvailable('The partner')) return;
@@ -317,6 +322,11 @@ export function usePartnerActions(
     if (orgProfileSaving) return;
     if (parseWholeDollars(orgProfileForm.monthlyCost) === undefined) {
       Alert.alert('Check the cost', WHOLE_DOLLARS_HINT);
+      return;
+    }
+    const profilePriceProblem = stayPriceProblem(parseWholeDollars(orgProfileForm.monthlyCost), orgProfileForm.stayDays, orgProfileForm.types);
+    if (profilePriceProblem) {
+      Alert.alert('Check the cost', profilePriceProblem);
       return;
     }
     if (!orgProfileForm.name.trim() || !orgProfileForm.organization.trim()) {

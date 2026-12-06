@@ -265,6 +265,8 @@ const est = (over) => estimateFamilyCost({ payment: 'insurance', network: 'in_ne
   check('estimateDays: no stay', fc.estimateDays(program, 45), 45);
   const insuredNinety = familyCostForProgram({ insurance: 'Aetna', plan: null, requests: [], partner: { ...ninety, id: 'p90', organization: 'Ninety Day Ranch' }, perProgram: 'unknown', days: 30 });
   check('set 90-day stay: insured estimates are for 90 days too', insuredNinety.days, 90);
+  const mismatchNinety = familyCostForProgram({ insurance: 'Aetna', plan: null, planCarrier: 'Cigna', requests: [], partner: { ...ninety, id: 'p90', organization: 'Ninety Day Ranch' }, perProgram: 'unknown', days: 30 });
+  check('set 90-day stay: a plan mismatch still says why it is 90 days', [mismatchNinety.days, mismatchNinety.basis[0]], [90, 'The program has a set 90-day stay, so this is for all 90 days']);
   const packetLines = familyCostPacketLines({ insurance: 'Cash pay', plan: null, requests: [], partner: { ...ninety, id: 'p90', organization: 'Ninety Day Ranch' }, perProgram: 'unknown', days: 30 });
   check('set 90-day stay: packet heading and total', packetLines.slice(0, 2), ['ESTIMATED COST TO YOUR FAMILY (90 DAYS)', '- Paying privately: $45,000']);
   const blank = cash({ monthlyCost: 0, cashMin: 0, cashMax: 0 });

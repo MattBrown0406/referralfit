@@ -682,6 +682,21 @@ await check('an online save never jumps ahead of older queued changes', async ()
   assert.equal(await store.pendingWriteCount(U), 0);
 });
 
+await check('a price change sends the whole price, never half of it', async () => {
+  await freshAccount();
+  await store.hydrate(U);
+  const P = '44444444-4444-4444-8444-444444444445';
+  const priced = (stayCost, stayDays, monthlyCost) => partner(P, 'Ninety Day Ranch', { stayCost, stayDays, monthlyCost, cashMin: monthlyCost, cashMax: monthlyCost });
+  await store.createPartner(priced(45000, 90, 15000), U);
+  // The server row moved since (the listing's new stay reached the copy).
+  Object.assign(state.db.partners.find((item) => item.id === P), { stay_cost: 40000, stay_days: 60, monthly_cost: 20000 });
+  await store.updatePartner(priced(48000, 90, 16000), U);
+  const row = state.db.partners.find((item) => item.id === P);
+  assert.deepEqual([row.stay_cost, row.stay_days, row.monthly_cost], [48000, 90, 16000], 'the stay length goes with the new price');
+  await store.updatePartner({ ...priced(48000, 90, 16000), note: 'unrelated' }, U);
+  assert.equal(state.db.partners.find((item) => item.id === P).note, 'unrelated');
+});
+
 await check('a queued match insert replayed after an online assignment does not undo it', async () => {
   await freshAccount();
   await store.hydrate(U);

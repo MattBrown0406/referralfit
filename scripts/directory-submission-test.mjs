@@ -43,6 +43,8 @@ const {
   priceFromForm,
   priceForForm,
   fixedStayDays,
+  stayPriceProblem,
+  stayPriceFromRow,
 } = require(path.join(tmpDir, 'directory-submission.js'));
 
 let failures = 0;
@@ -166,6 +168,10 @@ check('short 90-day text', programPriceText({ monthlyCost: 15000, stayCost: 4500
 check('short weekly text', programPriceText({ monthlyCost: 6429, stayCost: 1500, stayDays: 7 }, { short: true }), '$1,500/week (~$6,429/mo)');
 check('60 and 90 days are set stays', [7, 14, 30, 60, 90].map((stayDays) => fixedStayDays({ monthlyCost: 1, stayCost: 9000, stayDays })), [null, null, null, 60, 90]);
 check('a monthly price is no set stay', fixedStayDays({ monthlyCost: 9000 }), null);
+check('a stay price over $10M is refused', stayPriceProblem(12000000, 90, ['Inpatient']), 'A price for a stay can be at most $10,000,000.');
+check('a 30-day price has no cap here', stayPriceProblem(12000000, 30, ['Inpatient']), null);
+check('$10M is allowed', stayPriceProblem(10000000, 90, ['Inpatient']), null);
+check('a row with no stay clears both keys', stayPriceFromRow({ stay_cost: null, stay_days: null }), { stayCost: undefined, stayDays: undefined });
 check('a professional has no set stay', fixedStayDays({ monthlyCost: 2500, stayCost: 9000, stayDays: 90, types: ['Interventionist'] }), null);
 check('short 30-day text', programPriceText({ monthlyCost: 15000 }, { short: true }), '$15,000/mo');
 check('professional fee ignores any stay', programPriceText({ monthlyCost: 2500, stayCost: 9000, stayDays: 90, types: ['Interventionist'] }), '$2,500 typical fee');
