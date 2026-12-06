@@ -42,6 +42,7 @@ const {
   programPriceText,
   priceFromForm,
   priceForForm,
+  fixedStayDays,
 } = require(path.join(tmpDir, 'directory-submission.js'));
 
 let failures = 0;
@@ -157,11 +158,15 @@ check('listed price prefers the stay', listedPrice({ monthlyCost: 15000, stayCos
 check('no stay → monthly for 30 days', listedPrice({ monthlyCost: 9000 }), { price: 9000, days: 30 });
 check('an odd stay is ignored', listedPrice({ monthlyCost: 9000, stayCost: 30000, stayDays: 45 }), { price: 9000, days: 30 });
 check('nothing on file', listedPrice({ monthlyCost: 0 }), null);
-check('90-day text', programPriceText({ monthlyCost: 15000, stayCost: 45000, stayDays: 90, types: ['Inpatient'] }), '$45,000 for 90 days (about $15,000 per 30 days)');
+check('90-day text', programPriceText({ monthlyCost: 15000, stayCost: 45000, stayDays: 90, types: ['Inpatient'] }), '$45,000 for the full 90-day stay (about $15,000 per 30 days)');
+check('2-week text', programPriceText({ monthlyCost: 42857, stayCost: 20000, stayDays: 14, types: ['Detox'] }), '$20,000 for 2 weeks (about $42,857 per 30 days)');
 check('weekly text', programPriceText({ monthlyCost: 6429, stayCost: 1500, stayDays: 7, types: ['Sober Living'] }), '$1,500 per week (about $6,429 per 30 days)');
 check('30-day text', programPriceText({ monthlyCost: 15000, types: ['IOP / PHP'] }), '$15,000 per 30 days');
-check('short 90-day text leads with the 30-day figure', programPriceText({ monthlyCost: 15000, stayCost: 45000, stayDays: 90 }, { short: true }), '$15,000/mo · $45,000 for 90 days');
-check('short weekly text', programPriceText({ monthlyCost: 6429, stayCost: 1500, stayDays: 7 }, { short: true }), '$6,429/mo · $1,500/week');
+check('short 90-day text', programPriceText({ monthlyCost: 15000, stayCost: 45000, stayDays: 90 }, { short: true }), '$45,000 for 90 days (~$15,000/mo)');
+check('short weekly text', programPriceText({ monthlyCost: 6429, stayCost: 1500, stayDays: 7 }, { short: true }), '$1,500/week (~$6,429/mo)');
+check('60 and 90 days are set stays', [7, 14, 30, 60, 90].map((stayDays) => fixedStayDays({ monthlyCost: 1, stayCost: 9000, stayDays })), [null, null, null, 60, 90]);
+check('a monthly price is no set stay', fixedStayDays({ monthlyCost: 9000 }), null);
+check('a professional has no set stay', fixedStayDays({ monthlyCost: 2500, stayCost: 9000, stayDays: 90, types: ['Interventionist'] }), null);
 check('short 30-day text', programPriceText({ monthlyCost: 15000 }, { short: true }), '$15,000/mo');
 check('professional fee ignores any stay', programPriceText({ monthlyCost: 2500, stayCost: 9000, stayDays: 90, types: ['Interventionist'] }), '$2,500 typical fee');
 check('no price → null', programPriceText({ monthlyCost: 0, types: ['Detox'] }), null);

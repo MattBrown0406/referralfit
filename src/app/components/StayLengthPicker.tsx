@@ -28,7 +28,7 @@ export function StayLengthPicker({ price, value, onChange }: { price: string; va
       </View>
       <Text style={styles.matchFieldHint}>
         {monthly
-          ? `Shown as $${amount!.toLocaleString('en-US')} for ${stayLengthLabel(value)}, about $${monthly.toLocaleString('en-US')} per 30 days. Matches compare the 30-day amount, so a longer stay never looks dearer.`
+          ? `Shown as $${amount!.toLocaleString('en-US')} for ${stayLengthLabel(value)}, about $${monthly.toLocaleString('en-US')} per 30 days. Matches compare the 30-day amount, so a longer stay never looks dearer.${value >= 60 ? ` Family cost estimates cover the whole ${value}-day stay.` : ''}`
           : 'Pick the stay your price is for. A program with a set 90-day stay can list its full price; sober living or IOP can list a weekly fee.'}
       </Text>
     </View>

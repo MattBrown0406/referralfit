@@ -175,11 +175,28 @@ function dollarsText(value: number): string {
 }
 
 /**
- * The price line: "$45,000 for 90 days (about $15,000 per 30 days)",
+ * A price for 60 or 90 days is the program's set length of stay (a hard
+ * 90-day program): every family cost reflects the whole stay (Matt,
+ * 2026-12-06). Shorter prices (1 week, 2 weeks, 30 days) are rates for as long
+ * as the family stays. Ranking and the monthly budget still compare the 30-day
+ * figure, so a set stay never looks dearer than it is.
+ */
+export const FIXED_STAY_LENGTHS: readonly StayLength[] = [60, 90];
+
+/** The program's set length of stay, or null when its price is a rate. */
+export function fixedStayDays(program: ProgramPrice): StayLength | null {
+  if (isIndividualProfessional(program.types)) return null;
+  const listed = listedPrice(program);
+  return listed && FIXED_STAY_LENGTHS.includes(listed.days) ? listed.days : null;
+}
+
+/**
+ * The price line, as the program listed it, with the 30-day figure beside it:
+ * "$45,000 for the full 90-day stay (about $15,000 per 30 days)",
  * "$1,500 per week (about $6,429 per 30 days)", "$15,000 per 30 days", or a
- * professional's "$2,500 typical fee". short, for lists, leads with the 30-day
- * figure so programs compare like with like: "$15,000/mo · $45,000 for 90 days",
- * "$6,429/mo · $1,500/week", "$15,000/mo". Null when no price is on file.
+ * professional's "$2,500 typical fee". short, for lists: "$45,000 for 90 days
+ * (~$15,000/mo)", "$1,500/week (~$6,429/mo)", "$15,000/mo". Null when no price
+ * is on file.
  */
 export function programPriceText(program: ProgramPrice, options: { short?: boolean } = {}): string | null {
   if (isIndividualProfessional(program.types)) {
@@ -189,14 +206,15 @@ export function programPriceText(program: ProgramPrice, options: { short?: boole
   const listed = listedPrice(program);
   if (!listed) return null;
   const price = dollarsText(listed.price);
+  if (listed.days === 30) return options.short ? `${price}/mo` : `${price} per 30 days`;
+  const monthly = dollarsText(stayPriceMonthly(listed.price, listed.days));
   if (options.short) {
-    if (listed.days === 30) return `${price}/mo`;
-    const monthly = dollarsText(stayPriceMonthly(listed.price, listed.days));
-    return `${monthly}/mo · ${listed.days === 7 ? `${price}/week` : `${price} for ${stayLengthLabel(listed.days)}`}`;
+    return `${listed.days === 7 ? `${price}/week` : `${price} for ${stayLengthLabel(listed.days)}`} (~${monthly}/mo)`;
   }
-  if (listed.days === 30) return `${price} per 30 days`;
-  const main = listed.days === 7 ? `${price} per week` : `${price} for ${stayLengthLabel(listed.days)}`;
-  return `${main} (about ${dollarsText(stayPriceMonthly(listed.price, listed.days))} per 30 days)`;
+  const main = listed.days === 7
+    ? `${price} per week`
+    : FIXED_STAY_LENGTHS.includes(listed.days) ? `${price} for the full ${listed.days}-day stay` : `${price} for ${stayLengthLabel(listed.days)}`;
+  return `${main} (about ${monthly} per 30 days)`;
 }
 
 const EMAIL_PATTERN = /^[^@ \t\n\r]+@[^@ \t\n\r]+\.[^@ \t\n\r]+$/;

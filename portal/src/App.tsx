@@ -780,7 +780,7 @@ export default function App() {
               {(() => {
                 const price = Number(form.monthlyCost.replace(/[$,\s]/g, ''));
                 return Number.isInteger(price) && price > 0 && form.stayDays !== 30
-                  ? `Families see $${price.toLocaleString('en-US')} for ${stayLabel(form.stayDays)}, about $${stayMonthly(price, form.stayDays).toLocaleString('en-US')} per 30 days. Matches compare the 30-day amount, so a longer stay never looks more expensive.`
+                  ? `Families see $${price.toLocaleString('en-US')} for ${stayLabel(form.stayDays)}, about $${stayMonthly(price, form.stayDays).toLocaleString('en-US')} per 30 days. Matches compare the 30-day amount, so a longer stay never looks more expensive.${form.stayDays >= 60 ? ` Cost estimates for families cover the whole ${form.stayDays}-day stay.` : ''}`
                   : 'If your program has a set length (for example a 90-day stay), enter the full price and choose that length. Sober living and IOP can enter a weekly fee.';
               })()}
             </p>
