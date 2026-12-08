@@ -744,7 +744,7 @@ check('the case file saves EVERY field still being typed, not only the first', (
   const save = body('saveCaseFieldEdits');
   assert.match(save, /if \(edits\.length === 1\) \{[\s\S]{0,400}saveCaseSummary\(record, only\.summary\);[\s\S]{0,200}saveCasePayment\(record, \{ quotedAmount: only\.quotedAmount \}\);[\s\S]{0,120}saveCasePayment\(record, \{ paidAmount: only\.paidAmount \}\);/, 'one changed field saves as it always has');
   assert.match(save, /if \(!mutationSlotAvailable\('The case update'\)\) return;/);
-  assert.match(save, /for \(const edit of edits\) \{[\s\S]*const event: CaseEvent = \{ id: makeId\('e'\), caseId: record\.id, kind: 'payment', body, occurredAt: stamp \};\s*steps\.push\(\{ after, event, write: \(\) => updateCasePaymentWithEvent\(record\.id, event\.id, patch\) \}\);/, 'each amount has its own timeline entry');
+  assert.match(save, /for \(const edit of edits\) \{[\s\S]*const event: CaseEvent = \{ id: makeId\('e'\), caseId: record\.id, kind: edit\.field === 'quoted' \? 'system' : 'payment', body, occurredAt: stamp \};\s*steps\.push\(\{ after, event, write: \(\) => updateCasePaymentWithEvent\(record\.id, event\.id, patch\) \}\);/, 'each amount has its own timeline entry');
   assert.match(save, /const patch = edit\.field === 'quoted' \? \{ quotedAmount: edit\.quotedAmount \} : \{ paidAmount: edit\.paidAmount \};/, 'one amount per write');
   assert.equal((save.match(/settleOptimisticWrite\(/g) || []).length, 1, 'one save for them all: the app allows one at a time');
   assert.match(save, /for \(const step of steps\) \{\s*confirmed\.push\(await step\.write\(\)\);\s*done \+= 1;\s*\}/, 'in order, each after the one before');

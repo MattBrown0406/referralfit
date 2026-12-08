@@ -1,0 +1,181 @@
+# Practice roles (Owner, Admin, Staff)
+
+Approved by Matt on 2026-12-08. Built on `feat/1.7-roles` for build 1.7.
+
+Every practice workspace has three roles:
+
+| | Owner | Admin | Staff |
+| --- | --- | --- | --- |
+| Leads, cases, partners, follow-ups, timeline | yes | yes | yes |
+| See the quoted fee, enter or change a fee quote | yes | yes | yes |
+| Record payments, see payments, paid revenue, balances, the Business dashboard, Square and PandaDoc records | yes | yes | no |
+| Invite and remove people, change roles | yes | yes (never the owner, never makes an owner) | no |
+| Billing, transfer ownership, delete the practice, the per-person view switch | yes | no | no |
+
+Matt: "Staff should see the quoted fee so any communication stays
+consistent. Staff should also be able to input fee quotes as well. Just not
+record payments. Owners should have the options to toggle on or off a
+per person view depending on how they want to run their practice."
+
+| | |
+| --- | --- |
+| Migration | `supabase/migrations/20261208100000_practice_roles.sql` |
+| Database tests | `supabase/tests/practice_roles_test.sql` (98 checks) |
+| Role rules (app) | `src/lib/roles.ts` |
+| App tests | `scripts/roles-test.mjs` (in `npm test`) |
+| Team screen | `src/lib/WorkspaceScreen.tsx` (Members, Per-person view, Work by person, Invite) |
+
+## Roles
+
+* Staff is stored as `member`, the value older builds already know. Every
+  existing non-owner member is Staff after the migration. New people join
+  as Staff (an invite always adds `member`).
+* `admin` is new. Older builds show an admin as "Member".
+* Exactly one owner per workspace (unique index `org_members_one_owner`).
+  The owner's role changes only through `transfer_org_ownership`.
+
+## Money is enforced in the database
+
+Every rule is in the database, not only in the app:
+
+* **`case_payments`** (new, one row per case): `payment_status`,
+  `paid_amount`. Row level security: the owner and admins of the workspace
+  read and write; Staff read nothing. Never in the realtime publication.
+* **Timeline**: `case_events` of kind `payment` (they carry amounts) are
+  visible and writable to the owner and admins only. Every other entry is
+  shared as before.
+* **Square and PandaDoc** (`case_integrations`), **balance decisions**
+  (`case_balance_decisions`) and **receipt assignments**
+  (`case_receipt_assignments`): owner and admins only.
+* **`practice_receipts()`** returns rows only to the owner and admins.
+  **`practice_coaching_due()`** (Home: "Paid coaching, next appointment
+  needed") stays for everyone: a piece of work, with no amount.
+* **The quote** (`cases.quoted_amount`) stays on `cases`, where everyone
+  reads and writes it.
+
+### The cases mirror (old builds)
+
+Builds 1.5.0 and 1.6.0 read `paid_amount` and `payment_status` straight from
+`cases` (`select *`). Those columns stay, as a mirror of `case_payments`:
+
+* A workspace with **no Staff** (solo, or owner and admins only): the mirror
+  holds the real values. Nothing changes for these practices.
+* A workspace with **any Staff**: the mirror is blank: paid 0, status
+  `quoted` with a quote and `none` without.
+* The mirror is rewritten on every join, leave, removal, role change,
+  transfer and deleted account (trigger on `org_members`), and when a
+  workspace's rows move (`org_move_workspace_rows`).
+
+A write to the money columns of `cases` from a client or an older RPC is
+applied to `case_payments` only when the writer is the owner, an admin or
+the server itself (no signed-in user); from Staff it is ignored (the rest of
+the save goes through). A new case's money values from Staff are dropped the
+same way. A change of quote re-derives the payment status as it always has.
+
+### Payment RPCs (signatures unchanged)
+
+* `record_case_payment(p_case_id, p_event_id, p_amount, p_note)`: owner and
+  admins only; Staff get `42501 Only the owner or an admin can record payments`.
+* `update_case_payment_with_event(p_case_id, p_event_id, p_patch)`:
+  * Staff may change the quote only: `quoted_amount`, with a
+    `payment_status` of `quoted` or `none` at most. Anything with
+    `paid_amount` or another status is refused (`42501`). Staff get paid 0
+    and the quote's status back.
+  * A change that only touches the quote is now a `system` timeline entry,
+    "Fee quote: $5,000" (or "Fee quote cleared"), so Staff see it too. Any
+    change to payments stays a `payment` entry.
+
+Both stay SECURITY INVOKER (as before), so row level security applies to
+every read and write inside them.
+
+## Team management
+
+| RPC | Who | Notes |
+| --- | --- | --- |
+| `create_org_invite()` | owner, admin | was owner only |
+| `remove_org_member(p_user_id)` | owner, admin | never the owner, never yourself |
+| `set_org_member_role(p_user_id, p_role)` | owner, admin | `p_role` is `admin` or `member`; never the owner |
+| `transfer_org_ownership(p_user_id)` | owner | new owner gets `owner`, the old owner becomes `admin` |
+| `org_invites` read | owner, admin | was owner only |
+
+An admin can make themselves Staff (the app asks first). Renaming the
+practice, its directory profile, the intake link and the lead response
+target stay owner only, as before (see "Open questions").
+
+In the app (Workspace, Members): each person shows their role and what it
+means. The owner and admins get a Change button with the actions the server
+allows (`memberActions` in `src/lib/roles.ts`). "Make owner" asks first and
+explains that the owner becomes an admin. The account-deletion message for
+an owner with a team now says to make someone else owner (it used to say to
+contact ReferralFit).
+
+## Per-person view
+
+Off by default (`orgs.per_person_view`). Only the owner turns it on or off
+(`set_per_person_view(p_on)`), in Workspace, once the workspace has more
+than one member. While it is on, the owner and admins see "Work by person"
+for the last 7, 30 or 90 days (`team_work_by_person(p_days)`, 1 to 366):
+
+| Column | Meaning |
+| --- | --- |
+| `open_cases` | open cases assigned to the member now |
+| `leads_taken` | leads captured in the period now assigned to the member |
+| `follow_ups_done` | follow-ups the member marked done in the period |
+| `follow_ups_overdue` | open follow-ups past due today: the member's own, or with no assignee on a case assigned to the member |
+| `placements` | cases assigned to the member that reached Placed in the period |
+
+No money. Sample rows are left out. Errors: `42501` when the caller is
+Staff or the view is off (HINT `per_person_view_off`), `22023` for a period
+outside 1 to 366.
+
+## What the 1.7 app does
+
+* `myRole` and `canSeeMoney` come from the session's member list
+  (`src/app/model/session.ts`); a role change of the signed-in member
+  arriving by realtime reloads the workspace.
+* Cases list: Staff see "$5,000 quoted" (or "no quote") instead of the paid
+  chip; no Business button, no revenue card.
+* Case file: Staff see a "Fee quote" card with the quote only. No payment
+  status, paid field, Add payment, Square / PandaDoc panel or receipts. The
+  services and admission day stay.
+* Business dashboard: never opens for Staff.
+* Payments are read from `case_payments` (paged). When the server has no
+  `case_payments` yet (`42P01` / `PGRST205`) the `cases` columns are used as
+  before.
+
+## Older builds (1.5.0, 1.6.0)
+
+Nothing they call was dropped, renamed or changed in signature or shape.
+
+* Workspaces with no Staff: unchanged.
+* Workspaces with Staff, on an older build:
+  * Everyone, the owner included, sees paid 0 and no payment entries from
+    the mirror until they update to 1.7. Owner and admins can still record
+    payments; the confirmed total the RPC returns is the real one.
+  * **Caution**: the older Paid field sets the total, not an increment. An
+    owner or admin on an old build who types into a Paid field showing 0
+    replaces the real total. "Record another payment" is safe.
+  * Staff: recording a payment or editing Paid is refused with a plain
+    message; editing the quote works. The Business dashboard shows no
+    revenue; the Square / PandaDoc panel shows nothing.
+* Admins on an older build show as "Member" and have no invite button
+  there (the server would allow it).
+
+## Deploy order
+
+1. Merge: the migration applies (CI). It backfills `case_payments` from the
+   cases columns, then blanks the mirror in every workspace with Staff.
+2. Web app and the 1.7 build after it. The 1.7 app also works against a
+   server without the migration (it falls back to the cases columns and
+   hides the per-person switch), but role changes and the per-person view
+   need the migration.
+
+## Open questions for Matt
+
+* Directory profile, practice name, intake link and lead response target
+  stay owner only. Should admins get them?
+* Square and PandaDoc records are hidden from Staff entirely, including
+  "contract sent / signed" status. Should Staff see contract status without
+  amounts?
+* The per-person metrics above are a first set. Change them before turning
+  the view on for a real practice if they do not match how you run cases.
