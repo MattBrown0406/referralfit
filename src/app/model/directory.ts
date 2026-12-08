@@ -1,8 +1,8 @@
-import { isIndividualProfessional, priceForForm, priceFromForm, stayPriceProblem } from '../../lib/directory-submission';
-import { useState } from 'react';
+import { isIndividualProfessional, partnerEditFields, priceForForm, priceFromForm, stayPriceProblem } from '../../lib/directory-submission';
+import { useRef, useState } from 'react';
 import { Alert, Share } from 'react-native';
 import { Partner } from '../../data';
-import { monthlyCostForPartner, networkCapabilitiesForPartner, typesForPartner } from '../../lib/matching';
+import { monthlyCostForPartner, networkCapabilitiesForPartner, partnerStateToSave, typesForPartner } from '../../lib/matching';
 import { describeError } from '../../lib/errors';
 import { fetchOrgDirectoryProfile, submitPartnerToDirectory, upsertOrgDirectoryProfile, type OrgDirectoryProfile } from '../../lib/directory';
 import { PRIVATE_PAY_ONLY } from '../../lib/directory-submission';
@@ -37,11 +37,18 @@ export function useDirectoryState() {
   const [directorySubmitBusy, setDirectorySubmitBusy] = useState(false);
   const [search, setSearch] = useState('');
   const [directoryType, setDirectoryType] = useState('All');
+  // Set while the partner form was opened from another sheet that takes the
+  // new partner back (the case file's "Add a referral partner", "New
+  // partner"): a save hands the partner to it instead of opening its profile.
+  const partnerSavedHandlerRef = useRef<((partner: Partner) => void) | null>(null);
+  // State filter on the practice's own partner list: 'ANY' is All states;
+  // a state shows only partners whose own state it is (as Search in on Match).
+  const [directoryStateFilter, setDirectoryStateFilter] = useState('ANY');
 
   return {
     showOrgProfile, setShowOrgProfile, orgProfileForm, setOrgProfileForm, orgProfileExisting, setOrgProfileExisting, orgProfileSaving,
     setOrgProfileSaving, partnerForm, setPartnerForm, showGlobalDirectory, setShowGlobalDirectory, showPartnerImport, setShowPartnerImport,
-    directorySubmitBusy, setDirectorySubmitBusy, search, setSearch, directoryType, setDirectoryType,
+    directorySubmitBusy, setDirectorySubmitBusy, search, setSearch, directoryType, setDirectoryType, partnerSavedHandlerRef, directoryStateFilter, setDirectoryStateFilter,
   };
 }
 
@@ -68,7 +75,7 @@ export function usePartnerActions(
   const { latestCasesRef } = caseState;
   const {
     setShowOrgProfile, orgProfileForm, setOrgProfileForm, orgProfileExisting, setOrgProfileExisting, orgProfileSaving, setOrgProfileSaving,
-    partnerForm, setPartnerForm, directorySubmitBusy, setDirectorySubmitBusy,
+    partnerForm, setPartnerForm, directorySubmitBusy, setDirectorySubmitBusy, partnerSavedHandlerRef,
   } = directoryState;
   const { setShowWorkspace, workspaceVisitRef } = workspaceState;
   const { sampleIdx } = sampleState;
@@ -113,6 +120,7 @@ export function usePartnerActions(
   }
 
   function closePartnerForm() {
+    partnerSavedHandlerRef.current = null;
     setShowAddPartner(false);
     setEditingPartnerId(null);
     setPartnerForm(makeEmptyPartnerForm());
@@ -175,6 +183,9 @@ export function usePartnerActions(
       ? { cashMin: existing.cashMin ?? price.monthlyCost, cashMax: existing.cashMax ?? price.monthlyCost }
       : { cashMin: price.monthlyCost, cashMax: price.monthlyCost };
     const cadence = partnerForm.touchCadence ? Number(partnerForm.touchCadence) : undefined;
+    // Levels and a 'Cash pay' entry next to plans are not on the form: an
+    // edit keeps them (directory-submission.ts partnerEditFields).
+    const kept = partnerEditFields(partnerForm, existing ? { types: typesForPartner(existing), levels: existing.levels, insurance: existing.insurance } : null);
     const partner: Partner = {
       id: existing?.id || makeId('p'),
       name: partnerForm.name.trim(),
@@ -182,18 +193,19 @@ export function usePartnerActions(
       type: partnerForm.types[0],
       types: partnerForm.types,
       city: partnerForm.city.trim() || '—',
-      state: partnerForm.state.trim().toUpperCase() || '—',
-      regions: existing?.regions || ['Nationwide'],
+      state: partnerStateToSave(partnerForm.state),
+      // A new partner serves where it is (its state); editing keeps what is on file.
+      regions: existing?.regions || [],
       phone: partnerForm.phone.trim(),
       email: partnerForm.email.trim(),
       website: partnerForm.website.trim(),
       ...price,
       ...cash,
-      insurance: partnerForm.insurance.length ? partnerForm.insurance : partnerForm.privatePayOnly ? [PRIVATE_PAY_ONLY] : [],
+      insurance: kept.insurance,
       insuranceNetworks: partnerForm.insuranceNetworks,
       therapies: partnerForm.therapies,
       populations: existing?.populations || ['Adults'],
-      levels: partnerForm.types,
+      levels: kept.levels,
       note: partnerForm.note.trim(),
       inbound: existing?.inbound || 0,
       outbound: existing?.outbound || 0,
@@ -220,9 +232,14 @@ export function usePartnerActions(
     setPartnerForm(makeEmptyPartnerForm());
     setShowAddPartner(false);
     setEditingPartnerId(null);
+    // Opened from a sheet that takes the new partner back: it goes there
+    // (picked on that sheet) and no profile opens.
+    const savedHandler = existing ? null : partnerSavedHandlerRef.current;
+    partnerSavedHandlerRef.current = null;
+    if (savedHandler) savedHandler(partner);
     // Opens with the partner as it stands then: a save refused meanwhile
     // has already put the earlier version back.
-    afterSheetCloses(() => setSelectedPartner((current) => current ?? latestSnapshotRef.current?.partners.find((item) => item.id === partner.id) ?? partner), {
+    else afterSheetCloses(() => setSelectedPartner((current) => current ?? latestSnapshotRef.current?.partners.find((item) => item.id === partner.id) ?? partner), {
       stillWanted: () => Boolean(latestSnapshotRef.current?.partners.some((item) => item.id === partner.id)),
     });
     void settleOptimisticWrite(

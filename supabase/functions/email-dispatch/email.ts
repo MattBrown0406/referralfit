@@ -5,7 +5,12 @@
 // What an email may say (docs/EMAIL.md):
 //   * an answer email and the morning summary carry counts only, never a
 //     client, family, caller, case or program name (like push);
-//   * the bed check-in names the program's own listing, to that program;
+//   * the bed check-in names the program's own listing, to that program's
+//     Directors and Admissions staff only (bed_reminder_eligible,
+//     20261208110000); no email to program staff carries a client's or
+//     family's details, and one that ever does must pick its recipients
+//     with public.center_staff_recipients(listing, 'clients'), never
+//     Marketing (docs/PROGRAM_STAFF_ROLES.md);
 //   * the family assessment invite (docs/FAMILY_ASSESSMENT.md) goes to the
 //     family a practitioner chose, in the practice's name, and says nothing
 //     about the client; the "submitted" email to the practitioner carries no
@@ -16,6 +21,9 @@
 //     family or case;
 //   * the notice of an automatic approval goes to ReferralFit staff: the
 //     listing, how an address was proved, and that address's domain only;
+//   * a program staff invitation (20261208180000) goes to the address a
+//     Director typed: who invited, the program, the role and the link; the
+//     removal notice goes to the removed account: the program's name only;
 //   * every preference email and every program email says why it was sent
 //     and links to a page that turns it off without a sign-in, plus RFC 8058
 //     one-click unsubscribe.
@@ -30,13 +38,17 @@ export type PreferenceKind = 'placement_response' | 'daily_summary' | 'bed_remin
 // an answer in an assessment still being filled in suggests danger.
 // claim_auto_approved (20261128130000): to ReferralFit staff, for every
 // claim approved without them.
+// staff_removed (20261208180000): to an account ReferralFit removed from a
+// program ("Remove this manager").
 export type AccountKind = 'claim_request' | 'claim_decision' | 'claim_auto_approved'
-  | 'family_assessment_invite' | 'family_assessment_submitted' | 'family_assessment_urgent';
+  | 'family_assessment_invite' | 'family_assessment_submitted' | 'family_assessment_urgent' | 'staff_removed';
 // Emails to a program's own address, which may have no account: a practice's
 // invitation to claim its listing, and the one-time code that proves an
 // address at the program's domain (20261128130000). Each carries its own
 // "don't email me again" token (data.stop_token), for that address only.
-export type ProgramKind = 'program_invite' | 'program_claim_code';
+// staff_invite (20261208180000): a program Director's invitation to join the
+// program's staff, to the address the Director typed.
+export type ProgramKind = 'program_invite' | 'program_claim_code' | 'staff_invite';
 export type EmailKind = PreferenceKind | AccountKind | ProgramKind;
 
 export const EMAIL_KINDS: PreferenceKind[] = ['placement_response', 'daily_summary', 'bed_reminder'];
@@ -45,7 +57,7 @@ export function isPreferenceKind(kind: EmailKind): kind is PreferenceKind {
   return (EMAIL_KINDS as string[]).includes(kind);
 }
 
-export const PROGRAM_KINDS: ProgramKind[] = ['program_invite', 'program_claim_code'];
+export const PROGRAM_KINDS: ProgramKind[] = ['program_invite', 'program_claim_code', 'staff_invite'];
 
 export function isProgramKind(kind: EmailKind): kind is ProgramKind {
   return (PROGRAM_KINDS as string[]).includes(kind);
@@ -159,6 +171,9 @@ export function programStopLinks(row: OutboxRow, links: Links): { page: string; 
   return { page: `${links.portalUrl}/s#${token}`, oneClick: `${links.functionUrl}?${query.toString()}` };
 }
 
+// A program staff role as an invitation names it.
+const STAFF_ROLE_LABELS: Record<string, string> = { director: 'Director', admissions: 'Admissions', marketing: 'Marketing' };
+
 // What a program reads when the practice's own name is not shown.
 export const UNNAMED_PRACTICE = 'A practice that uses ReferralFit';
 
@@ -217,7 +232,8 @@ type Content = {
   heading: string;
   paragraphs: string[];
   bullets?: string[];
-  button: { label: string; url: string };
+  // Absent for a notice with nothing to open (staff_removed).
+  button?: { label: string; url: string };
   afterButton?: string;
   why: string;
   // The "turn off" link's label; absent for account emails (no unsubscribe).
@@ -263,6 +279,41 @@ function content(row: OutboxRow, links: Links, now: Date): Content {
       // Mid-sentence, an unnamed practice reads "a practice".
       why: `You get this because ${practice === UNNAMED_PRACTICE ? 'a practice' : practice} asked ReferralFit to invite ${listing}. It says nothing about any client or family.`,
       offLabel: "Don't email me again",
+    };
+  }
+  if (row.kind === 'staff_invite') {
+    const listing = plain(data.listing_name, 120);
+    const token = plain(data.link_token, 64);
+    if (!/^[0-9a-f]{64}$/.test(token) || !listing) throw new Error('staff invitation without a link or a program');
+    const role = STAFF_ROLE_LABELS[plain(data.role, 20)];
+    if (!role) throw new Error('staff invitation without a role');
+    const named = invitingPractice(data.inviter_name);
+    const inviter = named === UNNAMED_PRACTICE ? listing : named;
+    const days = typeof data.days === 'number' && Number.isInteger(data.days) && data.days > 0 ? data.days : 0;
+    return {
+      subject: `${inviter} invited you to ${listing} on ReferralFit`,
+      preheader: `Join ${listing} on ReferralFit as ${role}.`,
+      heading: `${inviter} invited you to ${listing}`,
+      paragraphs: [
+        `${inviter} invited you to join ${listing} on ReferralFit as ${role}.`,
+      ],
+      button: { label: 'Open this link to accept', url: `${links.portalUrl}/join#${token}` },
+      afterButton: `The link works once${days ? ` and expires in ${days} ${days === 1 ? 'day' : 'days'}` : ''}. If you weren't expecting this, you can ignore this email.`,
+      why: `You get this because a Director of ${listing} asked ReferralFit to invite this address. It says nothing about any client or family.`,
+      offLabel: "Don't email me again",
+    };
+  }
+  if (row.kind === 'staff_removed') {
+    const listing = plain(data.listing_name, 120);
+    if (!listing) throw new Error('removal notice without a program');
+    return {
+      subject: `Your ReferralFit access to ${listing} has ended`,
+      preheader: `Your access to ${listing} on ReferralFit has ended.`,
+      heading: 'Your access has ended',
+      paragraphs: [
+        `Your access to ${listing} on ReferralFit has ended. If you think this is a mistake, contact your program's director.`,
+      ],
+      why: `You get this because your account was removed from ${listing} in ReferralFit.`,
     };
   }
   if (row.kind === 'program_claim_code') {
@@ -508,9 +559,11 @@ function html(c: Content, offUrl: string | null): string {
     + `<tr><td style="padding:8px 28px 28px">`
     + `<h1 style="margin:0 0 14px;font-size:22px;line-height:1.3;color:${INK}">${escapeHtml(c.heading)}</h1>`
     + paragraphs + bullets
-    + `<a href="${escapeHtml(c.button.url)}" style="display:inline-block;background:${GREEN};color:#FFFFFF;text-decoration:none;font-weight:700;font-size:16px;padding:13px 22px;border-radius:12px">${
-      escapeHtml(c.button.label)
-    }</a>`
+    + (c.button
+      ? `<a href="${escapeHtml(c.button.url)}" style="display:inline-block;background:${GREEN};color:#FFFFFF;text-decoration:none;font-weight:700;font-size:16px;padding:13px 22px;border-radius:12px">${
+        escapeHtml(c.button.label)
+      }</a>`
+      : '')
     + after
     + `</td></tr>`
     + `<tr><td style="padding:18px 28px 26px;border-top:1px solid #DDE4DF;font-size:13px;line-height:1.5;color:${SOFT}">${escapeHtml(c.why)}<br>`
@@ -526,7 +579,7 @@ function text(c: Content, offUrl: string | null): string {
     '',
     ...c.paragraphs.flatMap((p) => [p, '']),
     ...(c.bullets?.length ? [...c.bullets.map((b) => `- ${b}`), ''] : []),
-    `${c.button.label}: ${c.button.url}`,
+    ...(c.button ? [`${c.button.label}: ${c.button.url}`] : []),
     ...(c.afterButton ? [c.afterButton] : []),
     '',
     '--',

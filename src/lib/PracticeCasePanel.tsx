@@ -74,9 +74,13 @@ function planForm(program: string, row: Admission | null) {
 export default function PracticeCasePanel({
   caseId,
   program,
+  canSeeMoney = true,
 }: {
   caseId: string;
   program: string;
+  // Staff see the services and admission day, never what was received
+  // (the server returns them no receipts either; docs/PRACTICE_ROLES.md).
+  canSeeMoney?: boolean;
 }) {
   const state = usePracticeRead(
     () =>
@@ -209,8 +213,8 @@ export default function PracticeCasePanel({
             {e.kind} · {e.finished ? 'Finished' : 'Active'} · {e.goal}
           </Text>
           <Text>
-            {e.purchased > 0 ? `${e.used}/${e.purchased} sessions used` : `${e.used} ${e.used === 1 ? 'session' : 'sessions'} used (open-ended)`} ·{' '}
-            {sums(receipts.filter((r) => r.engagement_id === e.id))} received
+            {e.purchased > 0 ? `${e.used}/${e.purchased} sessions used` : `${e.used} ${e.used === 1 ? 'session' : 'sessions'} used (open-ended)`}
+            {canSeeMoney ? ` · ${sums(receipts.filter((r) => r.engagement_id === e.id))} received` : ''}
           </Text>
           <Text>
             {e.next_session ? dated(e.next_session) : 'No next appointment'}
@@ -277,10 +281,10 @@ export default function PracticeCasePanel({
           />
         </View>
       )}
-      {!!receipts.length && (
+      {canSeeMoney && !!receipts.length && (
         <Text style={styles.infoTitle}>Assign payments to services</Text>
       )}
-      {receipts.map((r) => (
+      {(canSeeMoney ? receipts : []).map((r) => (
         <View key={r.receipt}>
           {r.receipt.startsWith('manual:') && (
             <View>

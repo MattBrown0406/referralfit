@@ -11,7 +11,7 @@ import {
   regionalInsuranceByState,
   stateOptions,
 } from '../../data';
-import { BedOptions, typesForPartner } from '../../lib/matching';
+import { BedOptions, knownPartnerState, partnerInSearchState, typesForPartner } from '../../lib/matching';
 import { describeError } from '../../lib/errors';
 import { overlayOpen } from '../../lib/overlay';
 import { caseIdForMatch } from '../../lib/case-hub';
@@ -19,6 +19,7 @@ import { discardSharedFile, readSharedNote, sweepSharedCopies, useIncomingShare 
 import { sweepConversationCopies } from '../../lib/conversation-file';
 import { shareKey, SHARE_UNREADABLE_MESSAGE, type SharedNote, type SharedPayload } from '../../lib/share-intake';
 import { fetchListingBeds } from '../../lib/directory';
+import { fetchCaseTeam } from '../../lib/case-team';
 import { parseWholeDollars } from '../../lib/business';
 import { type PartnerPlanStatus, planNetworkStatusForPartner } from '../../lib/insurance';
 import { useCredentialIndex } from '../../lib/CredentialsCard';
@@ -59,12 +60,12 @@ export function useLiveData(
   caseFile: CaseFileModel,
   serverRefresh: ServerRefreshModel,
 ) {
-  const { tab, setTab, anySheetOpenRef, pendingNav, setPendingNav } = shellState;
+  const { tab, setTab, anySheetOpenRef, pendingNav, setPendingNav, setSharedCaseId } = shellState;
   const { loaded, authResolved, session, passwordRecovery, workspaceEpoch, afterSheetCloses } = sessionState;
   const { partners, referrals, referralMatches, setSelectedPartner } = networkState;
   const { cases, pendingCaseMatchId, latestCasesRef } = caseState;
   const { vobsByCase, benefitsLoadedFor, planStatuses, directoryPlan, loadCaseBenefits, loadPlanStatuses } = benefitsState;
-  const { orgProfileForm, partnerForm, search, directoryType } = directoryState;
+  const { orgProfileForm, partnerForm, search, directoryType, directoryStateFilter } = directoryState;
   const { setShowWorkspace } = workspaceState;
   const {
     pendingNotificationPartnerId, setPendingNotificationPartnerId, setPartnerSnoozes, pendingNotificationCaseId, setPendingNotificationCaseId,
@@ -79,10 +80,12 @@ export function useLiveData(
   const { openCaseById } = caseFile;
   const { refreshFromServer } = serverRefresh;
   const notificationTapRef = useRef<(...args: Parameters<Parameters<typeof subscribeToNotificationResponses>[0]>) => void>(() => undefined);
-  notificationTapRef.current = (target, partnerId, caseId, placementRequestId) => {
+  notificationTapRef.current = (target, partnerId, caseId, placementRequestId, refresh) => {
     setPendingNav({ target, partnerId, caseId, placementRequestId, at: Date.now() });
     // A lead that arrived since the last refresh is not on this phone yet.
-    if (target === 'case' && caseId && !latestCasesRef.current.some((item) => item.id === caseId)) {
+    // A discharge handoff (refresh) changed a case already here: its status,
+    // the referral's outcome, a new step and the check-ins (audit round 3, B-4).
+    if (refresh || (target === 'case' && caseId && !latestCasesRef.current.some((item) => item.id === caseId))) {
       void refreshFromServer('pull').catch(() => undefined);
     }
   };
@@ -107,6 +110,43 @@ export function useLiveData(
           // A program answered: its request's answers, read fresh on open.
           setTab('home');
           if (placementRequestId) openPlacementCompare(placementRequestId);
+          return;
+        }
+        if (target === 'shared_case') {
+          // A case team post: the practice's own case opens its file (the
+          // post is on its timeline); another practice's case opens the
+          // shared case sheet from Cases (docs/CASE_TEAMS.md).
+          const openOwnCase = (id: string) => {
+            setTab('home');
+            pendingNotificationAtRef.current = Date.now();
+            setPendingNotificationCaseId(id);
+          };
+          if (caseId && latestCasesRef.current.some((item) => item.id === caseId)) {
+            openOwnCase(caseId);
+          } else if (caseId) {
+            // Not on this phone's case list: on a cold start the list may not
+            // have loaded yet, so it may still be the practice's own case
+            // (audit round 2, T-6). Read again, then ask the server whose case
+            // it is; only another practice's case opens the shared sheet.
+            void (async () => {
+              await refreshFromServer('pull').catch(() => undefined);
+              if (latestCasesRef.current.some((item) => item.id === caseId)) {
+                openOwnCase(caseId);
+                return;
+              }
+              const team = await fetchCaseTeam(caseId).catch(() => null);
+              if (team?.view?.role === 'home') {
+                openOwnCase(caseId);
+                return;
+              }
+              afterSheetCloses(() => {
+                setTab('cases');
+                setSharedCaseId(caseId);
+              }, { ifScreenBusy: 'wait' });
+            })();
+          } else {
+            setTab('home');
+          }
           return;
         }
         if (target === 'case') {
@@ -339,10 +379,11 @@ export function useLiveData(
     const fromServer = directoryPlan ? planStatusIndex.get(`${directoryPlan}|ANY`) : undefined;
     return partners
       .filter((partner) => directoryType === 'All' || typesForPartner(partner).includes(directoryType as Partner['type']))
+      .filter((partner) => partnerInSearchState(partner, directoryStateFilter))
       .filter((partner) => !needle || `${partner.name} ${partner.organization} ${partner.city} ${partner.state} ${partnerTypeLabel(partner)} ${partner.therapies.join(' ')}`.toLowerCase().includes(needle))
       .filter((partner) => !directoryPlan || (fromServer?.get(partner.id)?.networkStatus || planNetworkStatusForPartner(partner, directoryPlan)) === 'in_network')
       .sort((a, b) => Number(Boolean(b.favorite)) - Number(Boolean(a.favorite)) || a.organization.localeCompare(b.organization));
-  }, [partners, directoryType, search, directoryPlan, planStatusIndex]);
+  }, [partners, directoryType, directoryStateFilter, search, directoryPlan, planStatusIndex]);
 
   // The match's own payment stays listed even when this state's list lacks
   // it (paymentOptionsForState), so the form never shows Cash pay for a
@@ -369,9 +410,8 @@ export function useLiveData(
   }, [insuranceOptions, matchState]);
 
   const partnerInsuranceOptions = useMemo(() => {
-    const stateCode = partnerForm.state.trim().toUpperCase();
-    const validState = stateOptions.some((state) => state.code === stateCode);
-    const plansForState = insuranceProvidersForState(validState ? stateCode : 'ANY').filter((plan) => plan !== 'Cash pay');
+    const formState = knownPartnerState({ state: partnerForm.state });
+    const plansForState = insuranceProvidersForState(formState || 'ANY').filter((plan) => plan !== 'Cash pay');
     return Array.from(new Set([...plansForState, ...partnerForm.insurance.filter((plan) => plan !== 'Cash pay')]));
   }, [partnerForm.state, partnerForm.insurance]);
 

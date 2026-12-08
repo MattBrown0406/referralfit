@@ -386,7 +386,7 @@ check(() => {
 check(() => {
   const [row] = build(found({ kind: 'referral', summary: 'Harbor Light sent us a family.', organization: 'Harbor Light', direction: 'received' }));
   assert.equal(rules.referralWrite(row, TODAY).direction, 'Inbound');
-  assert.equal(rules.rowProblem(row), 'Add a client label (initials or a private label).', 'no case: the label is asked for');
+  assert.equal(rules.rowProblem(row), 'Add a client label (initials or a short label).', 'no case: the label is asked for');
 }, 'a referral received, no case');
 check(() => {
   const [row] = build(found({ kind: 'referral', summary: 'Talked about a referral with Cascade.', organization: 'Cascade Recovery Center', direction: '' }));
@@ -670,7 +670,7 @@ check(() => {
 }, 'the sheet');
 check(() => {
   for (const label of ['CALLER', 'PHONE', 'EMAIL', 'CALLING ABOUT', 'THEIR FIRST NAME']) assert.match(sheet, new RegExp(`>${label}<`));
-  for (const label of ['Due date, year month day', 'Client label, initials or a private label', 'Saving']) assert.match(sheet, new RegExp(`accessibilityLabel="${label}"`));
+  for (const label of ['Due date, year month day', 'Client label, initials or a short label', 'Saving']) assert.match(sheet, new RegExp(`accessibilityLabel="${label}"`));
   assert.match(sheet, /`Find another \$\{noun\}`/);
 }, 'fields are labelled');
 check(() => assert.match(read('src/lib/cases.ts'), /\.\.\.\(input\.note \? \{ note: input\.note\.slice\(0, 2000\) \} : \{\}\)/), 'a lead carries its summary');

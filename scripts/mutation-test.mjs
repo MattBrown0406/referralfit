@@ -71,7 +71,7 @@ assert.match(source, /updateCaseDetailsWithEvent\(activeCase\.id, event\.id, det
 assert.match(source, /accessibilityLabel="Edit case name and summary"/, 'case detail must expose an obvious edit action');
 assert.match(
   source,
-  /function CaseDetailModal\(\{ app \}: \{ app: AppModel \}\) \{\s*const \{[^}]*\} = app;[\s\S]{0,700}if \(caseEditForm\) return EditCaseModal\(\{ app \}\);[\s\S]{0,160}if \(casePaymentForm\) return AddCasePaymentModal\(\{ app \}\);[\s\S]{0,160}if \(caseContactForm\) return CaseContactModal\(\{ app \}\);/,
+  /function CaseDetailModal\(\{ app \}: \{ app: AppModel \}\) \{\s*const \{[^}]*\} = app;[\s\S]{0,700}if \(caseEditForm\) return EditCaseModal\(\{ app \}\);[\s\S]{0,160}if \(casePaymentForm && canSeeMoney\) return AddCasePaymentModal\(\{ app \}\);[\s\S]{0,160}if \(caseContactForm\) return CaseContactModal\(\{ app \}\);/,
   'case editors must replace the open case sheet instead of attempting to present a second sibling iOS modal',
 );
 assert.doesNotMatch(
@@ -178,6 +178,16 @@ assert.match(workspaceScreenSource, /await load\(\);\s*(\/\/[^\n]*\n\s*)*if \(!v
   assert.match(source, /\(matchedReferral \? ASSIGN_REFERRAL_OUTCOMES : LOG_REFERRAL_OUTCOMES\)\.map/);
   const composerBody = source.slice(source.indexOf('async function openPacketComposer('), source.indexOf('function openPacketForAssigned('));
   assert.match(composerBody, /const alreadyReferred = matchProfile\.status === 'Referred' && matchProfile\.assignedPartnerId === partner\.id && Boolean\(matchProfile\.referralId\);[\s\S]*assignOnSend: !alreadyReferred/, 'a second packet to the same program does not assign again');
+  // Audit D2: Assign & refer to the program the match is already referred to
+  // stops before the referral form (no second outbound referral or admit check).
+  const assignBody = source.slice(source.indexOf('async function openMatchedReferral('), source.indexOf('async function openPlacementSheet('));
+  assert.match(assignBody, /const alreadyReferred = referralMatch\.status === 'Referred' && referralMatch\.assignedPartnerId === partnerId && Boolean\(referralMatch\.referralId\);\s*if \(alreadyReferred\) \{[\s\S]{0,300}return;\s*\}\s*setPendingPlacement\(/, 'Assign & refer never assigns the same program twice');
+  // Audit D4/D5: Find programs reads the state as a place (stateCodeInText),
+  // and never fills the cash budget from "$" text in the case.
+  const startBody = source.slice(source.indexOf('function startMatchForCase('), source.indexOf('function startMatchFromAssessment('));
+  assert.match(startBody, /const stateHint = stateCodeInText\(text\);/, 'the state guess uses stateCodeInText');
+  assert.doesNotMatch(startBody, /text\.match\(\/\\\$/, 'no budget is read from the title or summary');
+  assert.match(startBody, /setMatchBudget\(''\);/);
   const finalizeBody = source.slice(source.indexOf('function finalizePacketSend('), source.indexOf('\n  }\n', source.indexOf('function finalizePacketSend(')));
   assert.match(finalizeBody, /const admitCheckOpen = followUps\.some\(\(item\) => item\.referralId === referralId && item\.status === 'open' && item\.kind !== 'check_in' && item\.kind !== 'referral_handshake'\);\s*const needsAdmitCheck = assignOnSend \|\| \(!admitCheckOpen && referral\.admitted == null\);/, 'no second admit check while one is open or the answer is in (a check-in or a handoff reminder is not one)');
   assert.match(finalizeBody, /: async \(\) => \{\s*await updateReferralPacketStamp\(/, 'without a new admit check the packet only stamps the referral');

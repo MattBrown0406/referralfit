@@ -447,3 +447,42 @@ Deno.test('only a hard bounce or a spam complaint stops mail to an address', () 
     assertEquals(bounceFrom(other), null);
   }
 });
+
+// ─── Program staff emails (20261208180000) ─────────────────────────────────
+const STAFF_INVITE = {
+  link_token: LINK, stop_token: TOKEN, listing_name: 'Cedar House', inviter_name: 'Dana Ruiz', role: 'admissions',
+  expires_at: '2026-11-15T16:00:00Z', days: 7,
+};
+
+Deno.test('a staff invitation says who invited, the program, the role and the link, in Matt\'s words', () => {
+  const email = renderEmail(row('staff_invite', STAFF_INVITE), LINKS, NOW);
+  assertEquals(email.subject, 'Dana Ruiz invited you to Cedar House on ReferralFit');
+  assertStringIncludes(email.text, 'Dana Ruiz invited you to join Cedar House on ReferralFit as Admissions.');
+  assertStringIncludes(email.text, `Open this link to accept: https://portal.referralfit.com/join#${LINK}`);
+  assertStringIncludes(email.text, "The link works once and expires in 7 days. If you weren't expecting this, you can ignore this email.");
+  assertStringIncludes(email.html, `https://portal.referralfit.com/join#${LINK}`);
+  // A program email: it can be stopped, and replies reach ReferralFit.
+  assertStringIncludes(email.text, `Don't email me again: https://portal.referralfit.com/s#${TOKEN}`);
+  assert(email.headers['List-Unsubscribe']);
+  assertEquals(senderFor(row('staff_invite', STAFF_INVITE), 'ReferralFit <n@referralfit.com>', undefined).replyTo, DEFAULT_REPLY_TO);
+});
+
+Deno.test('a staff invitation falls back to the program name and refuses one without a link or role', () => {
+  const unnamed = renderEmail(row('staff_invite', { ...STAFF_INVITE, inviter_name: 'Call 1-800-555-0100 now' }), LINKS, NOW);
+  assertEquals(unnamed.subject, 'Cedar House invited you to Cedar House on ReferralFit');
+  const oneDay = renderEmail(row('staff_invite', { ...STAFF_INVITE, days: 1 }), LINKS, NOW);
+  assertStringIncludes(oneDay.text, 'expires in 1 day.');
+  for (const bad of [{ ...STAFF_INVITE, link_token: '' }, { ...STAFF_INVITE, role: 'owner' }, { ...STAFF_INVITE, listing_name: '' }]) {
+    let threw = false;
+    try { renderEmail(row('staff_invite', bad), LINKS, NOW); } catch { threw = true; }
+    assert(threw);
+  }
+});
+
+Deno.test('the removal notice names the program only and has no button or unsubscribe', () => {
+  const email = renderEmail(row('staff_removed', { listing_name: 'Cedar House' }), LINKS, NOW);
+  assertEquals(email.subject, 'Your ReferralFit access to Cedar House has ended');
+  assertStringIncludes(email.text, "Your access to Cedar House on ReferralFit has ended. If you think this is a mistake, contact your program's director.");
+  assertFalse(email.html.includes('<a href="https://portal'));
+  assertEquals(email.headers, {});
+});

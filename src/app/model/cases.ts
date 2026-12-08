@@ -9,6 +9,7 @@ import { parseWholeDollars, WHOLE_DOLLARS_HINT } from '../../lib/business';
 import { openCallOrText, outcomeSuffix, untilAppInFront } from '../../lib/phone-actions';
 import { IS_WEB } from '../../lib/web-layout';
 import { FollowUp, isServerUnreachable, loadCaseFile, loadCaseList, logContactActivity } from '../../lib/store';
+import { casesForRole } from '../../lib/roles';
 import { countUse } from '../../lib/usage';
 import { blockedForSample } from '../../lib/SampleGuardNotice';
 import { openStepCount, skipFollowUpsOnCaseClose } from '../../lib/today';
@@ -43,7 +44,7 @@ import {
 } from '../../lib/cases';
 import { sameAttachTarget } from '../../lib/case-hub';
 import { type ScrollMemory } from '../components/RememberedScrollView';
-import { paymentStatusAfter, pendingCaseEdits, type CaseFieldEdit, type PendingCaseFields } from '../../lib/case-fields';
+import { paymentEventKind, paymentStatusAfter, pendingCaseEdits, type CaseFieldEdit, type PendingCaseFields } from '../../lib/case-fields';
 import type { CachedCopyState, CaseContactFormState, CaseEditFormState, CaseBusinessFormState, CasePaymentFormState, CaseRetry } from '../types';
 import { LIST_ROWS_SHOWN } from '../constants';
 import { makeEmptyCaseForm, matchFormSignature } from '../helpers/forms';
@@ -176,7 +177,7 @@ export function useCaseFile(
   matchFormState: MatchFormStateModel,
   snapshotSync: SnapshotSyncModel,
 ) {
-  const { activeUserId, activeUserIdRef, localChangeSerialRef, afterSheetCloses, mutationActiveRef } = sessionState;
+  const { activeUserId, activeUserIdRef, localChangeSerialRef, afterSheetCloses, mutationActiveRef, myRoleRef } = sessionState;
   const { partners, referrals, referralMatches, touches, followUps, scorecards } = networkState;
   const {
     cases, setCases, activeCaseId, setActiveCaseId, activeCaseIdRef, pendingCaseFieldsRef, deferredCaseFieldsRef, caseFileScrollRef, setAllCaseContacts, setCaseEvents, setCaseDocuments,
@@ -232,7 +233,7 @@ export function useCaseFile(
     loadCaseList(userId)
       .then((load) => {
         if (!stillCurrent()) return;
-        setCases(load.list.cases);
+        setCases(casesForRole(load.list.cases, load.source, myRoleRef.current));
         setAllCaseContacts(load.list.contacts);
         setCaseListSource({ userId, source: load.source, savedAt: load.savedAt, truncated: false });
       })
@@ -399,7 +400,8 @@ export function useCaseFile(
       const body = edit.field === 'quoted'
         ? `Quoted ${edit.quotedAmount != null ? formatMoney(edit.quotedAmount) : '—'}`
         : `Paid ${formatMoney(edit.paidAmount)}`;
-      const event: CaseEvent = { id: makeId('e'), caseId: record.id, kind: 'payment', body, occurredAt: stamp };
+      // A quote alone is a 'system' entry so Staff (who quote but never see payments) see it too.
+      const event: CaseEvent = { id: makeId('e'), caseId: record.id, kind: edit.field === 'quoted' ? 'system' : 'payment', body, occurredAt: stamp };
       steps.push({ after, event, write: () => updateCasePaymentWithEvent(record.id, event.id, patch) });
       working = after;
     }
@@ -466,6 +468,37 @@ export function useCaseFile(
     setLevelOfCareSeed(null);
   }
 
+  // Read back what the server changed on a case beyond this device's own
+  // write: removing a Referred by link may set the lead source back to
+  // Unspecified and says so in its timeline entry (remove_case_referral,
+  // audit round 3, B-3). Only the lead source is taken from the list, and
+  // timeline entries still on their way to the server stay.
+  function readBackCaseAfterServerChange(caseId: string) {
+    const userId = activeUserIdRef.current;
+    const generation = caseLoadGenerationRef.current;
+    const sameUser = () => Boolean(userId) && activeUserIdRef.current === userId;
+    loadCaseList(userId)
+      .then((load) => {
+        if (!sameUser() || load.source !== 'remote') return;
+        const fresh = load.list.cases.find((item) => item.id === caseId);
+        if (!fresh) return;
+        setCases((current) => current.map((item) => item.id === caseId
+          ? { ...item, leadSource: fresh.leadSource, leadSourceDetail: fresh.leadSourceDetail }
+          : item));
+      })
+      .catch(() => undefined);
+    loadCaseFile(userId, caseId)
+      .then((load) => {
+        if (!sameUser() || load.source !== 'remote' || caseLoadGenerationRef.current !== generation || activeCaseIdRef.current !== caseId) return;
+        setCaseEvents((current) => {
+          const onServer = new Set(load.file.events.map((item) => item.id));
+          return [...load.file.events, ...current.filter((item) => item.caseId === caseId && !onServer.has(item.id))]
+            .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
+        });
+      })
+      .catch(() => undefined);
+  }
+
   // Insert or replace an event in the local timeline and reflect the
   // activity on the case's updated_at ordering.
   function applyCaseEvent(event: CaseEvent) {
@@ -502,7 +535,8 @@ export function useCaseFile(
     if (patch.paidAmount !== undefined && patch.paidAmount !== record.paidAmount) bits.push(`Paid ${formatMoney(patch.paidAmount)}`);
     const body = bits.join(' · ') || 'Payment updated';
     const eventId = makeId('e');
-    const event: CaseEvent = { id: eventId, caseId: record.id, kind: 'payment', body, occurredAt: updated.updatedAt };
+    const quoteOnly = patch.paidAmount === undefined && (patch.paymentStatus === undefined || patch.paymentStatus === 'none' || patch.paymentStatus === 'quoted');
+    const event: CaseEvent = { id: eventId, caseId: record.id, kind: quoteOnly ? 'system' : 'payment', body, occurredAt: updated.updatedAt };
     let confirmedPayment: Awaited<ReturnType<typeof updateCasePaymentWithEvent>> | null = null;
     applyCaseEvent(event);
     void settleOptimisticWrite(
@@ -524,8 +558,11 @@ export function useCaseFile(
         quotedAmount: confirmed.quotedAmount,
         updatedAt: confirmed.occurredAt,
       } : item));
+      // The server decides the kind (a quote that changed the payment record
+      // is a payment entry): read it from the entry it wrote.
       setCaseEvents((current) => current.map((item) => item.id === eventId ? {
         ...item,
+        kind: paymentEventKind(confirmed.eventBody),
         body: confirmed.eventBody,
         occurredAt: confirmed.occurredAt,
       } : item));
@@ -584,7 +621,7 @@ export function useCaseFile(
 
   return {
     activeCase, openCase, notePendingCaseField, flushPendingCaseFields, caseFieldResets,
-    closeCase, applyCaseEvent, saveCasePayment, openCaseById, promptNextStepIfNone, openCaseNextStep, openNextStepForCase,
+    closeCase, applyCaseEvent, readBackCaseAfterServerChange, saveCasePayment, openCaseById, promptNextStepIfNone, openCaseNextStep, openNextStepForCase,
   };
 }
 
@@ -608,10 +645,10 @@ export function useCaseEdits(
   caseFile: CaseFileModel,
   serverRefresh: ServerRefreshModel,
 ) {
-  const { anySheetOpenRef, sheetOpenedCountRef } = shellState;
+  const { anySheetOpenRef, sheetOpenedCountRef, sharedCaseId } = shellState;
   const {
     session, rejectedList, refreshInFlightRef, notifPrePromptVisible, welcomeVisible, authGenerationRef, members, activeUserId, activeUserIdRef,
-    afterSheetCloses,
+    afterSheetCloses, canSeeMoney,
   } = sessionState;
   const {
     partners, referrals, referralMatches, touches, selectedPartner, showAddPartner, showAddReferral, touchPartner, followUps, setFollowUps,
@@ -625,7 +662,7 @@ export function useCaseEdits(
   const { packetTarget } = packetState;
   const { showHandoffs, outcomeFollowUp } = referralState;
   const { showOrgProfile, showGlobalDirectory, showPartnerImport } = directoryState;
-  const { showBusinessDashboard, showWorkspace } = workspaceState;
+  const { showBusinessDashboard, setShowBusinessDashboard, showWorkspace } = workspaceState;
   const { doneCard, nextStepCard, snoozeCard, showQuickAdd, contactPick, todayQuickNote } = todayState;
   const { showNewLead, caseRetries, setCaseRetries, caseFormRetry, setCaseFormRetry, caseRetriesRef } = leadState;
   const {
@@ -985,21 +1022,28 @@ export function useCaseEdits(
     const leadSource = caseBusinessForm.leadSource.trim() || 'Unspecified';
     const leadSourceDetail = caseBusinessForm.leadSourceDetail.trim();
     const lostReason = caseBusinessForm.lostReason.trim();
-    if (leadSource === activeCase.leadSource
-      && leadSourceDetail === activeCase.leadSourceDetail
-      && lostReason === activeCase.lostReason) {
+    // Only what was changed in the form is sent (audit round 3, B-3): the
+    // case may have changed on the server since the form opened (removing a
+    // Referred by link sets the lead source back), and an untouched field
+    // must not write the old value back.
+    const opened = caseBusinessForm.opened;
+    const patch: { leadSource?: string; leadSourceDetail?: string; lostReason?: string } = {};
+    if (leadSource !== (opened.leadSource.trim() || 'Unspecified') && leadSource !== activeCase.leadSource) patch.leadSource = leadSource;
+    if (leadSourceDetail !== opened.leadSourceDetail.trim() && leadSourceDetail !== activeCase.leadSourceDetail) patch.leadSourceDetail = leadSourceDetail;
+    if (lostReason !== opened.lostReason.trim() && lostReason !== activeCase.lostReason) patch.lostReason = lostReason;
+    if (!Object.keys(patch).length) {
       setCaseBusinessForm(null);
       return;
     }
     if (!mutationSlotAvailable('The case business details')) return;
     const updatedAt = new Date().toISOString();
-    const updated: CaseRecord = { ...activeCase, leadSource, leadSourceDetail, lostReason, updatedAt };
+    const updated: CaseRecord = { ...activeCase, ...patch, updatedAt };
     const previous = cases;
     const next = previous.map((item) => item.id === activeCase.id ? updated : item);
     const changes: string[] = [];
-    if (leadSource !== activeCase.leadSource) changes.push(`Lead source: ${activeCase.leadSource} → ${leadSource}`);
-    if (leadSourceDetail !== activeCase.leadSourceDetail) changes.push('Lead-source detail updated');
-    if (lostReason !== activeCase.lostReason) changes.push(lostReason ? 'Lost reason updated' : 'Lost reason cleared');
+    if (patch.leadSource !== undefined) changes.push(`Lead source: ${activeCase.leadSource} → ${patch.leadSource}`);
+    if (patch.leadSourceDetail !== undefined) changes.push('Lead-source detail updated');
+    if (patch.lostReason !== undefined) changes.push(patch.lostReason ? 'Lost reason updated' : 'Lost reason cleared');
     const event: CaseEvent = {
       id: makeId('e'),
       caseId: activeCase.id,
@@ -1013,11 +1057,7 @@ export function useCaseEdits(
     applyCaseEvent(event);
     void settleOptimisticWrite(
       async () => {
-        confirmed = await updateCaseBusinessDetailsWithEvent(activeCase.id, event.id, {
-          leadSource,
-          leadSourceDetail,
-          lostReason,
-        }, event.body);
+        confirmed = await updateCaseBusinessDetailsWithEvent(activeCase.id, event.id, patch, event.body);
       },
       { partners, referrals, referralMatches, touches, followUps, scorecards },
       { partners, referrals, referralMatches, touches, followUps, scorecards },
@@ -1175,11 +1215,19 @@ export function useCaseEdits(
     matchBudget, matchTherapies, matchMustHave, matchPopulation, matchLocationPreference,
   ]);
   latestCasesRef.current = cases;
+  // Money the role no longer sees (audit C3): the Business sheet is hidden
+  // at once (App.tsx) and its flag cleared here, so it never stays counted
+  // as an open sheet; a payment form left open is dropped the same way.
+  useEffect(() => {
+    if (canSeeMoney) return;
+    if (showBusinessDashboard) setShowBusinessDashboard(false);
+    if (casePaymentForm) setCasePaymentForm(null);
+  }, [canSeeMoney, showBusinessDashboard, casePaymentForm, setShowBusinessDashboard, setCasePaymentForm]);
   const sheetOpenNow = Boolean(
     selectedPartner || showAddPartner || showAddReferral || touchPartner || packetTarget || outcomeFollowUp
-    || activeCaseId || showNewCase || showNewLead || showOrgProfile || showBusinessDashboard || showGlobalDirectory || showPartnerImport || showDayReview || showMatchExplanation
+    || activeCaseId || showNewCase || showNewLead || showOrgProfile || (showBusinessDashboard && canSeeMoney) || showGlobalDirectory || showPartnerImport || showDayReview || showMatchExplanation
     || showWorkspace || doneCard || nextStepCard || snoozeCard || showQuickAdd || contactPick || todayQuickNote
-    || outreach || rejectedList || welcomeVisible || notifPrePromptVisible
+    || outreach || rejectedList || welcomeVisible || notifPrePromptVisible || sharedCaseId
     || placementSheet || placementCompareId || showHandoffs || attachCase,
   );
   if (sheetOpenNow && !anySheetOpenRef.current) sheetOpenedCountRef.current += 1;

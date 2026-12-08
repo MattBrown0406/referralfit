@@ -43,7 +43,7 @@ function transpileTo(relSrc, outName) {
 }
 
 transpileTo('src/data.ts', 'data.js');
-for (const name of ['beds', 'matching', 'integrity', 'errors', 'identifying-text', 'placement-requests', 'case-hub', 'share-result', 'case-fields', 'today', 'platform-copy']) transpileTo(`src/lib/${name}.ts`, `lib/${name}.js`);
+for (const name of ['beds', 'matching', 'directory-submission', 'partner-import', 'integrity', 'errors', 'identifying-text', 'placement-requests', 'case-hub', 'share-result', 'case-fields', 'today', 'platform-copy']) transpileTo(`src/lib/${name}.ts`, `lib/${name}.js`);
 const hub = require(path.join(tmpDir, 'lib', 'case-hub.js'));
 const shareResult = require(path.join(tmpDir, 'lib', 'share-result.js'));
 const caseFields = require(path.join(tmpDir, 'lib', 'case-fields.js'));
@@ -126,7 +126,7 @@ check('every way into the Match screen is a case, Quick match, or a program chos
     assert.doesNotMatch(read(file), /setTab\('match'\)/, `${file} goes through the model`);
   }
   // A notification can never name Match.
-  assert.match(read('src/lib/notifications.ts'), /export type NotificationTarget = 'home' \| 'directory' \| 'case' \| 'workspace' \| 'placement' \| 'day_review';/);
+  assert.match(read('src/lib/notifications.ts'), /export type NotificationTarget = 'home' \| 'directory' \| 'case' \| 'workspace' \| 'placement' \| 'day_review' \| 'shared_case';/);
 });
 
 check('the case file has a clear Find programs entry that opens Match for that case', () => {
@@ -440,7 +440,9 @@ check('everything this added is reset with the other match state on an account s
   assert.deepEqual([...state.matchAll(/const (?:\[(\w+), \w+\]|(\w+)) = use(?:State|Ref)/g)].map((found) => found[1] || found[2]), ['attachCase', 'attachAfterNewCaseRef', 'attachMatchRef', 'compareReturnCaseRef', 'matchBaseline']);
   // The baseline is part of the form: it is cleared with it (applySnapshot above clears the form through applyMatchToForm).
   assert.match(app, /const applyMatchToForm = useCallback\(\(match: ReferralMatch \| null\) => \{[\s\S]{0,260}setMatchBaseline\(match \? savedMatchFields\(match\) : null\);/);
-  assert.deepEqual([...read('src/app/model/shell.ts').matchAll(/const (?:\[(\w+), \w+\]|(\w+)) = use(?:State|Ref)/g)].map((found) => found[1] || found[2]), ['tab', 'tabRef', 'matchOrigin', 'anySheetOpenRef', 'sheetOpenedCountRef', 'shareSheetRef', 'pendingNav']);
+  assert.deepEqual([...read('src/app/model/shell.ts').matchAll(/const (?:\[(\w+), \w+\]|(\w+)) = use(?:State|Ref)/g)].map((found) => found[1] || found[2]), ['tab', 'tabRef', 'matchOrigin', 'anySheetOpenRef', 'sheetOpenedCountRef', 'shareSheetRef', 'pendingNav', 'sharedCaseId']);
+  // A shared case (docs/CASE_TEAMS.md) open on screen closes on an account switch.
+  assert.match(reset, /setPendingNav\(null\);\s*setSharedCaseId\(null\);/);
 });
 
 check('what had to keep working still does', () => {
@@ -720,6 +722,11 @@ check('the case file saves EVERY field still being typed, not only the first', (
   assert.deepEqual(mixed.edits.map((edit) => edit.field), ['summary', 'paid']);
   // The status each amount leaves the case in, as a single save works it out.
   assert.equal(caseFields.paymentStatusAfter({ quotedAmount: null, paidAmount: 0 }, { quotedAmount: 12000 }), 'quoted');
+  // Audit round 3 (C-3): the confirmed entry's kind follows what the server wrote.
+  assert.equal(caseFields.paymentEventKind('Fee quote: $12,000'), 'system');
+  assert.equal(caseFields.paymentEventKind('Fee quote cleared'), 'system');
+  assert.equal(caseFields.paymentEventKind('Payment updated · Status: none · Quoted: $9,000'), 'payment');
+  assert.match(app, /kind: paymentEventKind\(confirmed\.eventBody\),/);
   assert.equal(caseFields.paymentStatusAfter({ quotedAmount: 12000, paidAmount: 0 }, { paidAmount: 3000 }), 'partial');
   assert.equal(caseFields.paymentStatusAfter({ quotedAmount: 12000, paidAmount: 0 }, { paidAmount: 12000 }), 'paid');
   assert.equal(caseFields.paymentStatusAfter({ quotedAmount: null, paidAmount: 500 }, { paidAmount: 0 }), 'none');
@@ -744,7 +751,7 @@ check('the case file saves EVERY field still being typed, not only the first', (
   const save = body('saveCaseFieldEdits');
   assert.match(save, /if \(edits\.length === 1\) \{[\s\S]{0,400}saveCaseSummary\(record, only\.summary\);[\s\S]{0,200}saveCasePayment\(record, \{ quotedAmount: only\.quotedAmount \}\);[\s\S]{0,120}saveCasePayment\(record, \{ paidAmount: only\.paidAmount \}\);/, 'one changed field saves as it always has');
   assert.match(save, /if \(!mutationSlotAvailable\('The case update'\)\) return;/);
-  assert.match(save, /for \(const edit of edits\) \{[\s\S]*const event: CaseEvent = \{ id: makeId\('e'\), caseId: record\.id, kind: 'payment', body, occurredAt: stamp \};\s*steps\.push\(\{ after, event, write: \(\) => updateCasePaymentWithEvent\(record\.id, event\.id, patch\) \}\);/, 'each amount has its own timeline entry');
+  assert.match(save, /for \(const edit of edits\) \{[\s\S]*const event: CaseEvent = \{ id: makeId\('e'\), caseId: record\.id, kind: edit\.field === 'quoted' \? 'system' : 'payment', body, occurredAt: stamp \};\s*steps\.push\(\{ after, event, write: \(\) => updateCasePaymentWithEvent\(record\.id, event\.id, patch\) \}\);/, 'each amount has its own timeline entry');
   assert.match(save, /const patch = edit\.field === 'quoted' \? \{ quotedAmount: edit\.quotedAmount \} : \{ paidAmount: edit\.paidAmount \};/, 'one amount per write');
   assert.equal((save.match(/settleOptimisticWrite\(/g) || []).length, 1, 'one save for them all: the app allows one at a time');
   assert.match(save, /for \(const step of steps\) \{\s*confirmed\.push\(await step\.write\(\)\);\s*done \+= 1;\s*\}/, 'in order, each after the one before');
@@ -868,6 +875,89 @@ check('regional plans can be entered on a new case, and filtered by in the Direc
   assert.equal(data.stateCodeInText('Moved from Washington to Idaho'), 'WA', 'the first place named');
   assert.equal(data.stateCodeInText('Portland, Oregon'), 'OR');
   assert.equal(data.stateCodeInText('Lopez family, Texas'), 'TX');
+  // Audit round 2 (R2): abbreviations are not states. A code counts only
+  // where it reads as a place, and "Washington D.C." is DC.
+  assert.equal(data.stateCodeInText('DC from detox, now at sober living'), 'ANY', 'DC is a discharge here');
+  assert.equal(data.stateCodeInText("Son DC'd 12/1, MD says IOP"), 'ANY');
+  assert.equal(data.stateCodeInText('OK to call after 5. ID card on file'), 'ANY');
+  assert.equal(data.stateCodeInText('Was in OR for surgery'), 'ANY');
+  assert.equal(data.stateCodeInText('Spoke with mom, OK.'), 'ANY');
+  assert.equal(data.stateCodeInText('mom, MD'), 'ANY');
+  assert.equal(data.stateCodeInText('HI from mom'), 'ANY');
+  assert.equal(data.stateCodeInText('Family in Washington D.C.'), 'DC', 'not Washington state');
+  assert.equal(data.stateCodeInText('Family in Washington, DC'), 'DC');
+  assert.equal(data.stateCodeInText('Henderson family, D.C.'), 'DC');
+  assert.equal(data.stateCodeInText('Henderson, DC'), 'DC');
+  assert.equal(data.stateCodeInText('Portland, OR 97201'), 'OR');
+  assert.equal(data.stateCodeInText('Boise, ID'), 'ID');
+  assert.equal(data.stateCodeInText('Moved from TX last year'), 'ANY', 'round 4: TX alone is also treatment (Tx), so a miss');
+  assert.equal(data.stateCodeInText('Moved from NY last year'), 'NY');
+  assert.equal(data.stateCodeInText('Seattle, WA'), 'WA');
+  // Audit round 3 (B-2/C-1): credentials are not states. A credential-like
+  // code (MD MA MS PA DE CO OK) needs a ZIP code after it or "in"/"near" a
+  // city; a place named after a credential wins.
+  for (const [text, want] of [
+    ['Dr. Patel, MD', 'ANY'], ['Jane Kim, MS, LMFT', 'ANY'], ['Jane Roe, MD', 'ANY'], ['Jane Roe MD', 'ANY'],
+    ['Kate Ross, MA, LPC', 'ANY'], ['Therapist Ann, MA', 'ANY'], ['Sam Diaz, PA-C', 'ANY'], ['Referral from PA.', 'ANY'],
+    ['Called from ER, OK', 'ANY'], ['Sober coach Tom, CO', 'ANY'], ['Denver CO', 'ANY'],
+    ['Dr. Lee, MD (Portland, OR)', 'OR'], ['Baltimore, MD 21201', 'MD'], ['Denver CO 80202', 'CO'], ['Family in Denver, CO', 'CO'],
+    // A city and a code with no comma (round 4): only before a ZIP code of that state, or a plain
+    // code after "in", "from" or "near" the city. The rest became deliberate misses (ANY).
+    ['Seattle WA', 'ANY'], ['Kim - Austin TX', 'ANY'], ['from Miami FL', 'FL'], ['Salt Lake City UT', 'ANY'],
+    ['Boise ID', 'ANY'], ['(Boise ID)', 'ANY'], ['Idaho Falls ID', 'ANY'], ['Eugene OR 97401', 'OR'], ['Portland OR', 'ANY'], ['Kim - Portland OR', 'ANY'],
+    ['Honolulu, HI', 'HI'],
+    // Words, cards and clinical abbreviations stay unread.
+    ['Need Photo ID', 'ANY'], ['Member ID 12345', 'ANY'], ['Said HI', 'ANY'], ['Checked IN', 'ANY'], ['Son DC', 'ANY'],
+    ['Referred by VA', 'ANY'], ['Jones VA hospital', 'ANY'], ['CT scan done', 'ANY'], ['Hx of MI, stable', 'ANY'],
+  ]) assert.equal(data.stateCodeInText(text), want, text);
+  // Audit round 4 (A4-1): precision first. A miss (ANY) only widens the
+  // search; a wrong state hides programs. Every string from the findings,
+  // then the reviewer's corpus and the traps found while rewriting it.
+  for (const [text, want] of [
+    // Findings: abbreviations, words and ID numbers after a word with no comma.
+    ['Prior TX at Hazelden', 'ANY'], ['Previous TX: Hazelden 2023', 'ANY'], ['Three Prior TX episodes', 'ANY'],
+    ['Failed Outpatient TX, now IOP', 'ANY'], ['Hx TX x3', 'ANY'], ['Strict NC with son', 'ANY'], ['Grandma NH', 'ANY'],
+    ["Patient SD'd from detox", 'ANY'], ['Dr. Ann Smith ND', 'ANY'], ['Referred from Portland VA', 'ANY'],
+    ['Social worker from Seattle VA', 'ANY'], ['Insurance: Through VA', 'ANY'], ['Veteran - Uses VA', 'ANY'],
+    ['History: Prior MI', 'ANY'], ['Dad (Recent MI)', 'ANY'], ['Head CT', 'ANY'], ['(Head CT)', 'ANY'],
+    ['Gambling - Attends GA', 'ANY'], ['Docs needed - Valid ID', 'ANY'], ['Needs: Valid ID', 'ANY'],
+    ['Aetna PPO, Group ID 48213', 'ANY'], ['Subscriber ID 55512', 'ANY'], ['Kim family - East LA', 'ANY'], ['from East LA', 'ANY'],
+    ['Family in South LA', 'ANY'], ['Lives in LA.', 'ANY'], ['Family from LA', 'ANY'],
+    // Findings: people named like states, a city named like a state, credentials.
+    ['Spoke to Virginia', 'ANY'], ['Called mom, Georgia, about intake', 'ANY'], ['Mother: Georgia', 'ANY'],
+    ['Intake call with Virginia', 'ANY'], ['Family in Kansas City, MO', 'MO'], ['Dr. Lee, ND', 'ANY'], ['Met in Office, OK.', 'ANY'],
+    // The reviewer's corpus: a wrong word first, the real place later.
+    ['Reyes family Prior TX at Hazelden. Family in Portland, Oregon', 'OR'], ['Ng family Referred by Seattle VA social worker', 'ANY'],
+    ['Ng family Referral from Portland VA social worker, family in Bend, Oregon', 'OR'],
+    ['Diaz family Needs: Valid ID before intake. Lives in Spokane, Washington', 'WA'],
+    ['Park family Son had Head CT after fall; family in Reno, Nevada', 'NV'],
+    // Places that are still read.
+    ['Family lives in Austin, TX', 'TX'], ['Moved to Oregon last spring', 'OR'], ['Family in Georgia', 'GA'], ['Family from Virginia', 'VA'],
+    ['Lives near Tampa, FL', 'FL'], ['St. Louis, MO', 'MO'], ['Winston-Salem, NC', 'NC'], ['Concord, NH', 'NH'], ['Richmond, VA', 'VA'],
+    ['Hartford, CT', 'CT'], ['Detroit, MI', 'MI'], ['Atlanta, GA', 'GA'], ['New Orleans, LA', 'LA'], ['Baton Rouge, LA 70801', 'LA'],
+    ['Meridian, ID', 'ID'], ['Family in Pocatello, ID', 'ID'], ['Sioux Falls, SD 57104', 'SD'], ['Fargo, ND 58102', 'ND'],
+    ['Wilmington, DE 19801', 'DE'], ['Boston, MA 02108', 'MA'], ['Pittsburgh, PA 15213', 'PA'], ['Oklahoma City, OK 73102', 'OK'],
+    ['in Oklahoma City, OK', 'OK'], ['Kansas City, Kansas', 'KS'], ['Family in New York City', 'NY'], ['Seattle WA 98101', 'WA'],
+    ['Family in AZ', 'AZ'], ['in Miami FL', 'FL'], ['Family in Washington County, OR', 'OR'], ['Family near Las Vegas, Nevada', 'NV'],
+    ['Kim family (Portland, OR)', 'OR'], ['Reyes Family Portland, OR', 'OR'], ['Prior treatment: Hazelden (Center City, MN)', 'MN'],
+    ['Mom Georgia Smith, Atlanta, GA', 'GA'], ['Sam Lee, LPC, Portland, OR', 'OR'], ['Garcia family - Dallas, Texas', 'TX'],
+    ['Quinn (27) - Boise, Idaho', 'ID'], ['Lee family in Washington state', 'WA'], ['Dad in D.C.', 'DC'], ['Tran family, Eugene OR 97401', 'OR'],
+    ['Doe family, IN', 'IN'], ['Jones family, CA', 'CA'], ['Kim family. Detox in FL then RTC', 'FL'],
+    // Traps: never a state.
+    ['Family in Oklahoma City', 'ANY'], ['in Iowa City', 'ANY'], ['in Washington Heights', 'ANY'], ['Heard from Georgia today', 'ANY'],
+    ['Call from Virginia re intake', 'ANY'], ['Talked to Montana about her son', 'ANY'], ['Mom, Georgia', 'ANY'], ["Georgia's mom called", 'ANY'],
+    ['Text from Florida (sister)', 'ANY'], ['Florida', 'ANY'], ['Washington', 'ANY'], ['Lives with Virginia', 'ANY'],
+    ['Moved there from Indiana Jones movie set', 'ANY'], ['Family in Virginia Mason hospital', 'ANY'], ['Dad, Washington', 'ANY'],
+    ['Grandma, NH', 'ANY'], ['Dr. Lee, NE', 'ANY'], ['Policy Holder, NE', 'ANY'], ['Mother, ND', 'ANY'], ['Patient, SD', 'ANY'],
+    ['Plan ID 83201', 'ANY'], ['Medicaid ID 12345', 'ANY'], ['Group ID 83456', 'ANY'], ['Prior auth, OK', 'ANY'], ['Uses VA, OK', 'ANY'],
+    ['Detox, DC to sober living', 'ANY'], ["Son, DC'd Friday", 'ANY'], ['Head CT, MI ruled out', 'ANY'], ['Hx: MI, CHF', 'ANY'],
+    ['Pt, GA meetings', 'ANY'], ['Strict NC, no visits', 'ANY'], ['Visit in TX (treatment) planned', 'ANY'], ['Mother in AL-Anon', 'ANY'],
+    ['Mom called, Dr in OR.', 'ANY'], ['Nguyen family, moving from LA', 'ANY'], ['Smith family, LA', 'ANY'], ['Echo Park, LA', 'ANY'],
+    ['Kevin, IN TX', 'ANY'], ['Called Mike, OK', 'ANY'], ['Bring Medication List, ID, Insurance Card', 'ANY'], ['Needs: Name, ID, insurance', 'ANY'],
+    ['History: Depression, Anxiety, MI', 'ANY'], ['Interventionist: Sam Lee, CIP, OR', 'ANY'], ['Therapist Jo Ann, LMFT, CA', 'ANY'],
+    ['Licensed in CA', 'ANY'], ['Admit: Yes, ID needed', 'ANY'], ['Labs: Normal, OK', 'ANY'], ['Daughter in DC area', 'ANY'],
+    ['Brown family. Father is a DC (chiropractor).', 'ANY'], ['Oregon family - therapist Ann Roe, MA', 'ANY'], ['Walsh family (Denver)', 'ANY'],
+  ]) assert.equal(data.stateCodeInText(text), want, text);
   const oregon = data.insuranceProvidersForState('OR');
   assert.ok(oregon.includes('Regence BlueCross BlueShield of Oregon'));
   assert.ok(!data.insuranceProvidersForState('ANY').some((plan) => /Regence/.test(plan)), 'with no state only the national plans are listed');

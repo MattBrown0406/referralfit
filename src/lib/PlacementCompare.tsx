@@ -376,7 +376,7 @@ export default function PlacementCompare({
             {recipient.note ? <Text style={styles.programNote}>“{recipient.note}”</Text> : null}
           </>
         ) : (
-          <Text style={styles.waiting}>{waitingLine(recipient.channel, status)}</Text>
+          <Text style={styles.waiting}>{waitingLine(recipient.channel, status, view.request.status)}</Text>
         )}
         {/* The line names itself ("Est. family cost (30 days): ..."). */}
         {cost ? <Text style={styles.familyCost}>{cost}</Text> : null}

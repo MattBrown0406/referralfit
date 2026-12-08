@@ -33,16 +33,36 @@ A program that fails any one of these is not shown. It is never shown lower.
 
 | Requirement | How it is read |
 | --- | --- |
-| Level of care | The profile's level of care is `Any type` or one of the partner's types. |
+| Level of care | The profile's level of care is one of the partner's types. `Any type` means any treatment program: a partner whose types are all individual professionals (`Interventionist`, `Therapist`: `isIndividualProfessional`) is not ranked under it, since its fee is not a monthly program cost. It ranks when its own type is chosen. |
 | Population | `Men`: never a women-only or adolescent-only program. `Women`: never men-only or adolescent-only. `Adolescent`: only programs that serve adolescents. `Any`: no filter. Men-only / women-only come from the partner's `Men only` / `Women only` need or a single-gender `populations` list; adolescent from the `Adolescent` need or `Adolescent` / `Adolescents` / `Teens` in `populations`. A partner with no populations recorded is read as adults, unless it lists `Adolescent` as a need (then adolescent-only, the safer reading for an adult client). Older profiles that carry `Men only`, `Women only`, or `Adolescent` as a selected need are read the same way. |
 | A way to pay | Cash pay: monthly cost within the budget (no budget = any cost). A monthly cost of 0 (or blank, with no legacy range) is a cost never entered: unknown, not free, so it is not hidden (the budget cannot be checked either way); it scores neutral and sorts after known costs (step 2, step 3). Insurance: in-network, or out-of-network when the clinician allowed it, using the existing `insurance_networks` logic. |
-| Location | Depends on the location preference (`stateIsSearchArea`). `No preference` and `Close to family`: the GEOGRAPHY state is the search area, so the profile has no state, or the partner is in that state, or the partner serves `Nationwide`. `Away from home`: the GEOGRAPHY state is the family's home state, not a filter; nothing is hidden for where it is, and the location score (step 2) puts out-of-state programs first. Before this, the state still filtered under `Away from home`, which hid every out-of-state program except nationwide ones and left the home-state programs it scores 0. |
+| Location | Depends on the location preference (`stateIsSearchArea`). `No preference` and `Close to family`: the Match screen's SEARCH IN state is the one state searched. A program shows only when its own state (`knownPartnerState`) is that state. A `Nationwide` region no longer brings an out-of-state program in (Dec 2026: an Oregon sober living stays in the national directory but comes up only when Oregon is searched), and a partner with no state on file is hidden; the screen says how many (`noStateHiddenCount`, counted only when nothing else hides them) so the state gets added. `All states` (`ANY`) shows everything, no-state partners included, ranked as before. `Away from home`: the field reads FAMILY'S HOME STATE; all states are searched, nothing is hidden for where it is, and the location score (step 2) puts out-of-state programs first. |
 | Must-have needs | Every need the clinician marked must-have is offered. `MAT` is must-have by default when selected (`MUST_HAVE_BY_DEFAULT`). The three population needs (`Men only`, `Women only`, `Adolescent`) are always requirements. |
 | A bed (optional) | Only when the clinician turns on "Has a bed for" (Men / Women / Anyone; the client's population pre-selects it). A partner whose linked directory listing confirms 0 for that requirement within the last seven days is hidden. A partner with no linked listing, a count never set, or a count older than seven days is NOT hidden: it stays, and among equal fit it sorts below a confirmed open bed (a tie-break between the score and family cost; the score itself never moves). See `BED_AVAILABILITY.md`. |
 
 What `src/data.ts` has: `therapyOptions` carries `Men only`, `Women only`,
 `Adolescent` and `MAT`. There is no separate "Medication-assisted" entry, so
 `MAT` is the only need that defaults to must-have.
+
+### Search in: one state, or All states (Dec 2026)
+
+- Default when Find programs opens a case: the state the case's title or
+  summary names (`stateCodeInText`, src/data.ts: "Washington family" is a
+  name, not WA), else All states. Away from home searches all states.
+- Saved with the match like the other criteria, in `match_profiles.state`
+  (`ANY` = All states). Older builds read the same value; they still let a
+  `Nationwide` program through, which is their rule, not this one.
+- One state only. Searching several states at once would need a server
+  change: a `search_states text[]` column on `match_profiles` (with
+  `save_match_with_case` carrying it), and the placement request payload
+  built from it; `state` would stay the first state so older builds keep
+  working.
+- New hand-added partners are saved with no regions (no `Nationwide`
+  default); editing keeps the regions on file. Imports default in the
+  partner-import migration (server side).
+- The Directory screen's own partner list has the same STATE filter
+  (`partnerInSearchState`), All states by default.
+- Ask programs picks from the list on screen, so it follows the search.
 
 ### Step 2: the fit score (0 to 100)
 
@@ -52,7 +72,7 @@ Four parts, each a named constant in `src/lib/matching.ts`:
 | --- | --- | --- | --- |
 | Clinical fit | 50 | `WEIGHT_CLINICAL_FIT` | Share of the client's preferred (non-must-have) needs the program offers. No preferred needs = full points. Must-haves are requirements and are not re-counted here. |
 | Cost to the family | 25 | `WEIGHT_FAMILY_COST` | In-network: full. Out-of-network: `OUT_OF_NETWORK_COST_SHARE` (0.5) of the points plus a "Verify benefits" flag on the card. Cash pay with a budget: `CASH_AT_BUDGET_COST_SHARE` (0.5) at exactly the budget, rising toward full the further under budget. Cash pay without a budget: `CASH_NO_BUDGET_COST_SHARE` (0.5); cost still breaks ties. Cash pay with no cost on file (`knownMonthlyCostForPartner` is null: 0 is how a blank cost is stored): `CASH_UNKNOWN_COST_SHARE` (0.5), no more than a program priced at exactly the budget, and the packet says the cost is not on file instead of "$0 — within budget". |
-| Location preference | 10 | `WEIGHT_LOCATION` | New per-client field: `No preference` (full), `Close to family` (full when the program is in the client's state, else none; out-of-state programs reach this list only by serving `Nationwide`), `Away from home` (the reverse, over programs in every state: home-state programs stay on the list with none). The only location data on both sides is the state, so same state versus different state is the distance proxy. With no client state the score is half. |
+| Location preference | 10 | `WEIGHT_LOCATION` | New per-client field: `No preference` (full), `Close to family` (full when the program is in the client's state; out-of-state programs are not on this list), `Away from home` (the reverse, over programs in every state: home-state programs stay on the list with none). The only location data on both sides is the state, so same state versus different state is the distance proxy. With no client state the score is half. |
 | Track record | 15 | `WEIGHT_TRACK_RECORD` | From `partner_scorecard`: family-experience average, completion rate (outcomes loop) and admit rate, each blended toward the prior with `TRACK_RECORD_PRIOR_CASES` (5) prior cases, then combined per `TRACK_RECORD_BLEND`: 60% family experience, 25% completion, 15% admit rate. A program with no decided cases scores exactly its prior (`priorTrackRecordScore`): the listing's network figures when disclosed, else the workspace average; half (7.5) only when nobody has data. It used to score a flat 7.5, so in a workspace with a good record a program whose only referral was a 1-star non-admit (9.3) outranked a never-used one. |
 
 The parts sum to the total; the maximum is `MAX_SCORE` (100). Components are
@@ -186,3 +206,78 @@ SELECT polname, polcmd FROM pg_policy WHERE polrelid = 'public.placement_decisio
 
 Expected: two `financial_` columns (defaults `'none'` and `''`), a count of
 `0`, and two policies (`r` for read, `a` for insert).
+
+## How the state is guessed from a case (stateCodeInText, audit round 4, 2026-12-08)
+
+`stateCodeInText` (src/data.ts) guesses the state a case's title or summary
+names. It sets Find programs' SEARCH IN default and the insurance plan state
+on Benefits and the family assessment (CaseBenefitsModal,
+FamilyAssessmentModal; the state stays pickable in all three). Rounds 2 and 3
+patched it rule by rule and each patch made new wrong guesses, so round 4
+rewrote it **precision first**: a miss returns `ANY` and only widens the
+search (All states, the member can pick one); a wrong state hides the
+programs the family needs. When in doubt it returns `ANY`.
+
+What counts:
+
+- **D.C.**: "Washington D.C.", "Washington, DC", "D.C." are DC, never WA.
+- **A two-letter code (capitals) after a city and a comma**: "Portland, OR",
+  "Family in Kansas City, MO", "Lindqvist family, OR". The city is one to
+  three capitalized words ("Salt Lake City", "St. Louis", "Winston-Salem"),
+  or "<Name> family". Neither the city's words nor the word right before it
+  may be on the NOT_A_CITY list: clinical words (Prior, Previous, Failed,
+  Head, Chest, Hx, Dx, Detox, diagnoses...), insurance and ID words (Group,
+  Subscriber, Policy, Plan, Member, Photo, Valid, Medicaid...), titles and
+  family members (Dr, Mom, Dad, Grandma, Mother, Patient, Son...), and verbs
+  like Through, Uses, Attends. Four or more capitalized words are a name or
+  a title, not a city.
+- **A city then a code before a ZIP code of that state**, with or without
+  the comma: "Eugene OR 97401", "Baltimore, MD 21201". The ZIP code must be
+  one of the state's (first three digits, `ZIP_PREFIXES`), so "Group ID
+  48213" and "Subscriber ID 55512" are not Idaho.
+- **Ambiguous codes** (TX treatment, NC no contact, SD, ND, NH, VA Veterans
+  Affairs, MI, CT scan, GA Gamblers Anonymous, LA Los Angeles, ID card, OR,
+  IN, ME, HI, OK, DE, CO, MD, MA, MS, PA, AL, OH, SC, CA, NE, DC) count only
+  in the two forms above, and only when the phrase ends there (the end, a
+  punctuation mark, a ZIP code or a capitalized word): "Portland, OR for
+  surgery", "DC'd", "AL-Anon" are not places.
+- **Credential-like codes** (MD MA MS PA DE CO OK ND) also need the ZIP
+  code, or "in", "from" or "near" before the city: "Family in Denver, CO" is
+  CO; "Jane Roe, MD", "Dr. Lee, ND", "Denver, CO" are ANY.
+- **LA and ID** after a comma also need a known city of the state (New
+  Orleans, Baton Rouge...; Boise, Meridian, Pocatello...) or the ZIP code
+  ("in"/"from"/"near" also does for ID): "Echo Park, LA" and "Kim family,
+  LA" are Los Angeles, and "Bring Medication List, ID, Insurance Card" is a
+  card.
+- **Plain codes** (AZ, FL, NY, WA, ...) also count right after "in", "from"
+  or "near", or after "in Miami" with no comma: "Moved from NY", "from Miami
+  FL". Ambiguous codes never do: "Lives in LA", "Was in OR for surgery".
+- **State names** count after "in", "from" or "near", after "to" ("Moved to
+  Oregon"), or after a city and a comma ("Spokane, Washington"). Never alone
+  ("Florida", "Mother: Georgia"), never before "City" or "County" ("in Kansas
+  City" is not Kansas, "Washington County, OR" is OR; "New York City" is
+  NY), never "Georgia's". Names that are also first names or start other
+  names (Virginia, West Virginia, Georgia, the Carolinas and Dakotas,
+  Montana, Indiana, Florida, Nevada, Washington, Arizona, Tennessee,
+  Alabama, Delaware) never count after "to" ("Spoke to Virginia"), after
+  "heard / call / text / email ... from" ("Heard from Georgia"), or before a
+  capitalized word ("Washington Heights", "Virginia Lopez"); "Washington
+  state" is WA.
+- The first state named wins; at the same spot the longer name ("West
+  Virginia"). A credential never counts, so a later place wins: "Dr. Lee, MD
+  (Portland, OR)" is OR, "Reyes family Prior TX at Hazelden. Family in
+  Portland, Oregon" is OR.
+
+Deliberate misses (were hits before round 4, now `ANY`): a city and an
+ambiguous code with no comma or ZIP ("Boise ID", "(Boise ID)", "Idaho Falls
+ID", "Portland OR", "Kim - Portland OR", "Kim - Austin TX"), a plain code
+after a city with no comma and no "in/from/near" ("Seattle WA", "Salt Lake
+City UT"), and "Moved from TX last year" (TX alone is also treatment).
+
+Tests: scripts/case-hub-test.mjs holds every string from the round 2, 3 and
+4 findings with its expected result, plus the traps found while rewriting.
+
+Partner states typed as names or territories ("Oregon", "Puerto Rico") are
+saved as codes (`partnerStateToSave`, reusing partner-import's `stateCode`).
+`knownPartnerState` reads names too. The match screen says "no state we
+recognise" for anything else.

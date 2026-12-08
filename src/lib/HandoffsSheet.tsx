@@ -259,7 +259,7 @@ export default function HandoffsSheet({ visible, referrals, partnersById, caseNa
               style={[styles.option, selected && styles.optionSelected]}
             >
               <Text style={styles.optionName} numberOfLines={1}>{partner?.organization || partner?.name}</Text>
-              <Text style={styles.optionLine} numberOfLines={1}>{shortDate(referral.date)}{referral.clientLabel ? ` · ${referral.clientLabel} (only you see this)` : ''}</Text>
+              <Text style={styles.optionLine} numberOfLines={1}>{shortDate(referral.date)}{referral.clientLabel ? ` · ${referral.clientLabel} (programs see initials only)` : ''}</Text>
             </TouchableOpacity>
           );
         }) : <Text style={styles.hint}>Log an outbound referral first: a handoff follows a family you referred to a program.</Text>}

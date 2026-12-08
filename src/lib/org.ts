@@ -1,12 +1,13 @@
 import { StoreError } from './errors';
 import { isNetworkError, isTransientServerError } from './store';
 import { supabase } from './supabase';
+import { mapPersonWork, parseRole, type OrgRole, type PersonWork } from './roles';
+
+export type { OrgRole } from './roles';
 
 // Workspace (org) client API — Phase 1 of the platform buildout. Every user
 // belongs to exactly one org (a personal one by default). Members of the same
 // org share the whole workspace: partners, referrals, cases, follow-ups.
-
-export type OrgRole = 'owner' | 'member';
 
 export type OrgMember = {
   userId: string;
@@ -30,6 +31,9 @@ export type Workspace = {
   members: OrgMember[];
   openInvites: OrgInvite[];
   leadSettings: LeadSettings;
+  // The owner's switch for the per-person work view (docs/PRACTICE_ROLES.md).
+  // null on a server without the roles migration.
+  perPersonView: boolean | null;
 };
 
 // Lead capture settings on the workspace row. The intake token is generated
@@ -78,12 +82,16 @@ export async function fetchCurrentOrgId(): Promise<string> {
 
 export async function fetchWorkspace(userId: string): Promise<Workspace | null> {
   let [orgResult, membersResult, invitesResult] = await Promise.all([
-    supabase.from('orgs').select('id, name, intake_token, lead_response_target_minutes').maybeSingle(),
+    supabase.from('orgs').select('id, name, intake_token, lead_response_target_minutes, per_person_view').maybeSingle(),
     supabase.from('org_members').select('user_id, role, display_name, created_at').order('created_at'),
     supabase.from('org_invites').select('id, code, expires_at, accepted_at, created_at').order('created_at', { ascending: false }),
   ]);
   // Until the lead-capture migration is applied the two columns do not exist
   // (42703); the workspace screen still works, just without the intake card.
+  // Before the roles migration per_person_view is missing (42703) too.
+  if (orgResult.error?.code === '42703') {
+    orgResult = await supabase.from('orgs').select('id, name, intake_token, lead_response_target_minutes').maybeSingle();
+  }
   if (orgResult.error?.code === '42703') {
     orgResult = await supabase.from('orgs').select('id, name').maybeSingle();
   }
@@ -92,12 +100,7 @@ export async function fetchWorkspace(userId: string): Promise<Workspace | null> 
   if (membersResult.error) fail(membersResult.error, 'Could not load workspace members.');
   if (invitesResult.error) fail(invitesResult.error, 'Could not load workspace invites.');
 
-  const members: OrgMember[] = (membersResult.data || []).map((row) => ({
-    userId: String(row.user_id).toLowerCase(),
-    role: row.role === 'owner' ? 'owner' : 'member',
-    displayName: row.display_name || 'Member',
-    joinedAt: row.created_at,
-  }));
+  const members: OrgMember[] = (membersResult.data || []).map(mapMemberRow);
   const me = members.find((member) => member.userId === userId.toLowerCase());
   const now = Date.now();
   const openInvites: OrgInvite[] = (invitesResult.data || [])
@@ -117,6 +120,18 @@ export async function fetchWorkspace(userId: string): Promise<Workspace | null> 
     members,
     openInvites,
     leadSettings: mapLeadSettings(orgResult.data),
+    perPersonView: typeof (orgResult.data as { per_person_view?: unknown }).per_person_view === 'boolean'
+      ? Boolean((orgResult.data as { per_person_view?: unknown }).per_person_view)
+      : null,
+  };
+}
+
+function mapMemberRow(row: { user_id: unknown; role: unknown; display_name: string | null; created_at: string }): OrgMember {
+  return {
+    userId: String(row.user_id).toLowerCase(),
+    role: parseRole(row.role),
+    displayName: row.display_name || 'Member',
+    joinedAt: row.created_at,
   };
 }
 
@@ -125,12 +140,7 @@ export async function fetchWorkspace(userId: string): Promise<Workspace | null> 
 export async function fetchWorkspaceMembers(): Promise<OrgMember[]> {
   const { data, error } = await supabase.from('org_members').select('user_id, role, display_name, created_at').order('created_at');
   if (error) fail(error, 'Could not load workspace members.');
-  return (data || []).map((row) => ({
-    userId: String(row.user_id).toLowerCase(),
-    role: row.role === 'owner' ? 'owner' : 'member',
-    displayName: row.display_name || 'Member',
-    joinedAt: row.created_at,
-  }));
+  return (data || []).map(mapMemberRow);
 }
 
 // Display name for a member id; a member who has left reads as "a former
@@ -149,12 +159,17 @@ export async function fetchLeadSettings(): Promise<LeadSettings> {
   return mapLeadSettings(data);
 }
 
+// A server from before admins could edit the practice's profile changes no
+// row for an admin, without an error: say so instead of "saved".
+const NOT_SAVED_FOR_ROLE = 'Not saved. Only the practice owner can change this right now.';
+
 export async function updateLeadResponseTarget(orgId: string, minutes: number): Promise<void> {
   if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440) {
     throw new StoreError('Enter a target between 1 and 1440 minutes.', false);
   }
-  const { error } = await supabase.from('orgs').update({ lead_response_target_minutes: minutes }).eq('id', orgId);
+  const { data, error } = await supabase.from('orgs').update({ lead_response_target_minutes: minutes }).eq('id', orgId).select('id');
   if (error) fail(error, 'Could not save the first-call target.');
+  if (Array.isArray(data) && !data.length) throw new StoreError(NOT_SAVED_FOR_ROLE, false);
 }
 
 // "Make a new link": the old token stops working the moment this returns.
@@ -168,8 +183,9 @@ export async function rotateIntakeToken(): Promise<string> {
 export async function renameWorkspace(orgId: string, name: string): Promise<void> {
   const trimmed = name.trim();
   if (!trimmed) throw new StoreError('Workspace name is required.', false);
-  const { error } = await supabase.from('orgs').update({ name: trimmed }).eq('id', orgId);
+  const { data, error } = await supabase.from('orgs').update({ name: trimmed }).eq('id', orgId).select('id');
   if (error) fail(error, 'Could not rename the workspace.');
+  if (Array.isArray(data) && !data.length) throw new StoreError(NOT_SAVED_FOR_ROLE, false);
 }
 
 export async function createWorkspaceInvite(): Promise<{ code: string; expiresAt: string }> {
@@ -180,6 +196,26 @@ export async function createWorkspaceInvite(): Promise<{ code: string; expiresAt
   return { code: row.code, expiresAt: row.expires_at };
 }
 
+// The device's own date, YYYY-MM-DD.
+function deviceDate(now: Date = new Date()): string {
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}
+
+// A server without the function (or with an older signature).
+function missingFunction(error: { code?: string | null } | null): boolean {
+  return error?.code === 'PGRST202' || error?.code === '42883';
+}
+
+// Cancel one open invite code (the owner or an admin; the server checks).
+// The code stops working at once (audit A1). A server without
+// revoke_org_invite says so in a short message.
+export async function revokeWorkspaceInvite(inviteId: string): Promise<void> {
+  const { error } = await supabase.rpc('revoke_org_invite', { p_invite_id: inviteId });
+  if (!error) return;
+  if (missingFunction(error)) throw new StoreError('Codes cannot be cancelled yet. This one stops working when it expires.', false);
+  fail(error, 'Could not cancel the invite code.');
+}
+
 export async function acceptWorkspaceInvite(code: string): Promise<void> {
   const { error } = await supabase.rpc('accept_org_invite', { p_code: code.trim().toLowerCase() });
   if (error) fail(error, 'Could not join the workspace with that code.');
@@ -188,4 +224,39 @@ export async function acceptWorkspaceInvite(code: string): Promise<void> {
 export async function removeWorkspaceMember(userId: string): Promise<void> {
   const { error } = await supabase.rpc('remove_org_member', { p_user_id: userId });
   if (error) fail(error, 'Could not remove that member.');
+}
+
+// ─── Roles (docs/PRACTICE_ROLES.md) ─────────────────────────────────────────
+
+// Admin or Staff, by the owner or an admin. The server refuses anything the
+// role table does not allow.
+export async function setWorkspaceMemberRole(userId: string, role: 'admin' | 'member'): Promise<void> {
+  const { error } = await supabase.rpc('set_org_member_role', { p_user_id: userId, p_role: role });
+  if (error) fail(error, 'Could not change that role.');
+}
+
+// The owner hands the workspace to another member and becomes an admin.
+export async function transferWorkspaceOwnership(userId: string): Promise<void> {
+  const { error } = await supabase.rpc('transfer_org_ownership', { p_user_id: userId });
+  if (error) fail(error, 'Could not transfer ownership.');
+}
+
+export async function setPerPersonView(on: boolean): Promise<void> {
+  const { error } = await supabase.rpc('set_per_person_view', { p_on: on });
+  if (error) fail(error, 'Could not change the per-person view.');
+}
+
+// Work per member over the last `days` days. Owner and admins, while the
+// owner has the view on.
+// Overdue is counted against `today`, the device's own date (audit C4: the
+// server's date is UTC, which is tomorrow for part of a US evening). A
+// server without p_today is asked again without it.
+export async function fetchPersonWork(days: number, today: string = deviceDate()): Promise<PersonWork[]> {
+  let { data, error } = await supabase.rpc('team_work_by_person', { p_days: days, p_today: today });
+  if (error && missingFunction(error)) ({ data, error } = await supabase.rpc('team_work_by_person', { p_days: days }));
+  if (error) fail(error, 'Could not load the per-person view.');
+  return ((data || []) as Record<string, unknown>[]).flatMap((row) => {
+    const work = mapPersonWork(row);
+    return work ? [work] : [];
+  });
 }

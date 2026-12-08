@@ -8,6 +8,7 @@ import { styles } from '../styles';
 import { COLORS } from '../theme';
 import { AppIcon } from '../components/AppIcon';
 import { EmptyState } from '../components/EmptyState';
+import { OutcomesByProgramButton } from '../components/OutcomesByProgramButton';
 import { SectionTitle } from '../components/SectionTitle';
 import { renderRefreshControl, renderHeader, renderRefreshNotice, ShowMoreButton } from './chrome';
 import type { AppModel } from '../useAppModel';
@@ -62,6 +63,7 @@ export function ReferralsScreen({ app }: { app: AppModel }) {
         </View>
         <AppIcon name="chevron-forward" size={18} color={COLORS.gray} />
       </TouchableOpacity>
+      <OutcomesByProgramButton />
 
       <SectionTitle title="Referral history" />
       <View style={styles.searchBox}>

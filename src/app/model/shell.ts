@@ -45,8 +45,13 @@ export function useShellState() {
   // no sheet can be left frozen half-closed.
   const [pendingNav, setPendingNav] = useState<{ target: Parameters<Parameters<typeof subscribeToNotificationResponses>[0]>[0]; partnerId?: string; caseId?: string; placementRequestId?: string; at: number } | null>(null);
 
+  // A case another practice shared with this one, open in its own sheet
+  // (docs/CASE_TEAMS.md). Its id is the other practice's case id.
+  const [sharedCaseId, setSharedCaseId] = useState<string | null>(null);
+
   return {
     wideWeb, tab, setTab, navTab, matchOrigin, setMatchOrigin, anySheetOpenRef, sheetOpenedCountRef, screenOpenings, shareSheetRef, pendingNav, setPendingNav,
+    sharedCaseId, setSharedCaseId,
   };
 }
 

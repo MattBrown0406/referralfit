@@ -105,6 +105,10 @@ as an author on the practice's rows. So it is an ordinary lead:
   left the Directory and is not a partner gets no button.
 - Inbound referrals never change matching or ranking (matching never reads
   inbound or outbound counts).
+- The logged referral's client label is the case title's initials ("M.F."),
+  not the title (audit round 2, 20261208180000; rows logged before keep the
+  title). Its direction cannot be changed to Referred to
+  (docs/CASE_REFERRALS.md).
 
 ## Milestones (derived, never entered by hand)
 
@@ -125,7 +129,14 @@ The program's track record per interventionist (`program_referral_stats`):
 referrals sent, the share reached within 24 hours, the median time to first
 contact, the share reaching consult or intervention, and the share entering
 treatment anywhere. Rates use only referrals whose progress is shared; the
-rest are counted as "not shared or closed".
+rest are counted as "not shared or closed". Each rate is out of the shared
+referrals where that step can be seen (20261208160000: `reached_of`,
+`consult_of`, `treatment_of`, after the older columns): a scoped release
+that allows only contact, or only the destination, never counts against the
+steps it does not share (it used to read as 0%). Under a scoped release
+that allows the destination, "entered treatment" is whether a destination
+was logged, as its milestone reads. The portal falls back to the shared
+count when the server has no such column yet.
 
 ## RPCs
 

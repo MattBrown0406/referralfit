@@ -9,6 +9,7 @@ import { memberDisplayName } from '../../lib/org';
 import { openCallOrText, outcomeSuffix, type PhoneActionResult } from '../../lib/phone-actions';
 import { completeFollowUpWithNext, createFollowUp, FollowUp, FollowUpKind, logContactActivity, Touch, updateFollowUp } from '../../lib/store';
 import { countUse } from '../../lib/usage';
+import { withoutCheckInsAfterHandoff } from '../../lib/discharge-rules';
 import {
   buildTodaySections,
   countTodayActions,
@@ -101,7 +102,7 @@ export function useTodayData(
   lookups: LookupsModel,
 ) {
   const { authGenerationRef, members, activeUserId, activeUserIdRef, localChangeSerialRef } = sessionState;
-  const { partners, referrals, referralMatches, touches, followUps, setFollowUps, scorecards } = networkState;
+  const { partners, referrals, referralMatches, touches, followUps, setFollowUps, scorecards, handoffReferralIds } = networkState;
   const { cases, setCases, activeCaseIdRef, allCaseContacts, caseSearch, setCaseSearchResults, setCaseSearching } = caseState;
   const { partnerSnoozes, todayScopeChoice, setNowTick, todayStamp, setTodayStamp } = todayState;
   const { leadSettings } = leadState;
@@ -179,9 +180,10 @@ export function useTodayData(
     // step scheduled on the case after it closed still shows.
     // An open lead or case with no open step at all: listed until one is set.
     const needsNextStep = casesNeedingNextStep(cases, followUps, now);
-    return buildTodaySections(followUps, partnersDueToday(partners, now, partnerSnoozes), now, followUpContext, leads, needsNextStep);
+    // A placement's check-ins are not offered once the program sent the discharge (B-4).
+    return buildTodaySections(withoutCheckInsAfterHandoff(followUps, handoffReferralIds), partnersDueToday(partners, now, partnerSnoozes), now, followUpContext, leads, needsNextStep);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [followUps, partners, cases, allCaseContacts, referrals, partnerSnoozes, leadSettings.leadResponseTargetMinutes, todayStamp]);
+  }, [followUps, handoffReferralIds, partners, cases, allCaseContacts, referrals, partnerSnoozes, leadSettings.leadResponseTargetMinutes, todayStamp]);
 
   // Mine / Everyone. Only a workspace with staff has the choice; "Mine"
   // keeps what is assigned to me and anything nobody has taken yet, so an
@@ -358,7 +360,7 @@ export function useTodayActions(
 ) {
   const { session, authGenerationRef, activeUserId, activeUserIdRef, afterSheetCloses } = sessionState;
   const {
-    partners, setPartners, referrals, referralMatches, touches, setTouches, followUps, setFollowUps, scorecards, openTouchLogger,
+    partners, setPartners, referrals, referralMatches, touches, setTouches, followUps, setFollowUps, scorecards, openTouchLogger, handoffReferralIds,
   } = networkState;
   const {
     cases, setCases, allCaseContacts, setCaseEvents, quickNoteText, setQuickNoteText, setCaseNextStepCaseId, caseCloseLoopSaving,
@@ -545,6 +547,11 @@ export function useTodayActions(
     const card = doneCard;
     if (!card?.followUp || caseCloseLoopSaving) return;
     const followUp = card.followUp;
+    if (card.kind === 'check_in' && card.referralId && handoffReferralIds.has(card.referralId)) {
+      setDoneCard(null);
+      Alert.alert('No check-in needed', 'The program sent the discharge and aftercare plan for this placement. It is on the case file.');
+      return;
+    }
     if (card.kind === 'check_in' && card.referralId) {
       // A post-placement check-in: same sheet, one question, stars
       // pre-filled with the current family experience.

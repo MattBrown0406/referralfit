@@ -1,5 +1,5 @@
 import { ActivityIndicator, Alert, Linking, Modal, SafeAreaView, ScrollView, Text, TouchableOpacity, View } from 'react-native';
-import { financialRelationshipLabel, formatMoney, shortDate } from '../../data';
+import { financialRelationshipLabel, formatMoney, shortDate, stateOptions } from '../../data';
 import {
   hasFinancialRelationship,
   knownMonthlyCostForPartner,
@@ -13,6 +13,7 @@ import { memberDisplayName } from '../../lib/org';
 import { directoryCostLabel, directoryMissingFields, directoryMissingFieldsMessage, isIndividualProfessional, PRIVATE_PAY_ONLY, programPriceText } from '../../lib/directory-submission';
 import { billsOutOfNetwork, formatDays, formatRate } from '../../lib/outcomes';
 import CredentialsCard, { credentialProgramForPartner } from '../../lib/CredentialsCard';
+import PlacementOutcomesCard from '../../lib/PlacementOutcomesCard';
 import ProgramInviteCard from '../../lib/ProgramInviteCard';
 import SampleBadge from '../../lib/SampleBadge';
 import SampleGuardNotice from '../../lib/SampleGuardNotice';
@@ -170,7 +171,7 @@ export function PartnerDetailModal({ app }: { app: AppModel }) {
             // never a ranking, never per person.
             const outOfNetwork = billsOutOfNetwork(selectedPartner);
             const details = [
-              scorecard.decidedPlacements ? `${formatRate(scorecard.completionRate ?? null)} completed the program (${scorecard.completed ?? 0} of ${scorecard.decidedPlacements} decided)` : null,
+              scorecard.decidedPlacements ? `${formatRate(scorecard.completionRate ?? null)} successful completion (${scorecard.completed ?? 0} of ${scorecard.decidedPlacements} decided)` : null,
               scorecard.medianDaysToAdmit != null ? `Typically ${formatDays(scorecard.medianDaysToAdmit)} from referral to admission` : null,
               scorecard.stillEnrolled ? `${scorecard.stillEnrolled} still enrolled` : null,
               outOfNetwork ? 'Bills some carriers out-of-network (from the directory listing)' : null,
@@ -190,6 +191,8 @@ export function PartnerDetailModal({ app }: { app: AppModel }) {
               </View>
             );
           })()}
+          {/* Outcomes by program for this one program (docs/OUTCOME_REPORTS.md). */}
+          {samplePartner ? null : <PlacementOutcomesCard key={`outcomes-${selectedPartner.id}`} partnerId={selectedPartner.id} />}
           {(() => {
             const partnerTouches = touches.filter((touch) => touch.partnerId === selectedPartner.id).slice(0, 5);
             return partnerTouches.length ? (
@@ -212,7 +215,11 @@ export function PartnerDetailModal({ app }: { app: AppModel }) {
             <Text style={styles.infoTitle}>Placement details</Text>
             <View style={styles.infoLine}><AppIcon name="wallet-outline" size={18} color={COLORS.gray} /><View style={{ flex: 1 }}><Text style={styles.infoLabel}>{directoryCostLabel(typesForPartner(selectedPartner))}</Text><Text style={styles.infoValue}>{knownMonthlyCostForPartner(selectedPartner) == null ? 'Not on file' : isIndividualProfessional(typesForPartner(selectedPartner)) ? formatMoney(monthlyCostForPartner(selectedPartner)) : programPriceText({ ...selectedPartner, monthlyCost: monthlyCostForPartner(selectedPartner) }) ?? formatMoney(monthlyCostForPartner(selectedPartner))}</Text></View></View>
             <View style={styles.infoLine}><AppIcon name="shield-checkmark-outline" size={18} color={COLORS.gray} /><View style={{ flex: 1 }}><Text style={styles.infoLabel}>Insurance (per program)</Text><Text style={styles.infoValue}>{selectedPartner.insurance.filter((plan) => plan !== PRIVATE_PAY_ONLY).map((plan) => `${plan} (${networkCapabilitiesForPartner(selectedPartner, plan).map((status) => status === 'In-network' ? 'IN' : 'OON').join(' + ')})`).join(' · ') || (selectedPartner.insurance.includes(PRIVATE_PAY_ONLY) ? 'Private pay only' : 'Not recorded')}</Text><TouchableOpacity accessibilityRole="button" accessibilityLabel={`Request a verification of benefits from ${selectedPartner.organization}`} onPress={() => quickRequestVob(selectedPartner, activeCaseId || undefined)} style={[styles.caseSectionAction, { alignSelf: 'flex-start', marginTop: 6 }]}><AppIcon name="shield-checkmark-outline" size={14} color={COLORS.forest} /><Text style={styles.caseSectionActionText}>Request VOB</Text></TouchableOpacity></View></View>
-            <View style={styles.infoLine}><AppIcon name="location-outline" size={18} color={COLORS.gray} /><View style={{ flex: 1 }}><Text style={styles.infoLabel}>Service area</Text><Text style={styles.infoValue}>{selectedPartner.regions.join(' · ')}</Text></View></View>
+            {(() => {
+              // No regions on file: the program's state, or no row at all (audit round 3, C-5).
+              const area = selectedPartner.regions.filter(Boolean).join(' · ') || stateOptions.find((state) => state.code === selectedPartner.state)?.name || '';
+              return area ? <View style={styles.infoLine}><AppIcon name="location-outline" size={18} color={COLORS.gray} /><View style={{ flex: 1 }}><Text style={styles.infoLabel}>Service area</Text><Text style={styles.infoValue}>{area}</Text></View></View> : null;
+            })()}
           </View>
 
           <Text style={styles.infoTitleStandalone}>Therapeutic specialties</Text>

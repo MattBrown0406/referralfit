@@ -44,6 +44,8 @@ import { ContactPickSheet } from './src/app/sheets/ContactPickSheet';
 import { TodayQuickNoteSheet } from './src/app/sheets/TodayQuickNoteSheet';
 import { RejectedWritesSheet } from './src/app/sheets/RejectedWritesSheet';
 import { AttachCaseSheet } from './src/app/sheets/AttachCaseSheet';
+import { SharedCaseSheet } from './src/app/sheets/SharedCaseSheet';
+import { canManageTeam } from './src/lib/roles';
 
 export default function App() {
   const app = useAppModel();
@@ -102,7 +104,8 @@ export default function App() {
         {wideWeb ? null : BottomNav({ app })}
       </View>
       {PartnerDetailModal({ app })}
-      {AddPartnerModal({ app })}
+      {/* Opened from a case file's Add a referral partner, the partner form shows inside the case file's sheet instead (CaseReferralSheet). */}
+      {app.caseReferralAddingPartner ? null : AddPartnerModal({ app })}
       {OrgProfileModal({ app })}
       {AddReferralModal({ app })}
       {selectedPartner ? null : <LogTouchModal app={app} />}
@@ -112,6 +115,7 @@ export default function App() {
       {OutcomeCaptureModal({ app })}
       {CaseDetailModal({ app })}
       {NewCaseModal({ app })}
+      <SharedCaseSheet caseId={app.sharedCaseId} canManage={canManageTeam(app.myRole)} onClose={() => app.setSharedCaseId(null)} />
       <NewLeadSheet
         visible={showNewLead}
         targetMinutes={leadSettings.leadResponseTargetMinutes}
@@ -122,7 +126,7 @@ export default function App() {
         onSave={saveNewLead}
       />
       <BusinessDashboard
-        visible={showBusinessDashboard}
+        visible={showBusinessDashboard && app.canSeeMoney}
         cases={cases}
         referrals={referrals}
         data={businessData}
@@ -224,6 +228,7 @@ export default function App() {
           setShowWorkspace(false);
           setWorkspaceEpoch((epoch) => epoch + 1);
         }}
+        onRoleChanged={(role) => app.applyOwnRoleChange(activeUserId, role)}
         onEditDirectoryProfile={() => { void openOrgProfileForm(); }}
         onLeadSettingsChanged={() => { void reloadLeadSettings(); }}
         onAccountDeleted={() => {
@@ -234,6 +239,7 @@ export default function App() {
       />
       <PlacementRequestSheet
         request={placementSheet}
+        userId={activeUserId}
         senderName={senderName}
         onClose={() => setPlacementSheet(null)}
         onSent={placement.replace}

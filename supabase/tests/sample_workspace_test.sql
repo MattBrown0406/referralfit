@@ -826,14 +826,21 @@ SELECT ok(
 -- org_members and push_tokens (accept_org_invite), org_invites (the old
 -- workspace's own invite codes go with it), org_entitlements,
 -- center_claim_requests and global_partners (org_move_directory_state),
--- directory_review_requests (kept for ReferralFit, the link is cleared) and
--- program_credentials (follows its program: ON UPDATE CASCADE).
+-- directory_review_requests (kept for ReferralFit, the link is cleared),
+-- program_credentials (follows its program: ON UPDATE CASCADE) and
+-- case_releases (follows its case: ON UPDATE CASCADE; recipient_org_id is
+-- cleared with a deleted workspace, and the gate reads the listing's current
+-- workspace), case_team_practices and case_team_posts (the home practice's
+-- rows follow the case: ON UPDATE CASCADE; a team practice whose workspace is
+-- deleted leaves the team (ON DELETE CASCADE) and its posts keep the names as
+-- posted (author_org_id is cleared)).
 SELECT is(
   (SELECT string_agg(DISTINCT t.relname, ', ' ORDER BY t.relname)
      FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid
     WHERE c.contype = 'f' AND c.confrelid = 'public.orgs'::regclass
       AND t.relname NOT IN ('org_members', 'push_tokens', 'org_invites', 'org_entitlements', 'center_claim_requests', 'global_partners',
-                            'directory_review_requests', 'program_credentials')
+                            'directory_review_requests', 'program_credentials', 'case_releases',
+                            'case_team_practices', 'case_team_posts')
       AND (SELECT prosrc FROM pg_proc WHERE oid = 'public.org_move_workspace_rows(uuid, uuid)'::regprocedure)
           !~ ('public[.]' || t.relname || '[[:space:]]')),
   NULL, 'no table that hangs on a workspace is forgotten when a practice is joined');

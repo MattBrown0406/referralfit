@@ -6,6 +6,7 @@ import { LeadTakenError, OfflineError, StoreError, asOfflineError, describeError
 import { currentAuthSessionIdentity, type AuthSessionIdentity } from './auth-session';
 import { fetchAllPages } from './paging';
 import { phoneSearchSuffix } from './phone';
+import { casePayment, type CasePaymentRow } from './roles';
 import { supabase } from './supabase';
 import {
   PLAN_COST_COLUMNS,
@@ -424,15 +425,41 @@ async function withStableCaseAccount<T>(operation: (userId: string, orgId: strin
 // mid-fetch cannot shift a case across a page boundary.
 export async function fetchCaseList(): Promise<CaseList> {
   return withStableCaseAccount(async (_userId, orgId) => {
-    const [caseRows, contactRows] = await Promise.all([
+    const [caseRows, contactRows, payments] = await Promise.all([
       fetchAllPages<CaseRow>((from, to) => supabase.from('cases').select('*').eq('org_id', orgId).order('created_at', { ascending: false }).order('id').range(from, to)),
       fetchAllPages<CaseContactRow>((from, to) => supabase.from('case_contacts').select('*').eq('org_id', orgId).order('created_at', { ascending: true }).order('id').range(from, to)),
+      fetchCasePayments(orgId),
     ]);
     return {
-      cases: caseRows.sort((a, b) => b.updated_at.localeCompare(a.updated_at)).map(mapCaseRow),
+      cases: caseRows.sort((a, b) => b.updated_at.localeCompare(a.updated_at)).map((row) => withCasePayment(mapCaseRow(row), payments)),
       contacts: contactRows.map(mapContactRow),
     };
   });
+}
+
+// Payments live in case_payments (docs/PRACTICE_ROLES.md): the owner and
+// admins read every row; Staff read none, so a case shows its quote and
+// nothing paid. The paid_amount / payment_status columns on cases are a
+// mirror for older builds, blank in a workspace with Staff, so they are
+// never trusted when case_payments can be read. null: the server has no
+// case_payments yet, and the cases columns are the real values.
+async function fetchCasePayments(orgId: string): Promise<Map<string, CasePaymentRow> | null> {
+  try {
+    const keyOf = (row: CasePaymentRow) => row.case_id;
+    const rows = await fetchAllPages<CasePaymentRow>((from, to) => supabase.from('case_payments').select('case_id, payment_status, paid_amount').eq('org_id', orgId).order('case_id').range(from, to), { keyOf });
+    return new Map(rows.map((row) => [String(row.case_id).toLowerCase(), row]));
+  } catch (error) {
+    const code = (error as { code?: unknown } | null)?.code;
+    if (code === '42P01' || code === 'PGRST205') return null;
+    throw error;
+  }
+}
+
+function withCasePayment(record: CaseRecord, payments: Map<string, CasePaymentRow> | null): CaseRecord {
+  const payment = casePayment({ ...record, id: record.id.toLowerCase() }, payments);
+  return payment.paidAmount === record.paidAmount && payment.paymentStatus === record.paymentStatus
+    ? record
+    : { ...record, paidAmount: payment.paidAmount, paymentStatus: payment.paymentStatus };
 }
 
 // The open case file's timeline and documents, for one case only. The
@@ -723,11 +750,15 @@ export async function updateCasePaymentWithEvent(
     if ('paymentStatus' in patch) rpcPatch.payment_status = patch.paymentStatus;
     if ('quotedAmount' in patch) rpcPatch.quoted_amount = patch.quotedAmount;
     if ('paidAmount' in patch) rpcPatch.paid_amount = patch.paidAmount;
-    const { data, error, status } = await supabase.rpc('update_case_payment_with_event', {
-      p_case_id: caseId,
-      p_event_id: eventId,
-      p_patch: rpcPatch,
-    });
+    // save_case_payment is this version's own path (docs/PRACTICE_ROLES.md):
+    // update_case_payment_with_event is kept for older builds and refuses
+    // their paid totals in a practice with Staff. Before the roles migration
+    // the new function does not exist yet (PGRST202): the old one is the same.
+    const args = { p_case_id: caseId, p_event_id: eventId, p_patch: rpcPatch };
+    let { data, error, status } = await supabase.rpc('save_case_payment', args);
+    if (error?.code === 'PGRST202' || error?.code === '42883') {
+      ({ data, error, status } = await supabase.rpc('update_case_payment_with_event', args));
+    }
     if (error) throw caseFailure(error, status);
     const row = (Array.isArray(data) ? data[0] : data) as {
       paid_amount?: unknown;
@@ -1236,6 +1267,23 @@ export async function updateContact(contact: CaseContact): Promise<void> {
 
 export async function deleteContact(id: string): Promise<void> {
   await runOrThrow(() => supabase.from('case_contacts').delete().eq('id', id));
+}
+
+// Removes a referral partner attached to a case (docs/CASE_REFERRALS.md):
+// deletes that referral and writes the timeline entry, in one transaction
+// (remove_case_referral). The server refuses a referral that is part of the
+// placement record. 'missing': no such referral on this case on the server
+// (already removed, or added offline and not synced yet). Online only.
+export async function removeCaseReferral(referralId: string, caseId: string, eventId: string): Promise<'removed' | 'missing'> {
+  return withStableCaseAccount(async () => {
+    const { data, error, status } = await supabase.rpc('remove_case_referral', {
+      p_referral_id: referralId,
+      p_case_id: caseId,
+      p_event_id: eventId,
+    });
+    if (error) throw caseFailure(error, status);
+    return data === 'removed' ? 'removed' : 'missing';
+  });
 }
 
 export async function createEvent(event: CaseEvent): Promise<void> {

@@ -31,11 +31,13 @@ import {
   readAuthFlowStarts,
 } from '../../lib/auth-link-guard';
 import { DEFAULT_LEAD_SETTINGS, fetchCurrentOrgId, fetchLeadSettings, fetchWorkspaceMembers, type OrgMember } from '../../lib/org';
+import { canSeeMoney as canSeeMoneyFor, casesForRole, caseWithoutMoney, myRoleIn, parseRole, roleWhenUnknown, type OrgRole, type SavedRole } from '../../lib/roles';
 import { refreshPushRegistration } from '../../lib/push';
 import { countUse, setUsageAccount } from '../../lib/usage';
 import { fetchEntitlements, NO_ENTITLEMENTS, type EntitlementState } from '../../lib/entitlements';
 import { fetchBusinessData } from '../../lib/business';
 import { clearUnansweredSendKeys } from '../../lib/PlacementRequestSheet';
+import { persistSavedRole, readSavedRole } from '../../lib/saved-role';
 import { IS_WEB } from '../../lib/web-layout';
 import { clearPlacementAnswerLinks } from '../../lib/placement-api';
 import {
@@ -110,6 +112,10 @@ export function useSessionState(shellState: ShellStateModel) {
   const [queuedWrites, setQueuedWrites] = useState(0);
   // Pull-to-refresh on the Today, Cases, Directory and Referrals lists.
   const [pullRefreshing, setPullRefreshing] = useState(false);
+  // Counts the refreshes that read the case list again (pull to refresh, a
+  // push tap, the app back in front): lists kept outside the snapshot read
+  // again with it, such as Shared with me (audit round 3, C-2).
+  const [serverRefreshCount, setServerRefreshCount] = useState(0);
   const [refreshNotice, setRefreshNotice] = useState('');
   // Queued offline changes the server refused, set aside so everything else
   // keeps syncing; the user reviews them (retry or discard) from a banner.
@@ -131,6 +137,9 @@ export function useSessionState(shellState: ShellStateModel) {
   // means "not chosen yet": the default follows the member count (Mine with
   // staff, Everyone solo). A solo workspace never shows any of this.
   const [members, setMembers] = useState<OrgMember[]>([]);
+  // The role last seen for this account in this workspace on this device
+  // (store.ts readSavedRole): what myRole is until the member list loads.
+  const [savedRole, setSavedRole] = useState<SavedRole | null>(null);
   const [entitlements, setEntitlements] = useState<EntitlementState>(NO_ENTITLEMENTS);
   // Incremented after the account joins a different practice workspace, which
   // re-homes its rows server-side; bumping it re-runs the hydration effect.
@@ -145,6 +154,19 @@ export function useSessionState(shellState: ShellStateModel) {
   // it: it skips applying what it read, and the next refresh catches up.
   const localChangeSerialRef = useRef(0);
   activeUserIdRef.current = activeUserId;
+  // Practice roles (docs/PRACTICE_ROLES.md): the signed-in member's role, and
+  // whether the money (payments, revenue, Business) is theirs to see. The
+  // server enforces both; this only decides what is on screen. Until the
+  // member list loads: the role saved on the device, else Staff (audit C2).
+  const myRole: OrgRole = myRoleIn(members, activeUserId, roleWhenUnknown(savedRole));
+  const canSeeMoney = canSeeMoneyFor(myRole);
+  const myRoleRef = useRef(myRole);
+  myRoleRef.current = myRole;
+  // Bumped when this account's own role changes in place (applyOwnRoleChange).
+  // A refresh that started before it read the old role's members (and, for a
+  // step down, the money): it stops without applying anything, and the role
+  // change reads again (audit round 2, G-2).
+  const ownRoleSerialRef = useRef(0);
 
   // iOS shows one sheet at a time from a screen: presenting the next while the
   // last is still animating away fails silently, and React Native then thinks
@@ -176,11 +198,12 @@ export function useSessionState(shellState: ShellStateModel) {
 
   return {
     loaded, setLoaded, authResolved, setAuthResolved, session, setSession, passwordRecovery, setPasswordRecovery, offline, setOffline, queuedWrites,
-    setQueuedWrites, pullRefreshing, setPullRefreshing, refreshNotice, setRefreshNotice, rejectedWrites, setRejectedWrites, rejectedList,
+    setQueuedWrites, pullRefreshing, setPullRefreshing, serverRefreshCount, setServerRefreshCount, refreshNotice, setRefreshNotice, rejectedWrites, setRejectedWrites, rejectedList,
     setRejectedList, rejectedBusy, setRejectedBusy, lastServerRefreshAtRef, refreshInFlightRef, catchUpTimerRef, catchUpTriesRef,
     refreshFromServerRef, notifPrePromptVisible, setNotifPrePromptVisible, welcomeVisible, setWelcomeVisible, notificationPermissionState,
     setNotificationPermissionState, authGenerationRef, mutationActiveRef, members, setMembers, entitlements, setEntitlements, workspaceEpoch,
-    setWorkspaceEpoch, activeUserId, activeUserIdRef, activeOrgIdRef, localChangeSerialRef, afterSheetCloses,
+    setWorkspaceEpoch, activeUserId, activeUserIdRef, activeOrgIdRef, localChangeSerialRef, afterSheetCloses, myRole, canSeeMoney, myRoleRef,
+    savedRole, setSavedRole, ownRoleSerialRef,
   };
 }
 
@@ -203,17 +226,17 @@ export function useSnapshotSync(
   matchFormState: MatchFormStateModel,
   recordings: RecordingsModel,
 ) {
-  const { setTab, setMatchOrigin, setPendingNav } = shellState;
+  const { setTab, setMatchOrigin, setPendingNav, setSharedCaseId } = shellState;
   const {
     session, setOffline, setQueuedWrites, setPullRefreshing, setRefreshNotice, setRejectedWrites, setRejectedList, lastServerRefreshAtRef,
     refreshInFlightRef, catchUpTimerRef, catchUpTriesRef, refreshFromServerRef, setNotifPrePromptVisible, setWelcomeVisible,
     setNotificationPermissionState, authGenerationRef, mutationActiveRef, setMembers, setEntitlements, activeUserIdRef, activeOrgIdRef,
-    localChangeSerialRef,
+    localChangeSerialRef, setSavedRole,
   } = sessionState;
   const {
     partners, setPartners, referrals, setReferrals, referralMatches, setReferralMatches, touches, setTouches, setSelectedPartner, setShowAddPartner,
     setEditingPartnerId, setShowAddReferral, setActiveReferralMatchId, setTouchPartner, setTouchNote, setTouchPurpose, followUps, setFollowUps, scorecards,
-    setScorecards,
+    setScorecards, setHandoffReferralIds,
   } = networkState;
   const {
     cases, setCases, setActiveCaseId, setAllCaseContacts, setOutreach, setCaseEvents, setCaseDocuments, setCaseListSource, setCaseFileSource,
@@ -231,7 +254,7 @@ export function useSnapshotSync(
   const { setShowHandoffs, setOutcomeFollowUp, setReferralForm, setReferralSearch, setReferralDirectionFilter, setReferralRowLimit } = referralState;
   const {
     setShowOrgProfile, setOrgProfileForm, setOrgProfileExisting, setPartnerForm, setShowGlobalDirectory, setShowPartnerImport, setSearch,
-    setDirectoryType,
+    setDirectoryType, setDirectoryStateFilter,
   } = directoryState;
   const {
     setShowBusinessDashboard, setShowWorkspace, setBusinessData, setBusinessLoading, setBusinessError, businessLoadGenerationRef,
@@ -441,18 +464,21 @@ export function useSnapshotSync(
     attachAfterNewCaseRef.current = null;
     compareReturnCaseRef.current = null;
     setPendingNav(null);
+    setSharedCaseId(null);
     setPacketSendConfirm(false);
     packetClosingRef.current = false;
     packetCloseTokenRef.current += 1;
     setRejectedWrites(0);
     setRejectedList(null);
     setMembers([]);
+    setSavedRole(null);
     setTodayScopeChoice(null);
     setPendingNotificationCaseId(null);
     caseLoadGenerationRef.current += 1;
     businessLoadGenerationRef.current += 1;
     activeOrgIdRef.current = '';
     applySnapshot({ partners: [], referrals: [], referralMatches: [], touches: [], followUps: [], scorecards: {} });
+    setHandoffReferralIds(new Set());
     setEntitlements(NO_ENTITLEMENTS);
     setLeadSettings(DEFAULT_LEAD_SETTINGS);
     setCases([]);
@@ -544,6 +570,7 @@ export function useSnapshotSync(
     setShowClosedCases(false);
     setSearch('');
     setDirectoryType('All');
+    setDirectoryStateFilter('ANY');
     setBedFilterOn(false);
     setBedFor('any');
     setTimelineDraft('');
@@ -619,7 +646,7 @@ export function useAuthSession(
     setLoaded, authResolved, setAuthResolved, session, setSession, setPasswordRecovery, setOffline, setQueuedWrites, setRefreshNotice,
     setRejectedWrites, lastServerRefreshAtRef, setNotifPrePromptVisible, setWelcomeVisible, setNotificationPermissionState, authGenerationRef,
     mutationActiveRef, setMembers, setEntitlements, workspaceEpoch, setWorkspaceEpoch, activeUserIdRef, activeOrgIdRef, localChangeSerialRef,
-    afterSheetCloses,
+    afterSheetCloses, myRoleRef, setSavedRole, refreshFromServerRef, refreshInFlightRef, ownRoleSerialRef,
   } = sessionState;
   const { latestSnapshotRef } = networkState;
   const { setCases, setAllCaseContacts, setCaseListSource, latestCasesRef } = caseState;
@@ -972,6 +999,18 @@ export function useAuthSession(
         if (!active || generation !== authGenerationRef.current) return;
         await activateReferralFitNotificationOwner(userId);
         if (!active || generation !== authGenerationRef.current) return;
+        // The role last seen here (audit C2): money shows before the member
+        // list loads only to a role that sees it. Never seen: Staff. The
+        // member list itself is asked for now, and is on screen before the
+        // server's copy of the cases (it is not asked for offline: the saved
+        // role stands until the next refresh reads it).
+        const membersRead = offlineBound ? null : fetchWorkspaceMembers().catch(() => [] as OrgMember[]);
+        const savedRole = await readSavedRole(userId, orgId);
+        if (!active || generation !== authGenerationRef.current) return;
+        setSavedRole(savedRole);
+        // A saved copy from when this account saw money shows only what the
+        // role known now may see.
+        const launchCase = canSeeMoneyFor(roleWhenUnknown(savedRole)) ? (record: CaseRecord) => record : caseWithoutMoney;
 
         // A returning user sees the saved copy at once; the server copy read
         // below replaces it, unless something was saved meanwhile (then the
@@ -990,7 +1029,7 @@ export function useAuthSession(
           launchMatchForm = appliedMatchFormRef.current;
           launchMatchLoads = matchFormLoadsRef.current;
           if (launchCopy.caseList) {
-            setCases(launchCopy.caseList.list.cases);
+            setCases(launchCopy.caseList.list.cases.map(launchCase));
             setAllCaseContacts(launchCopy.caseList.list.contacts);
             setCaseListSource({ userId, source: 'cache', savedAt: launchCopy.caseList.savedAt, truncated: false });
           }
@@ -1011,6 +1050,9 @@ export function useAuthSession(
         // change that beat it is saved.
         let skippedServerCopy = false;
 
+        const launchMembers = membersRead ? await membersRead : null;
+        if (!active || generation !== authGenerationRef.current) return;
+        if (launchMembers) setMembers(launchMembers);
         const result = await hydrate(userId);
         if (!active || generation !== authGenerationRef.current) return;
         if (changedMeanwhile()) {
@@ -1056,8 +1098,10 @@ export function useAuthSession(
           skippedServerCopy = true;
         }
         if (!changedMeanwhile() && (caseListLoad || !showingSaved)) {
-          // A failed read leaves the saved case list on screen.
-          setCases(activeCaseList);
+          // A failed read leaves the saved case list on screen. A saved copy
+          // (offline) shows money only to a role that sees it (G-3).
+          const listRole = launchMembers && launchMembers.length ? myRoleIn(launchMembers, userId, roleWhenUnknown(savedRole)) : roleWhenUnknown(savedRole);
+          setCases(caseListLoad ? casesForRole(activeCaseList, caseListLoad.source, listRole) : activeCaseList);
           setAllCaseContacts(activeContacts);
           setCaseListSource(caseListLoad);
         }
@@ -1089,13 +1133,6 @@ export function useAuthSession(
           setLeadSettings(nextLeadSettings);
         } catch {
           if (active && generation === authGenerationRef.current) setLeadSettings(DEFAULT_LEAD_SETTINGS);
-        }
-        try {
-          const nextMembers = await fetchWorkspaceMembers();
-          if (!active || generation !== authGenerationRef.current) return;
-          setMembers(nextMembers);
-        } catch {
-          if (active && generation === authGenerationRef.current) setMembers([]);
         }
         // A member who turned push on gets this device re-registered quietly;
         // this never prompts and never fails loudly.
@@ -1162,6 +1199,27 @@ export function useAuthSession(
     };
   }, [authResolved, session?.user?.id, workspaceEpoch, applySnapshot, resetAccountState]);
 
+  // A new role for this account in the same workspace (realtime, or a
+  // change made from this device: ownership given away, stepping down):
+  // shown at once, then everything is read again in place, never by the
+  // account reset a workspace change runs (audit C1).
+  // A refresh already in flight read the members (and the money) under the
+  // old role: it is told to stop (ownRoleSerialRef), and once it has, the
+  // workspace is read again under the new one, like refreshAfterServerChange.
+  const applyOwnRoleChange = useCallback((userId: string, nextRole: OrgRole) => {
+    if (activeUserIdRef.current !== userId) return;
+    ownRoleSerialRef.current += 1;
+    setMembers((current) => current.map((member) => (member.userId === userId.toLowerCase() ? { ...member, role: nextRole } : member)));
+    setSavedRole((current) => (current ? { ...current, role: nextRole } : current));
+    const again = () => { void refreshFromServerRef.current?.('pull').catch(() => undefined); };
+    const running = refreshInFlightRef.current;
+    if (running) {
+      void running.then(again, again);
+      return;
+    }
+    again();
+  }, []);
+
   // Membership changes can happen from another owner's device. Realtime is the
   // fast path; the foreground check below is the durable fallback.
   useEffect(() => {
@@ -1175,9 +1233,21 @@ export function useAuthSession(
         schema: 'public',
         table: 'org_members',
         filter: `user_id=eq.${userId}`,
-      }, () => {
+      }, (payload) => {
+        // A new role in the same workspace (docs/PRACTICE_ROLES.md): what this
+        // member may see changes (payments, Business, the team tools), so the
+        // workspace is read again from the server.
+        const nextRole = parseRole((payload?.new as { role?: unknown } | undefined)?.role);
         void fetchCurrentOrgId().then(async (orgId) => {
-          if (!active || activeUserIdRef.current !== userId || orgId === activeOrgIdRef.current) return;
+          if (!active || activeUserIdRef.current !== userId) return;
+          if (orgId === activeOrgIdRef.current) {
+            // Same workspace (audit C1): the account is not reset. Drafts,
+            // case edits, open sheets and a save in flight stay; the role
+            // takes effect at once on screen, and the data is read again in
+            // place (payments and the team come back, or go, with it).
+            if (nextRole !== myRoleRef.current) applyOwnRoleChange(userId, nextRole);
+            return;
+          }
           await bindLocalWorkspace(userId, orgId);
           if (!active || activeUserIdRef.current !== userId) return;
           activeOrgIdRef.current = orgId;
@@ -1190,6 +1260,8 @@ export function useAuthSession(
       void supabase.removeChannel(channel);
     };
   }, [session?.user?.id]);
+
+  return { applyOwnRoleChange };
 }
 
 // Refreshing from the server (pull, foreground, catch-up) and keeping the
@@ -1204,9 +1276,9 @@ export function useServerRefresh(
   snapshotSync: SnapshotSyncModel,
 ) {
   const {
-    session, pullRefreshing, setPullRefreshing, setRefreshNotice, setRejectedWrites, lastServerRefreshAtRef, refreshInFlightRef, catchUpTriesRef,
+    session, pullRefreshing, setPullRefreshing, setServerRefreshCount, setRefreshNotice, setRejectedWrites, lastServerRefreshAtRef, refreshInFlightRef, catchUpTriesRef,
     refreshFromServerRef, authGenerationRef, mutationActiveRef, setMembers, setEntitlements, setWorkspaceEpoch, activeUserIdRef, activeOrgIdRef,
-    localChangeSerialRef,
+    localChangeSerialRef, members, myRole, canSeeMoney, myRoleRef, ownRoleSerialRef,
   } = sessionState;
   const {
     cases, setCases, activeCaseId, activeCaseIdRef, allCaseContacts, setAllCaseContacts, caseEvents, setCaseEvents, caseDocuments, setCaseDocuments,
@@ -1236,7 +1308,10 @@ export function useServerRefresh(
     if (trigger === 'foreground' && Date.now() - lastServerRefreshAtRef.current < FOREGROUND_REFRESH_MIN_INTERVAL_MS) return 'ok';
     if (refreshInFlightRef.current) return refreshInFlightRef.current;
     const generation = authGenerationRef.current;
-    const stillCurrent = () => generation === authGenerationRef.current && activeUserIdRef.current === userId;
+    const roleSerial = ownRoleSerialRef.current;
+    // A role change meanwhile (applyOwnRoleChange) reads again itself.
+    const stillCurrent = () => generation === authGenerationRef.current && activeUserIdRef.current === userId
+      && roleSerial === ownRoleSerialRef.current;
     const run = (async (): Promise<'ok' | 'offline'> => {
       // Taken before the flush: a change saved any time after this point means
       // what this refresh reads may be older than the screen.
@@ -1280,9 +1355,10 @@ export function useServerRefresh(
         scheduleCatchUpRefresh();
         return 'ok';
       }
-      setCases(caseLoad.list.cases);
+      setCases(casesForRole(caseLoad.list.cases, caseLoad.source, myRoleRef.current));
       setAllCaseContacts(caseLoad.list.contacts);
       setCaseListSource({ userId, source: caseLoad.source, savedAt: caseLoad.savedAt, truncated: false });
+      setServerRefreshCount((count) => count + 1);
       try {
         const nextBusinessData = await fetchBusinessData();
         if (!stillCurrent()) return 'ok';
@@ -1402,6 +1478,28 @@ export function useServerRefresh(
       subscription.remove();
     };
   }, [session?.user?.id, refreshFromServer]);
+
+  // The role read from the member list is saved on the device with the
+  // offline copies, for the next launch before the list loads (audit C2).
+  useEffect(() => {
+    const userId = activeUserIdRef.current;
+    const orgId = activeOrgIdRef.current;
+    if (!userId || !orgId || !members.length) return;
+    void persistSavedRole(userId, orgId, { role: myRole, solo: members.length === 1 });
+  }, [members, myRole]);
+
+  // A step down to a role without money (Staff): what is on screen from
+  // before drops the paid amounts and the payment entries at once, without
+  // waiting for the server's copy (read again in place, applyOwnRoleChange).
+  // The timeline also hides payment entries whenever money is not shown.
+  const moneyShownRef = useRef(canSeeMoney);
+  useEffect(() => {
+    const before = moneyShownRef.current;
+    moneyShownRef.current = canSeeMoney;
+    if (canSeeMoney || !before) return;
+    setCases((current) => current.map(caseWithoutMoney));
+    setCaseEvents((current) => current.filter((event) => event.kind !== 'payment'));
+  }, [canSeeMoney]);
 
   // Keep the saved offline copies in step with what is on screen. Case writes
   // are online-only, so an in-memory case list or open file that came from the

@@ -29,6 +29,7 @@ transpileTo('src/data.ts', 'data.js');
 transpileTo('src/lib/beds.ts', 'lib/beds.js');
 transpileTo('src/lib/matching.ts', 'lib/matching.js');
 transpileTo('src/lib/directory-submission.ts', 'lib/directory-submission.js');
+transpileTo('src/lib/partner-import.ts', 'lib/partner-import.js');
 transpileTo('src/lib/packet.ts', 'lib/packet.js');
 transpileTo('src/lib/match-explanation.ts', 'lib/match-explanation.js');
 const { rankPrograms } = require(path.join(tmpDir, 'lib', 'matching.js'));

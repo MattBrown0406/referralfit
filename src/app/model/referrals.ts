@@ -22,6 +22,7 @@ import {
 } from '../../lib/store';
 import { countUse } from '../../lib/usage';
 import { caseIdForMatch } from '../../lib/case-hub';
+import { checkInKeepsFinalAnswer } from '../../lib/discharge-rules';
 import { blockedForSample } from '../../lib/SampleGuardNotice';
 import { CaseEvent } from '../../lib/cases';
 import { LIST_ROWS_SHOWN, emptyReferral } from '../constants';
@@ -76,7 +77,7 @@ export function useOutcomeActions(
   todayActions: TodayActionsModel,
 ) {
   const { activeUserId } = sessionState;
-  const { partners, referrals, setReferrals, referralMatches, touches, followUps, setFollowUps, scorecards } = networkState;
+  const { partners, referrals, setReferrals, referralMatches, touches, followUps, setFollowUps, scorecards, handoffReferralIds } = networkState;
   const { cases } = caseState;
   const {
     outcomeFollowUp, setOutcomeFollowUp, outcomeAnswer, setOutcomeAnswer, outcomeAdmittedOn, outcomeStars, setOutcomeStars, outcomeNote,
@@ -119,10 +120,16 @@ export function useOutcomeActions(
       let patch: ReferralOutcomePatch;
       if (checkIn) {
         const completedProgram = outcomeStatus === 'completed' ? true : outcomeStatus === 'left' ? false : null;
+        // "Still enrolled" never clears a final answer a discharge handoff
+        // filled in (B-4): only a new final answer replaces it. Without a
+        // handoff it may change the answer either way (A4-2).
+        const keepFinal = checkInKeepsFinalAnswer(completedProgram, current, handoffReferralIds);
         patch = {
-          stillEnrolled: outcomeStatus === 'enrolled',
-          completed: completedProgram,
-          completedOn: completedProgram ? (current?.completedOn || localDateStamp()) : null,
+          ...(keepFinal ? {} : {
+            stillEnrolled: outcomeStatus === 'enrolled',
+            completed: completedProgram,
+            completedOn: completedProgram ? (current?.completedOn || localDateStamp()) : null,
+          }),
           familyExperience: stars,
           checkIn: true,
           ...(note ? { outcomeNote: current?.outcomeNote ? `${current.outcomeNote}\n${note}` : note } : {}),

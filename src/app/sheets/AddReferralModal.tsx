@@ -86,8 +86,8 @@ export function AddReferralModal({ app }: { app: AppModel }) {
                 </>
               );
             })() : null}
-            <FormField label="CLIENT / FAMILY LABEL *" value={referralForm.clientLabel} onChangeText={(clientLabel) => setReferralForm({ ...referralForm, clientLabel })} placeholder="Use initials or a private label" />
-            <Text style={styles.privacyHint}><AppIcon name="lock-closed" size={13} color={COLORS.gray} /> Keep this de-identified; avoid clinical details or protected health information.</Text>
+            <FormField label="CLIENT / FAMILY LABEL *" value={referralForm.clientLabel} onChangeText={(clientLabel) => setReferralForm({ ...referralForm, clientLabel })} placeholder="Use initials or a short label" />
+            <Text style={styles.privacyHint}><AppIcon name="lock-closed" size={13} color={COLORS.gray} /> Keep this de-identified; avoid clinical details or protected health information. Programs see this label in packets you send. In ReferralFit they see initials only.</Text>
             <Text style={styles.fieldLabel}>OUTCOME</Text>
             {/* Assigning from a match: admission is recorded by the admit check on Today, not here. */}
             <View style={styles.wrapPills}>{(matchedReferral ? ASSIGN_REFERRAL_OUTCOMES : LOG_REFERRAL_OUTCOMES).map((outcome) => <Pill key={outcome} label={outcome} active={referralForm.outcome === outcome} onPress={() => setReferralForm({ ...referralForm, outcome })} />)}</View>

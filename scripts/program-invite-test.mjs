@@ -453,7 +453,7 @@ const claimPage = read('portal/src/ClaimRequest.tsx');
 const stopPage = read('portal/src/ProgramEmailStop.tsx');
 const portalMain = read('portal/src/main.tsx');
 check(() => assert.match(portalApp, /inviteTokenFromLocation\(window\.location\.pathname, window\.location\.hash\)/, 'the token is read from the fragment'));
-check(() => assert.match(portalApp, /if \(\/\^\\\/\(claim\|i\)\\\/\?\$\/\.test\(window\.location\.pathname\)\) window\.history\.replaceState\(null, '', '\/'\);/),
+check(() => assert.match(portalApp, /if \(\/\^\\\/\(claim\|i\|join\)\\\/\?\$\/\.test\(window\.location\.pathname\)\) window\.history\.replaceState\(null, '', '\/'\);/),
   'and leaves the address bar');
 check(() => assert.match(portalApp, /supabase\.rpc\('public_program_invite_open', \{ p_token: inviteToken \}\)/));
 check(() => assert.match(portalApp, /onClaimed=\{\(\) => \{ forgetInvite\(\); setShowBedsFirst\(true\); void loadListing\(\); \}\}/), 'after a claim: the listing, bed counts first');

@@ -645,7 +645,7 @@ export function cancelReferralFitNotifications(): Promise<void> {
 // (see docs/NOTIFICATIONS.md) carry { kind, user_id, case_id, ... } and
 // nothing private: the app resolves the item after sign-in. Either way a tap
 // is honored only for the account the notification was addressed to.
-export type NotificationTarget = 'home' | 'directory' | 'case' | 'workspace' | 'placement' | 'day_review';
+export type NotificationTarget = 'home' | 'directory' | 'case' | 'workspace' | 'placement' | 'day_review' | 'shared_case';
 
 export type RemotePushData = {
   kind?: string;
@@ -654,11 +654,15 @@ export type RemotePushData = {
   follow_up_id?: string;
   global_partner_id?: string;
   placement_request_id?: string;
+  discharge_handoff_id?: string;
 };
 
 const PUSH_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export function remotePushTarget(data: RemotePushData): { target: NotificationTarget; caseId?: string; placementRequestId?: string } | null {
+// refresh: read everything again on the tap, even for a case already on the
+// phone (a discharge handoff changed the case, its referral and its steps
+// on the server).
+export function remotePushTarget(data: RemotePushData): { target: NotificationTarget; caseId?: string; placementRequestId?: string; refresh?: boolean } | null {
   switch (data.kind) {
     case 'new_lead':
     case 'assigned_to_me':
@@ -672,19 +676,30 @@ export function remotePushTarget(data: RemotePushData): { target: NotificationTa
       // The listing id is in data; the app opens the Directory, where the
       // live count shows. Nothing about the program is in the push itself.
       return { target: 'directory' };
+    case 'discharge_handoff':
+      // The case, where the Discharge card shows the handoff (read fresh).
+      return typeof data.case_id === 'string' && PUSH_UUID_RE.test(data.case_id)
+        ? { target: 'case', caseId: data.case_id.toLowerCase(), refresh: true }
+        : { target: 'home', refresh: true };
     case 'placement_response':
       // The request's answers, side by side (PlacementCompare reads them
       // fresh); Today if the id is missing.
       return typeof data.placement_request_id === 'string' && PUSH_UUID_RE.test(data.placement_request_id)
         ? { target: 'placement', placementRequestId: data.placement_request_id.toLowerCase() }
         : { target: 'home' };
+    case 'case_team_post':
+      // A shared case: the home practice's own case file, or for a team
+      // practice the shared case sheet (the app decides from its case list).
+      return typeof data.case_id === 'string' && PUSH_UUID_RE.test(data.case_id)
+        ? { target: 'shared_case', caseId: data.case_id.toLowerCase() }
+        : { target: 'home' };
     default:
       return null;
   }
 }
 
-type TapListener = (target: NotificationTarget, partnerId?: string, caseId?: string, placementRequestId?: string) => void;
-type Tap = { requestId: string; ownerId: string; target: NotificationTarget; partnerId?: string; caseId?: string; placementRequestId?: string };
+type TapListener = (target: NotificationTarget, partnerId?: string, caseId?: string, placementRequestId?: string, refresh?: boolean) => void;
+type Tap = { requestId: string; ownerId: string; target: NotificationTarget; partnerId?: string; caseId?: string; placementRequestId?: string; refresh?: boolean };
 
 const tapListeners = new Set<TapListener>();
 // Taps that arrived while no account was active yet (the app was launched by
@@ -702,7 +717,7 @@ function tapOf(response: Notifications.NotificationResponse | null): Tap | null 
     if (typeof data.user_id !== 'string' || !data.user_id) return null;
     const remote = remotePushTarget(data);
     if (!remote) return null;
-    return { requestId, ownerId: data.user_id.toLowerCase(), target: remote.target, caseId: remote.caseId, placementRequestId: remote.placementRequestId };
+    return { requestId, ownerId: data.user_id.toLowerCase(), target: remote.target, caseId: remote.caseId, placementRequestId: remote.placementRequestId, refresh: remote.refresh };
   }
   if (typeof data.ownerId !== 'string' || !data.ownerId) return null;
   if (data.target !== 'home' && data.target !== 'directory' && data.target !== 'day_review') return null;
@@ -717,7 +732,7 @@ function deliverTap(tap: Tap): boolean {
   if (tap.ownerId !== scheduleOwnerId.toLowerCase()) return true;
   if (!tapListeners.size) return false;
   handledResponseIds.add(tap.requestId);
-  for (const listener of Array.from(tapListeners)) listener(tap.target, tap.partnerId, tap.caseId, tap.placementRequestId);
+  for (const listener of Array.from(tapListeners)) listener(tap.target, tap.partnerId, tap.caseId, tap.placementRequestId, tap.refresh);
   return true;
 }
 
@@ -734,7 +749,7 @@ function deliverHeldTaps(): void {
   for (const tap of waiting) if (!deliverTap(tap)) heldTaps.push(tap);
 }
 
-// The callback receives (target, partnerId, caseId, placementRequestId). A tap is delivered once,
+// The callback receives (target, partnerId, caseId, placementRequestId, refresh). A tap is delivered once,
 // only while its account is the active notification owner; a tap that
 // arrives before the owner is set (cold start) is held and delivered when
 // activateReferralFitNotificationOwner names that same account.

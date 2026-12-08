@@ -523,6 +523,15 @@ function query(result) {
     && sheet.includes('const kept = unansweredSendKeys.get(request.match.id.toLowerCase());')
     && sheet.includes('setSendKey(kept ?? NEW_SEND_KEY);')
     && (sheet.match(/keepSendKey\(match\.id, /g) || []).length === 5);
+  // Audit D8: the kept id survives an app restart (saved per account), and
+  // a send waits for it to be read before a new id can be made.
+  ok('a kept id is saved on the device under the account and read back after a restart',
+    sheet.includes("const SAVED_SEND_KEYS_PREFIX = 'referralfit-placement-send-keys-v1:';")
+    && /saveSendKey\(userId, matchId\.toLowerCase\(\), key\.id \?\? null\);/.test(sheet)
+    && /keyRestoreRef\.current = kept \? Promise\.resolve\(\) : keptSendKey\(userId, matchKey\)/.test(sheet)
+    && /await keyRestoreRef\.current\.catch\(\(\) => undefined\);[\s\S]{0,200}const id = sendKeyId\(sendKeyRef\.current, newPlacementRequestId\);/.test(sheet)
+    && /if \(exists !== true\) return;[\s\S]{0,200}saveSendKey\(userId, matchKey, null\);/.test(sheet));
+  ok('the app passes the signed-in account to the sheet', /<PlacementRequestSheet\s+request=\{placementSheet\}\s+userId=\{activeUserId\}/.test(readAppSource()));
   ok('a kept id whose request is on the server went out: the next send is a new request',
     /void placementRequestExists\(keptId\)\.then\(\(exists\) => \{\s*if \(exists !== true\) return;[\s\S]{0,300}setSendKey\(NEW_SEND_KEY\);/.test(sheet));
   ok('a replay that returns a closed, cancelled, or expired request never says "Request sent"',
@@ -791,8 +800,16 @@ function topLevelStatements(sql) {
   check('and what a program that has not answered is doing', [
     rules.waitingLine('portal', 'sent'), rules.waitingLine('portal', 'viewed'), rules.waitingLine('manual', 'sent'),
     rules.waitingLine('manual', 'viewed'), rules.waitingLine('manual', 'expired'), rules.waitingLine('portal', 'expired'),
-  ], ['Not opened yet.', 'They opened it and have not answered yet.', 'Waiting for their reply.', 'They opened your link and have not answered yet.',
+  ], ['Not opened yet.', 'They opened it and have not answered yet.', 'Waiting for their reply.', 'Seen, no answer yet. Log their answer if they reply by phone or text.',
       'No answer by the deadline. You can still log one if they call back.', 'No answer by the deadline. You can still log one if they call back.']);
+  // Audit D9: a closed or cancelled request no longer says it is waiting.
+  check('a closed or cancelled request waits for nobody', [
+    rules.waitingLine('manual', 'sent', 'cancelled'), rules.waitingLine('portal', 'viewed', 'cancelled'),
+    rules.waitingLine('manual', 'sent', 'closed'), rules.waitingLine('portal', 'sent', 'closed'), rules.waitingLine('manual', 'sent', 'open'),
+  ], ['No answer. The request was cancelled.', 'No answer. The request was cancelled.',
+      'No answer before the request closed. You can still log one if they call back.', 'No answer before the request closed. You can still log one if they call back.',
+      'Waiting for their reply.']);
+  ok('the answers screen passes the request status', readFileSync(path.join(repoRoot, 'src/lib/PlacementCompare.tsx'), 'utf8').includes('waitingLine(recipient.channel, status, view.request.status)'));
   ok('a program\'s own link answer cannot be logged over', !rules.canLogAnswer({ status: 'open' }, { respondedAt: '2026-11-04T15:00:00Z', enteredByPractice: false }));
 
   // The app's call: cached per recipient, never throws, never blocks long.

@@ -15,6 +15,7 @@ import { useLiveData } from './model/live';
 import { useLookups } from './model/lookups';
 import { useOutreachActions } from './model/outreach';
 import { useSampleState, useSampleActions } from './model/samples';
+import { useCaseReferrals } from './model/caseReferrals';
 
 // Everything the screens share: the app's state, what is worked out from it,
 // and every action. App.tsx calls this once; each screen and sheet under
@@ -47,7 +48,7 @@ export function useAppModel() {
     leadState, matchFormState, recordings,
   );
   const caseFile = useCaseFile(sessionState, networkState, caseState, benefitsState, todayState, matchFormState, snapshotSync);
-  useAuthSession(sessionState, networkState, caseState, workspaceState, leadState, matchFormState, recordings, snapshotSync);
+  const authSession = useAuthSession(sessionState, networkState, caseState, workspaceState, leadState, matchFormState, recordings, snapshotSync);
   const serverRefresh = useServerRefresh(sessionState, caseState, benefitsState, workspaceState, leadState, matchFormState, snapshotSync);
   const liveData = useLiveData(
     shellState, sessionState, networkState, caseState, benefitsState, directoryState, workspaceState, todayState, matchFormState, recordings,
@@ -88,6 +89,8 @@ export function useAppModel() {
   const sampleActions = useSampleActions(
     shellState, sessionState, networkState, caseState, matchFormState, sampleState, snapshotSync, caseFile, serverRefresh,
   );
+  // Referral partners on a case (docs/CASE_REFERRALS.md). Last, so every earlier effect keeps its order.
+  const caseReferrals = useCaseReferrals(sessionState, networkState, caseState, directoryState, snapshotSync, caseFile);
 
   return {
     ...shellState,
@@ -107,6 +110,7 @@ export function useAppModel() {
     ...snapshotSync,
     ...caseFile,
     ...serverRefresh,
+    ...authSession,
     ...liveData,
     ...lookups,
     ...matchActions,
@@ -123,6 +127,7 @@ export function useAppModel() {
     ...referralActions,
     ...workspaceActions,
     ...sampleActions,
+    ...caseReferrals,
   };
 }
 

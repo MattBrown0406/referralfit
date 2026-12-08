@@ -60,13 +60,13 @@ SELECT set_config('test.invite_a', code, true) FROM public.create_org_invite();
 SELECT throws_ok(
   $$ SELECT public.prepare_account_deletion() $$,
   '22023',
-  'Your workspace still has 2 other member(s). Remove them from the Workspace screen first (each keeps their own workspace), or contact ReferralFit to transfer ownership, then delete your account.',
+  'Your workspace still has 2 other member(s). Make one of them the owner (Transfer ownership, in Team settings) or remove them (each keeps their own workspace), then delete your account.',
   'an owner with colleagues is refused before any file is touched'
 );
 SELECT throws_ok(
   $$ SELECT public.delete_own_account() $$,
   '22023',
-  'Your workspace still has 2 other member(s). Remove them from the Workspace screen first (each keeps their own workspace), or contact ReferralFit to transfer ownership, then delete your account.',
+  'Your workspace still has 2 other member(s). Make one of them the owner (Transfer ownership, in Team settings) or remove them (each keeps their own workspace), then delete your account.',
   'the preflight refusal is exactly the one delete_own_account gives'
 );
 RESET ROLE;

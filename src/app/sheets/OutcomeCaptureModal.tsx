@@ -1,6 +1,6 @@
 import { KeyboardAvoidingView, Modal, Platform, SafeAreaView, ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import { shortDate } from '../../data';
-import { checkInSchedule } from '../../lib/outcomes';
+import { checkInSchedule, utcDateStamp } from '../../lib/outcomes';
 import { admitCheckTitle } from '../../lib/today';
 import { localDateStamp } from '../helpers/dates';
 import { styles } from '../styles';
@@ -25,7 +25,7 @@ export function OutcomeCaptureModal({ app }: { app: AppModel }) {
       .filter(Boolean).join(' ');
     const statusOptions: { value: 'enrolled' | 'completed' | 'left'; label: string }[] = [
       { value: 'enrolled', label: 'Still enrolled' },
-      { value: 'completed', label: 'Completed the program' },
+      { value: 'completed', label: 'Successful completion' },
       { value: 'left', label: 'Left before completing' },
     ];
     return (
@@ -70,7 +70,7 @@ export function OutcomeCaptureModal({ app }: { app: AppModel }) {
   }
   // Which program this answer is about: a family can have two referrals out.
   const admitProgram = partners.find((item) => item.id === (referral?.partnerId || outcomeFollowUp.partnerId))?.organization;
-  const upcomingCheckIns = outcomeAnswer === 'yes' ? checkInSchedule(outcomeAdmittedOn || localDateStamp(), localDateStamp()) : [];
+  const upcomingCheckIns = outcomeAnswer === 'yes' ? checkInSchedule(outcomeAdmittedOn || localDateStamp(), utcDateStamp()) : [];
   return (
     <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={closeOutcomeSheet}>
       <SafeAreaView style={styles.modalPage}>

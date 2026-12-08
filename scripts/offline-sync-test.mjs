@@ -133,6 +133,7 @@ function query(table) {
     eq(col, value) { b.filters.push((row) => row[col] === value); return api; },
     gte(col, value) { b.filters.push((row) => row[col] == null || String(row[col]) >= String(value)); return api; },
     in(col, values) { b.filters.push((row) => values.includes(row[col])); return api; },
+    not(col, op, value) { if (op === 'is' && value === null) b.filters.push((row) => row[col] != null); return api; },
     range(from, to) { b.range = [from, to]; return api; },
     limit() { return api; },
     maybeSingle() { b.single = true; return api; },
@@ -218,6 +219,7 @@ for (const [rel, out] of [
   ['src/lib/paging.ts', 'paging.js'],
   ['src/lib/case-cache.ts', 'case-cache.js'],
   ['src/lib/org.ts', 'org.js'],
+  ['src/lib/roles.ts', 'roles.js'],
   ['src/lib/directory-submission.ts', 'directory-submission.js'],
 ]) transpile(rel, out);
 
@@ -277,6 +279,9 @@ async function freshAccount() {
 await check('PostgREST plain-object errors are readable, never [object Object]', () => {
   const text = errors.describeError({ message: 'The assignee must be a member of this workspace', details: 'user 666 is not a member', hint: 'Pick a teammate', code: '22023' });
   assert.equal(text, 'The assignee must be a member of this workspace — user 666 is not a member — Hint: Pick a teammate (code 22023)');
+  // A one-word machine hint is not shown (audit round 3, B-5): the server's discharge refusal reads as its message.
+  assert.equal(errors.describeError({ message: 'A program sent discharge details for this referral, so its direction and outcome stay as they are.', hint: 'discharge', code: '22023' }),
+    'A program sent discharge details for this referral, so its direction and outcome stay as they are. (code 22023)');
   assert.equal(errors.describeError(new Error('boom')), 'boom');
   assert.equal(errors.describeError('plain'), 'plain');
   assert.equal(errors.describeError(null, 'fallback'), 'fallback');
@@ -1930,7 +1935,7 @@ await check('the snapshot a refresh just saved is not written again by persistCa
   transpile('src/lib/cases.ts', 'cases.js', casesDir);
   transpile('src/lib/phone.ts', 'phone.js', casesDir);
   transpile('src/lib/insurance.ts', 'insurance.js', casesDir);
-  for (const name of ['errors', 'auth-session', 'paging', 'supabase']) writeFileSync(path.join(casesDir, `${name}.js`), `module.exports = require('../${name}.js');`);
+  for (const name of ['errors', 'auth-session', 'paging', 'supabase', 'roles']) writeFileSync(path.join(casesDir, `${name}.js`), `module.exports = require('../${name}.js');`);
   writeFileSync(path.join(casesDir, 'stub-expo-crypto.js'), "exports.randomUUID = () => require('node:crypto').randomUUID();");
   writeFileSync(path.join(casesDir, 'stub-expo-file-system.js'), "exports.readAsStringAsync = async () => '';");
   stubs.set('expo-crypto', path.join(casesDir, 'stub-expo-crypto.js'));
@@ -2241,6 +2246,29 @@ exports.forgetWorkspaceBinding = async (userId) => { s.forgotBinding = userId; }
     assert.equal(state.asyncStorage.has(`referralfit-push-registration-v1:${U}`), false);
     signIn();
   });
+  // ─── Audit round 2 (R3): a referral partner is removed only once nothing on
+  // the device still writes it (a queued attach would bring it back).
+  await check('pendingWritesForReferral sees queued and set-aside changes to one referral', async () => {
+    await freshAccount();
+    const R = '88888888-8888-4888-8888-888888888881';
+    const OTHER = '88888888-8888-4888-8888-888888888882';
+    state.db.referrals = [{ id: R, partner_id: 'p1', direction: 'inbound', referred_on: '2026-12-01', client_label: 'R.F.', outcome: 'Introduced', note: '', case_id: null, org_id: ORG, created_at: new Date().toISOString() }];
+    const edit = { id: R, partnerId: 'p1', direction: 'Inbound', date: '2026-12-01', clientLabel: 'R.F.', outcome: 'Consulted', note: 'queued', caseId: 'c1' };
+    state.offline = true;
+    await store.updateCaseReferral(edit, U);
+    assert.equal(await store.pendingWritesForReferral(U, R), true, 'a queued edit names it');
+    assert.equal(await store.pendingWritesForReferral(U, OTHER), false, 'another referral is not held up');
+    state.offline = false;
+    state.failOn = (b) => (b.op === 'update' && b.table === 'referrals') ? { message: 'refused', details: '', hint: '', code: '42501' } : null;
+    await store.flushWriteQueue(U).catch(() => undefined);
+    state.failOn = null;
+    assert.equal(await store.pendingWriteCount(U), 0);
+    assert.equal(await store.pendingWritesForReferral(U, R), true, 'a set-aside edit still names it');
+    const [entry] = await store.listRejectedWrites(U);
+    await store.discardRejectedWrite(U, entry.id);
+    assert.equal(await store.pendingWritesForReferral(U, R), false, 'nothing left on the device');
+  });
+
   // ─── Round 3: push registrations survive a sign-out we did not start ───────
 
   await check('a revoked-session sign-out marks the device registration for unregister', async () => {

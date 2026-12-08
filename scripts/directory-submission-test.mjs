@@ -45,6 +45,7 @@ const {
   fixedStayDays,
   stayPriceProblem,
   stayPriceFromRow,
+  partnerEditFields,
 } = require(path.join(tmpDir, 'directory-submission.js'));
 
 let failures = 0;
@@ -183,6 +184,20 @@ check('form: blank', priceFromForm(null, 90, ['Inpatient']), { monthlyCost: 0, s
 check('form loads the stay price', priceForForm({ monthlyCost: 15000, stayCost: 45000, stayDays: 90, types: ['Inpatient'] }), { price: '45000', stayDays: 90 });
 check('form loads a monthly price as 30 days', priceForForm({ monthlyCost: 9000, types: ['Inpatient'] }), { price: '9000', stayDays: 30 });
 check('form loads a professional fee', priceForForm({ monthlyCost: 2500, stayCost: 9000, stayDays: 90, types: ['Therapist'] }), { price: '2500', stayDays: 30 });
+// Editing a directory-linked partner keeps what the form does not show
+// (audit D6): its levels while the types are unchanged, and 'Cash pay'
+// next to plans.
+{
+  const linked = { types: ['Inpatient', 'Detox'], levels: ['Inpatient', 'Detox', 'Residential'], insurance: ['Aetna', 'Cash pay'] };
+  check('edit: same types keep the listing levels', partnerEditFields({ types: ['Detox', 'Inpatient'], insurance: ['Aetna'], privatePayOnly: false }, linked).levels, ['Inpatient', 'Detox', 'Residential']);
+  check('edit: Cash pay next to plans is kept', partnerEditFields({ types: ['Inpatient', 'Detox'], insurance: ['Aetna'], privatePayOnly: false }, linked).insurance, ['Aetna', 'Cash pay']);
+  check('edit: a plan added still keeps Cash pay', partnerEditFields({ types: ['Inpatient', 'Detox'], insurance: ['Aetna', 'Cigna'], privatePayOnly: false }, linked).insurance, ['Aetna', 'Cigna', 'Cash pay']);
+  check('edit: new types replace the levels', partnerEditFields({ types: ['Inpatient'], insurance: ['Aetna'], privatePayOnly: false }, linked).levels, ['Inpatient']);
+  check('edit: all plans removed follows the private-pay box', partnerEditFields({ types: ['Inpatient'], insurance: [], privatePayOnly: true }, linked).insurance, ['Cash pay']);
+  check('edit: no Cash pay before, none added', partnerEditFields({ types: ['Inpatient'], insurance: ['Aetna'], privatePayOnly: false }, { types: ['Inpatient'], levels: ['Inpatient'], insurance: ['Aetna'] }).insurance, ['Aetna']);
+  check('new partner: levels are the types', partnerEditFields({ types: ['Detox'], insurance: [], privatePayOnly: false }, null), { levels: ['Detox'], insurance: [] });
+  check('edit: no stored levels fall back to the types', partnerEditFields({ types: ['Detox'], insurance: [], privatePayOnly: false }, { types: ['Detox'], levels: [], insurance: [] }).levels, ['Detox']);
+}
 {
   const stayMigration = readFileSync(path.join(repoRoot, 'supabase/migrations/20261206100000_stay_length_price.sql'), 'utf8');
   check('the SQL stay list matches STAY_LENGTHS', /stay_days IN \(7, 14, 30, 60, 90\)/.test(stayMigration), true);

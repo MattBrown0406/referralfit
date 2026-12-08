@@ -9,7 +9,7 @@ import {
   Partner,
   ReferralDirection,
   ReferralMatch,
-  stateOptions,
+  stateCodeInText,
   therapyOptions,
 } from '../../data';
 import { defaultMustHaveNeeds, placementCandidates, scoreProgram, trackRecordPrior } from '../../lib/matching';
@@ -705,6 +705,14 @@ export function useMatchActions(
     // closes, would freeze the new sheet. The count catches one already
     // closed again. The match itself is saved.
     if (anySheetOpenRef.current || overlayOpen() || screenOpenings() !== openings) return;
+    // Already referred to this same program (as in openPacketComposer):
+    // a second Assign & refer would log a second outbound referral and a
+    // second admit check. Nothing new is assigned.
+    const alreadyReferred = referralMatch.status === 'Referred' && referralMatch.assignedPartnerId === partnerId && Boolean(referralMatch.referralId);
+    if (alreadyReferred) {
+      Alert.alert('Already referred', `${referralMatch.clientLabel || 'This client'} is already referred to ${partnerById.get(partnerId)?.organization ?? 'this program'}. To send them more, tap Send packet.`);
+      return;
+    }
     setPendingPlacement({ matchProfileId: referralMatch.id, rankedIds: matches.map((item) => item.partner.id), candidates: placementCandidates(matches) });
     setPlacementReason(null);
     setPlacementReasonNote('');
@@ -880,14 +888,17 @@ export function useMatchActions(
       return;
     }
     const text = `${record.title} ${record.summary}`;
-    const stateHint = stateOptions.find((state) => new RegExp(`\\b${state.code}\\b`).test(text) || text.toLowerCase().includes(state.name.toLowerCase()));
+    // A state code or a state's name where it reads as a place ("Washington
+    // family" is a name, not WA; "West Virginia" is never VA): src/data.ts.
+    const stateHint = stateCodeInText(text);
     // The plan on the case file is the family's payment; words in the
     // title or summary are only a guess when no plan with a carrier is on
     // file (so the match and the plan's cost estimate agree).
     const planCarrier = (benefitsByCase[record.id]?.carrier || '').trim();
     const insuranceHint = planCarrier || nationalInsuranceProviders.find((provider) => provider !== 'Cash pay' && text.toLowerCase().includes(provider.toLowerCase()));
-    const budgetMatch = text.match(/\$\s?([\d,]{3,})/);
-    const budgetHint = budgetMatch ? String(Number(budgetMatch[1].replace(/,/g, '')) || '') : '';
+    // The cash budget is never read from the title or summary: any "$" there
+    // (a deposit, the fee, a past program's cost) is not the family's budget.
+    // The practitioner types it.
     countUse('match_started');
     applyMatchToForm(null); // nothing carried over from the previous family
     setPendingCaseMatchId(record.id);
@@ -896,9 +907,9 @@ export function useMatchActions(
     // ("Marlow family — daughter Quinn, 27" would name the family to the
     // program). The screen's heading still says which case this is for.
     setMatchClientLabel(matchLabelFromCaseTitle(record.title));
-    setMatchState(stateHint?.code || 'ANY');
+    setMatchState(stateHint);
     setMatchInsurance(insuranceHint || 'Cash pay');
-    setMatchBudget(insuranceHint ? '' : budgetHint);
+    setMatchBudget('');
     if (level) setMatchType(level);
     setTab('match');
     closeCase();
@@ -916,8 +927,7 @@ export function useMatchActions(
     const fill = () => {
       countUse('match_from_assessment');
       const text = `${record.title} ${record.summary}`;
-      const stateHint = stateOptions.find((state) => new RegExp(`\\b${state.code}\\b`).test(text) || text.toLowerCase().includes(state.name.toLowerCase()));
-      const state = existing ? existing.state : stateHint?.code || 'ANY';
+      const state = existing ? existing.state : stateCodeInText(text);
       const result = matchFromAssessment({
         answers,
         planCarrier: benefitsByCase[record.id]?.carrier || '',

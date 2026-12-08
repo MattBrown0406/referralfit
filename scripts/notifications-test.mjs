@@ -158,6 +158,8 @@ nativeState.responseListener({ notification: { request: { identifier: 'push-3', 
 nativeState.responseListener({ notification: { request: { identifier: 'push-4', content: { data: { kind: 'something_else', user_id: 'user-b' } } } } });
 assert.deepEqual(remote, [['case', undefined, 'c1'], ['workspace', undefined, undefined], ['home', undefined, undefined]], 'server-sent pushes deep-link once, only for the addressed account');
 assert.deepEqual(notifications.remotePushTarget({ kind: 'new_lead' }), { target: 'home' }, 'a lead push without a case id lands on Today');
+assert.deepEqual(notifications.remotePushTarget({ kind: 'discharge_handoff', case_id: '11111111-2222-3333-4444-555555555555' }),
+  { target: 'case', caseId: '11111111-2222-3333-4444-555555555555', refresh: true }, 'a discharge handoff tap opens the case and reads everything again');
 unsubscribeRemote();
 
 // A program answered a placement request: the tap opens that request's answers.
@@ -175,7 +177,7 @@ assert.ok(/if \(target === 'placement'\) \{[\s\S]{0,200}openPlacementCompare\(pl
 const pushSource = readFileSync(path.join(repoRoot, 'src/lib/push.ts'), 'utf8');
 assert.ok(pushSource.includes("{ key: 'placement_response', label: 'A program answers my placement request'"), 'the Notify me card lists the new kind');
 assert.ok(pushSource.includes("placement_response: 'placementResponse'") && pushSource.includes('placementResponse: true,'), 'placement_response maps to its preference, on by default like the database');
-assert.ok(pushSource.includes("const OPTIONAL_PREFERENCE_COLUMNS = ['placement_response', 'bed_opened'] as const;"), 'an older server without the column still loads and saves the other switches');
+assert.ok(pushSource.includes("const OPTIONAL_PREFERENCE_COLUMNS = ['discharge_handoff', 'case_team_post', 'placement_response', 'bed_opened'] as const;"), 'an older server without the column still loads and saves the other switches');
 assert.ok(pushSource.includes("return error?.code === '42703' || error?.code === 'PGRST204';")
   && (pushSource.match(/while \(isMissingColumn\(error\) && /g) || []).length === 2,
   'a read (42703) and a save (PostgREST PGRST204) both drop a column the server lacks');

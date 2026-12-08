@@ -1,4 +1,4 @@
-import { partnerTypes, stateOptions } from '../data';
+import { partnerTypes } from '../data';
 import type {
   ClientPopulation,
   InsuranceNetworkPreference,
@@ -7,6 +7,8 @@ import type {
   ReferralMatch,
 } from '../data';
 import { bedAvailable, type BedFor, type ListingBeds } from './beds';
+import { isIndividualProfessional } from './directory-submission';
+import { stateCode } from './partner-import';
 
 // ─── Matching ───────────────────────────────────────────────────────────────
 // Pure ranking logic: no React, no Supabase, no side effects, so it runs in
@@ -243,30 +245,51 @@ export function paymentFitForPartner(profile: Pick<ReferralMatch, 'insurance' | 
 // ─── Location ───────────────────────────────────────────────────────────────
 
 /**
- * What the profile's GEOGRAPHY state means, per location preference:
- *   - No preference / Close to family: the search area. A program elsewhere
- *     is hidden unless it serves Nationwide (a requirement).
- *   - Away from home: the family's home state. Nothing is hidden for where it
- *     is; the state is only what "away" is measured from (locationScore).
- * No state (or ANY) is never a filter.
+ * What the profile's state means, per location preference ("Search in" on
+ * the Match screen):
+ *   - No preference / Close to family: the one state searched. A program
+ *     shows only when its own state is that state: a 'Nationwide' region does
+ *     not bring an out-of-state program in, and a program with no state on
+ *     file is hidden (counted by noStateHiddenCount). 'ANY' is All states:
+ *     everything, ranked as before.
+ *   - Away from home: the family's home state. All states are searched; the
+ *     state is only what "away" is measured from (locationScore).
+ * The match keeps one state (match_profiles.state); searching several
+ * states at once would need a server column (docs/MATCHING.md).
  */
 export function stateIsSearchArea(profile: Pick<ReferralMatch, 'state' | 'locationPreference'>): boolean {
   return Boolean(profile.state) && profile.state !== 'ANY' && profile.locationPreference !== 'Away from home';
 }
 
 /**
- * The program's state as a two-letter code, or null when none is on file.
- * The partner form stores a blank state as '—' and accepts free text, so
- * anything that is not a US state code is unknown, never "another state".
+ * The program's state as a two-letter code, or null when none we recognise
+ * is on file. The partner form stores a blank state as '—' and, before 1.7,
+ * saved free text as typed: a state's name ("Oregon", "OREGON") reads as its
+ * code and Puerto Rico as PR (partner-import's stateCode). Anything else is
+ * unknown, never "another state".
  */
 export function knownPartnerState(partner: Pick<Partner, 'state'>): string | null {
-  const code = (partner.state || '').trim().toUpperCase();
-  return stateOptions.some((state) => state.code === code) ? code : null;
+  return stateCode(partner.state || '') || null;
 }
 
-export function regionFitForPartner(profile: Pick<ReferralMatch, 'state' | 'locationPreference'>, partner: Partner): boolean {
+/**
+ * What the partner form saves for the state typed: its two-letter code when
+ * we recognise it ("Oregon", "oregon", "or", "PR"), else what was typed in
+ * capitals (as before), '—' when blank.
+ */
+export function partnerStateToSave(typed: string): string {
+  return stateCode(typed) || typed.trim().toUpperCase() || '—';
+}
+
+/** In the state searched: its own state is that state; 'ANY' (All states) takes everyone. */
+export function partnerInSearchState(partner: Pick<Partner, 'state'>, state: string | null | undefined): boolean {
+  if (!state || state === 'ANY') return true;
+  return knownPartnerState(partner) === state.trim().toUpperCase();
+}
+
+export function regionFitForPartner(profile: Pick<ReferralMatch, 'state' | 'locationPreference'>, partner: Pick<Partner, 'state'>): boolean {
   if (!stateIsSearchArea(profile)) return true;
-  return knownPartnerState(partner) === profile.state || partner.regions.includes('Nationwide');
+  return partnerInSearchState(partner, profile.state);
 }
 
 /**
@@ -519,7 +542,11 @@ export function scoreProgram(
   bedOptions?: BedOptions,
 ): ProgramScore {
   const failed: Requirement[] = [];
-  if (profile.levelOfCare !== 'Any type' && !typesForPartner(partner).includes(profile.levelOfCare)) failed.push('level');
+  // 'Any type' means any treatment program: a partner that is only an
+  // interventionist or therapist (or both) is not a program, and its fee is
+  // not a monthly program cost. It is ranked only when its own type is chosen.
+  const partnerTypeList = typesForPartner(partner);
+  if (profile.levelOfCare === 'Any type' ? isIndividualProfessional(partnerTypeList) : !partnerTypeList.includes(profile.levelOfCare)) failed.push('level');
   if (!populationFits(populationForProfile(profile), partner)) failed.push('population');
   const payment = paymentFitForPartner(profile, partner);
   if (!payment.paymentFit) failed.push('payment');
@@ -621,6 +648,29 @@ export function rankPrograms(
     .map((partner) => scoreProgram(profile, partner, scorecards[partner.id], prior, bedOptions))
     .filter((score) => score.eligible)
     .sort((a, b) => compareScored(profile.id, a, b));
+}
+
+/**
+ * Partners hidden from a one-state search only because no state is on file
+ * (everything else fits): the Match screen says how many, so a missing state
+ * is fixed rather than silently costing a program its place. 0 under All
+ * states and Away from home, where nothing is hidden for its state.
+ */
+export function noStateHiddenCount(
+  profile: MatchProfileInput,
+  partners: Partner[],
+  scorecards: Record<string, TrackRecord | undefined>,
+  bedOptions?: BedOptions,
+): number {
+  if (!stateIsSearchArea(profile)) return 0;
+  const sample = profile.isSample === true;
+  const prior = trackRecordPrior(scorecards, sample);
+  return partners
+    .filter((partner) => (partner.isSample === true) === sample && knownPartnerState(partner) === null)
+    .filter((partner) => {
+      const failed = scoreProgram(profile, partner, scorecards[partner.id], prior, bedOptions).failedRequirements;
+      return failed.length === 1 && failed[0] === 'location';
+    }).length;
 }
 
 // ─── Placement record ───────────────────────────────────────────────────────

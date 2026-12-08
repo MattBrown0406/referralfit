@@ -10,6 +10,8 @@ import { DEFAULT_STAY_DAYS } from '../../lib/family-cost';
 import FamilyCostPanel from '../../lib/FamilyCostPanel';
 import LevelOfCareCard from '../../lib/LevelOfCareCard';
 import ProgramReferralCard from '../../lib/ProgramReferralCard';
+import DischargeCard from '../../lib/DischargeCard';
+import { withoutCheckInsAfterHandoff } from '../../lib/discharge-rules';
 import SampleBadge from '../../lib/SampleBadge';
 import SampleGuardNotice, { blockedForSample } from '../../lib/SampleGuardNotice';
 import { caseIsSample, partnersForMatch, sampleSendBlock } from '../../lib/sample-data';
@@ -38,6 +40,11 @@ import { FamilyAssessmentModal } from './FamilyAssessmentModal';
 import { renderSavedCopyNotice } from '../screens/chrome';
 import { OutreachSheetView } from './OutreachSheetView';
 import { CasePlacementSection } from './CasePlacementSection';
+import { CaseReleasesSection } from './CaseReleasesSection';
+import { CaseTeamSection, CaseTimelineWithTeam } from './CaseTeamSection';
+import { reloadCaseTeam } from '../../lib/case-team';
+import { CaseReferralSheet } from './CaseReferralSheet';
+import { CaseReferralPartnersCard } from './CaseReferralPartnersCard';
 import type { AppModel } from '../useAppModel';
 
 // ─── Case file modals ────────────────────────────────────────────────────
@@ -47,7 +54,7 @@ import type { AppModel } from '../useAppModel';
 // one-tap actions, the timeline, and documents.
 export function CaseDetailModal({ app }: { app: AppModel }) {
   const {
-    partners, referralMatches, followUps, pendingCaseFieldsRef, caseFileScrollRef, outreach, caseContacts, caseEvents, caseDocuments,
+    partners, referralMatches, followUps, handoffReferralIds, setHandoffReferralIds, pendingCaseFieldsRef, caseFileScrollRef, outreach, caseContacts, caseEvents, caseDocuments,
     benefitsByCase, vobsByCase, benefitsLoadedFor, benefitsForm, vobForm, vobAnswerForm, costDaysByCase, setCostDaysByCase, benefitCostsAvailable,
     caseFileSource, caseContactForm, setCaseContactForm, caseEditForm, setCaseEditForm, caseBusinessForm, setCaseBusinessForm, casePaymentForm,
     setCasePaymentForm, timelineDraft, setTimelineDraft, timelineKind, setTimelineKind, quickNoteContact, docLabel, setDocLabel, docUploading,
@@ -56,15 +63,16 @@ export function CaseDetailModal({ app }: { app: AppModel }) {
     notePendingCaseField, flushPendingCaseFields, caseFieldResets, closeCase,
     openBenefitsEditor, openVobRequest, openVobAnswer, changeCaseStatus, selectCasePaymentStatus, removeCaseContact, openOutreachForCase,
     contactAction, addTimelineEntry, pickCaseDocument, viewCaseDocument, removeCaseDocument, startMatchForCase, teamWorkspace, pickCaseAssignee,
-    pickFollowUpAssignee, followUpAssigneeLabel, timelineMetaLine, openCaseNextStep, sampleIdx, partnerById,
+    pickFollowUpAssignee, followUpAssigneeLabel, timelineMetaLine, openCaseNextStep, sampleIdx, partnerById, realPartners,
   } = app;
+  const { canSeeMoney } = app;
   if (!activeCase) return null;
   // iOS cannot reliably present a second sibling React Native <Modal> while
   // the case pageSheet is already on screen. Keep one native modal mounted
   // and swap its contents for every case-specific editor/sheet.
   if (caseEditForm) return EditCaseModal({ app });
   if (caseBusinessForm) return CaseBusinessDetailsModal({ app });
-  if (casePaymentForm) return AddCasePaymentModal({ app });
+  if (casePaymentForm && canSeeMoney) return AddCasePaymentModal({ app });
   if (caseNextStepCaseId === activeCase.id) return CaseNextStepModal(app, activeCase);
   if (caseContactForm) return CaseContactModal({ app });
   if (quickNoteContact) return QuickNoteModal({ app });
@@ -74,17 +82,21 @@ export function CaseDetailModal({ app }: { app: AppModel }) {
   if (vobAnswerForm) return VobAnswerModal(app, activeCase);
   if (assessmentCaseId === activeCase.id) return LevelOfCareModal(app, activeCase);
   if (familyAssessmentCaseId === activeCase.id) return FamilyAssessmentModal(app, activeCase);
+  if (app.caseReferralForm?.caseId === activeCase.id) return CaseReferralSheet(app, activeCase);
   const record = activeCase;
   // Sample workspace: a fictional case. It is marked, and nothing is sent or
   // kept for it (family assessment, files, contract and payment links).
   const sampleCase = caseIsSample(record, sampleIdx);
   const colors = CASE_STATUS_COLORS[record.status];
-  const linkedFollowUps = followUps
+  // A placement's check-ins are not offered once the program sent the discharge (B-4).
+  const linkedFollowUps = withoutCheckInsAfterHandoff(followUps, handoffReferralIds)
     .filter((item) => item.caseId === record.id && item.status === 'open')
     .sort((a, b) => `${a.dueOn} ${a.dueTime || ''}`.localeCompare(`${b.dueOn} ${b.dueTime || ''}`));
   const pastOutreach = outreachTimeline(caseTarget(record), [], caseEvents, [], 3)
     .filter((entry): entry is Extract<typeof entry, { kind: 'past' }> => entry.kind === 'past');
-  const timeline = caseEvents.slice().sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
+  // A payment entry is money: never shown to a role that does not see it,
+  // even from a case file saved on the device before a role change (audit C2).
+  const timeline = caseEvents.filter((event) => canSeeMoney || event.kind !== 'payment').sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
   return (
     <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={closeCase}>
       <SafeAreaView style={styles.modalPage}>
@@ -199,18 +211,53 @@ export function CaseDetailModal({ app }: { app: AppModel }) {
 
             {/* Placement: Find programs, the saved match, program answers, referrals and packets — in one place */}
             {CasePlacementSection(app, record)}
-            {!sampleCase && <PracticeCasePanel key={app.activeUserId + record.id} caseId={record.id} program={app.partnerById.get(app.casePlacements.get(record.id)?.referral?.partnerId || app.casePlacements.get(record.id)?.match?.assignedPartnerId || '')?.organization || ''}/>}
+            {!sampleCase && <PracticeCasePanel key={`${app.activeUserId}${record.id}${canSeeMoney ? ':money' : ''}`} caseId={record.id} canSeeMoney={canSeeMoney} program={app.partnerById.get(app.casePlacements.get(record.id)?.referral?.partnerId || app.casePlacements.get(record.id)?.match?.assignedPartnerId || '')?.organization || ''}/>}
+
+            {/* Discharge and aftercare from the program the client was placed with (docs/DISCHARGE_HANDOFFS.md). Never for a sample case. */}
+            {!sampleCase && (
+              <DischargeCard
+                key={'discharge:' + activeUserId + record.id}
+                caseId={record.id}
+                nameFor={(userId) => (userId && userId === activeUserId.toLowerCase() ? 'you' : memberDisplayName(members, userId))}
+                onHandoffs={(referralIds) => setHandoffReferralIds((current) => (referralIds.every((id) => current.has(id)) ? current : new Set([...current, ...referralIds])))}
+                onUnreceivedHandoff={refreshAfterServerChange}
+              />
+            )}
+
+            {/* Releases of information: who may receive what, until when; revocation is one way (docs/RELEASES.md). Not kept for a sample case. */}
+            {!sampleCase && (
+              <CaseReleasesSection
+                key={activeUserId + record.id}
+                caseId={record.id}
+                contacts={caseContacts}
+                partners={realPartners.map((partner) => ({ id: partner.id, label: partner.organization || partner.name }))}
+                documents={caseDocuments}
+                onViewDocument={(documentId) => {
+                  const document = caseDocuments.find((item) => item.id === documentId);
+                  if (document) void viewCaseDocument(document);
+                  else Alert.alert('Signed copy not here', 'The document is not on this case anymore. Pull to refresh.');
+                }}
+                onChanged={() => { refreshAfterServerChange(); reloadCaseTeam(record.id); }}
+                nameFor={(userId) => (userId && userId === activeUserId.toLowerCase() ? 'you' : memberDisplayName(members, userId))}
+              />
+            )}
+
+            {/* Case team: other practices on ReferralFit working this family, while the client's release covers it (docs/CASE_TEAMS.md). */}
+            {!sampleCase && (
+              <CaseTeamSection key={activeUserId + record.id} caseId={record.id} contacts={caseContacts} onChanged={refreshAfterServerChange} />
+            )}
+            {/* Referral partners: who referred this family, and who they were referred to (docs/CASE_REFERRALS.md) */}
+            {CaseReferralPartnersCard(app, record)}
 
             <View style={styles.infoCard}>
               <View style={styles.caseSectionHeader}>
                 <Text style={styles.infoTitle}>Attribution</Text>
                 <TouchableOpacity
                   accessibilityRole="button"
-                  onPress={() => setCaseBusinessForm({
-                    leadSource: record.leadSource,
-                    leadSourceDetail: record.leadSourceDetail,
-                    lostReason: record.lostReason,
-                  })}
+                  onPress={() => {
+                    const opened = { leadSource: record.leadSource, leadSourceDetail: record.leadSourceDetail, lostReason: record.lostReason };
+                    setCaseBusinessForm({ ...opened, opened });
+                  }}
                   style={styles.caseSectionAction}
                 >
                   <AppIcon name="create-outline" size={14} color={COLORS.forest} /><Text style={styles.caseSectionActionText}>Edit</Text>
@@ -231,7 +278,8 @@ export function CaseDetailModal({ app }: { app: AppModel }) {
 
             <View style={styles.infoCard}>
               <View style={styles.caseSectionHeader}>
-                <Text style={styles.infoTitle}>Payments</Text>
+                <Text style={styles.infoTitle}>{canSeeMoney ? 'Payments' : 'Fee quote'}</Text>
+                {canSeeMoney ? (
                 <TouchableOpacity
                   accessibilityRole="button"
                   accessibilityLabel="Add another payment"
@@ -240,8 +288,10 @@ export function CaseDetailModal({ app }: { app: AppModel }) {
                 >
                   <AppIcon name="add" size={15} color={COLORS.forest} /><Text style={styles.caseSectionActionText}>Add payment</Text>
                 </TouchableOpacity>
+                ) : null}
               </View>
               <View style={styles.casePaymentRow}>
+                {canSeeMoney ? (
                 <View style={{ flex: 1 }}>
                   <Text style={styles.infoLabel}>Status</Text>
                   <TouchableOpacity
@@ -252,6 +302,7 @@ export function CaseDetailModal({ app }: { app: AppModel }) {
                     <AppIcon name="chevron-down" size={14} color={COLORS.gray} />
                   </TouchableOpacity>
                 </View>
+                ) : null}
                 <View style={{ flex: 1 }}>
                   <Text style={styles.infoLabel}>Quoted</Text>
                   <TextInput
@@ -266,6 +317,7 @@ export function CaseDetailModal({ app }: { app: AppModel }) {
                     style={styles.caseAmountInput}
                   />
                 </View>
+                {canSeeMoney ? (
                 <View style={{ flex: 1 }}>
                   <Text style={styles.infoLabel}>Paid</Text>
                   <TextInput
@@ -280,7 +332,10 @@ export function CaseDetailModal({ app }: { app: AppModel }) {
                     style={styles.caseAmountInput}
                   />
                 </View>
+                ) : null}
               </View>
+              {canSeeMoney ? (
+              <>
               <TouchableOpacity
                 accessibilityRole="button"
                 style={styles.caseAddPaymentButton}
@@ -290,6 +345,10 @@ export function CaseDetailModal({ app }: { app: AppModel }) {
                 <Text style={styles.caseAddPaymentButtonText}>Record another payment</Text>
               </TouchableOpacity>
               <Text style={styles.casePaymentHint}>Enter a quote to mark the case quoted automatically. Use “Record another payment” for each coaching session or installment. Every change lands on the timeline.</Text>
+              </>
+              ) : (
+                <Text style={styles.casePaymentHint}>The fee quoted to this family. Payments are kept by the owner and admins.</Text>
+              )}
             </View>
 
             {/* Level of care: the current assessment, chosen level, and "Find programs" at it */}
@@ -419,7 +478,7 @@ export function CaseDetailModal({ app }: { app: AppModel }) {
             })()}
 
             {/* Contract and payment links: never for a sample case (the reason shows in their place). */}
-            {sampleCase
+            {!canSeeMoney ? null : sampleCase
               ? <SampleGuardNotice message={sampleSendBlock('contract', { case: record }, sampleIdx)} style={styles.sampleNotice} />
               : <CaseIntegrationPanel record={record} integrations={businessData.integrations} onChanged={refreshBusiness} />}
 
@@ -508,22 +567,25 @@ export function CaseDetailModal({ app }: { app: AppModel }) {
                 </TouchableOpacity>
               </View>
             </View>
-            {timeline.length ? (
-              <View style={styles.followUpCard}>
-                {timeline.map((event, index) => {
-                  const contact = event.contactId ? caseContacts.find((item) => item.id === event.contactId) : undefined;
-                  return (
-                    <View key={event.id} style={[styles.followUpRow, index === timeline.length - 1 && { borderBottomWidth: 0 }]}>
-                      <View style={styles.touchLogIcon}><AppIcon name={caseEventIcon(event.kind)} size={14} color={COLORS.forest} /></View>
-                      <View style={{ flex: 1 }}>
-                        <Text style={styles.touchLogTitle}>{event.body || event.kind.replace('_', ' ')}</Text>
-                        <Text style={styles.touchLogNote}>{timelineMetaLine(event, contact?.name)}</Text>
-                      </View>
+            {/* The case's own entries and the case team posts (marked with the practice), newest first. */}
+            <CaseTimelineWithTeam
+              key={`timeline-${activeUserId}${record.id}`}
+              caseId={sampleCase ? '' : record.id}
+              events={timeline}
+              emptyText="Nothing on the timeline yet — notes, calls, status changes, payments, documents, and referrals all land here automatically."
+              renderEvent={(event, last) => {
+                const contact = event.contactId ? caseContacts.find((item) => item.id === event.contactId) : undefined;
+                return (
+                  <View style={[styles.followUpRow, last && { borderBottomWidth: 0 }]}>
+                    <View style={styles.touchLogIcon}><AppIcon name={caseEventIcon(event.kind)} size={14} color={COLORS.forest} /></View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.touchLogTitle}>{event.body || event.kind.replace('_', ' ')}</Text>
+                      <Text style={styles.touchLogNote}>{timelineMetaLine(event, contact?.name)}</Text>
                     </View>
-                  );
-                })}
-              </View>
-            ) : <Text style={styles.caseEmptyNote}>Nothing on the timeline yet — notes, calls, status changes, payments, documents, and referrals all land here automatically.</Text>}
+                  </View>
+                );
+              }}
+            />
 
             {/* Documents */}
             <View style={styles.caseSectionHeader}>

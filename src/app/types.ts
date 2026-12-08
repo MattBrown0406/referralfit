@@ -73,6 +73,12 @@ export type CaseBusinessFormState = {
   leadSource: string;
   leadSourceDetail: string;
   lostReason: string;
+  /**
+   * The values the form opened with. Only a field changed from these is
+   * sent, so a value the server changed meanwhile (removing a Referred by
+   * link sets the lead source back) is never written back from a stale copy.
+   */
+  opened: { leadSource: string; leadSourceDetail: string; lostReason: string };
 };
 
 export type CasePaymentFormState = {
