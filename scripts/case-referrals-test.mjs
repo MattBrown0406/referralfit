@@ -33,7 +33,7 @@ function transpileTo(relSrc, outName) {
 }
 
 transpileTo('src/data.ts', 'data.js');
-for (const name of ['beds', 'matching', 'integrity', 'errors', 'identifying-text', 'placement-requests', 'case-hub', 'case-referrals']) {
+for (const name of ['beds', 'directory-submission', 'matching', 'integrity', 'errors', 'identifying-text', 'placement-requests', 'case-hub', 'case-referrals']) {
   transpileTo(`src/lib/${name}.ts`, `lib/${name}.js`);
 }
 const lib = require(path.join(tmpDir, 'lib', 'case-referrals.js'));
