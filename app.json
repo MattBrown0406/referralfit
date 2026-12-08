@@ -2,14 +2,14 @@
   "expo": {
     "name": "ReferralFit",
     "slug": "referralfit",
-    "version": "1.5.0",
+    "version": "1.7.0",
     "orientation": "portrait",
     "icon": "./assets/icon-referralfit.png",
     "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.mattbrown.referralfit",
-      "buildNumber": "4",
+      "buildNumber": "1",
       "entitlements": {
         "aps-environment": "production"
       },
