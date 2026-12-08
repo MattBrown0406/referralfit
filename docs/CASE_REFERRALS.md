@@ -1,0 +1,128 @@
+# Referral partners on the case file (1.7)
+
+Matt asked for an easier way to attach a referral partner to a lead or case by
+hand, and to say whether the partner referred the family to the practice or
+the practice referred the family to the partner.
+
+## What the user sees
+
+- **Referral partners card** on the case file (just above Attribution). It
+  lists every referral whose `case_id` is this case, newest first: an arrow,
+  "Referred by" (inbound) or "Referred to" (outbound), the partner name, the
+  date and the outcome. Referrals made elsewhere (packet sends, program
+  referrals, the Referrals screen with a case picked) show here too.
+- **Add** opens a sheet in place of the case file (same native sheet, like
+  every case form):
+  - Partner search and pick list (30 shown, search reaches all). A sample
+    case lists sample partners only, a real case real ones.
+  - **New partner** opens the usual add-partner form; after Save the new
+    partner comes back picked in this sheet (no partner profile opens). Hidden
+    on sample cases (a new partner is always real).
+  - "Referred by this partner" / "Referred to this partner".
+  - Date (default today; pills for Today and the case's opened date).
+  - Outcome: Introduced, Consulted, Placed, Pending. "Referred by" starts at
+    Introduced (the Referrals form's own inbound default), "Referred to" at
+    Pending. Switching the direction moves the default only until the user
+    picks an outcome by hand.
+  - Optional note, with the de-identification hint.
+- **Tap a row** to edit it: direction, date, outcome, note. **Remove from this
+  case** asks first, then deletes it.
+
+Every role has it, Staff included (no money on it). Access is enforced in the
+database (org scoping), not by the UI.
+
+## Rules
+
+- **Client label.** The new referral's `client_label` is the case match's
+  label when it carries no case name, else initials from the case title
+  (`matchLabelFromCaseTitle`), else "Client". Never the case title itself.
+- **Lead source.** A "Referred by" partner sets `cases.lead_source` to
+  `Professional referral` only when the source is `Unspecified` (or blank),
+  and sets `lead_source_detail` to the partner name only when the detail is
+  empty. A source the user chose is never overwritten. Done in the same
+  transaction as the insert. Editing a link's direction later does not apply
+  this rule.
+- **Timeline.** Adding writes a `referral` case event: "Referred by X" /
+  "Referred to X", plus "(lead source set to Professional referral)" when it
+  set the source. Removing writes "Removed: Referred by/to X"; the earlier
+  entry stays (its `referral_id` goes to null by the existing FK).
+- **Removal is only for links attached by hand.** A referral that is part of
+  the placement record is locked: it has a match (`match_profile_id`), a sent
+  packet (`packet_sent_at`), an admit answer (`admitted`), a follow-up, or a
+  match profile pointing at it. A locked link can have its note edited only;
+  the sheet shows why, and the server refuses its removal. I did not offer
+  "unlink from case" (set `case_id` null) for those: the match, admit check
+  and check-ins would still tie them to the case, so the record would split.
+- **Offline.** Adding goes through the offline-safe queue (`runOrQueue`) as
+  the op `referral.attach_case` with client-made ids, replayed idempotently
+  (`ON CONFLICT (id) DO NOTHING`; a replay changes nothing else). Editing uses
+  the existing `referral.update` op with only the changed columns. Removing is
+  online only (a delete that cascades follow-ups should not run late).
+- **Partner counts** are adjusted on the device at once; the server's
+  `partner_balances` view stays the source of truth on the next sync.
+- **Usage.** A saved add counts `referral_logged` (docs/USAGE_COUNTS.md). An
+  edit or a removal counts nothing.
+
+## Database
+
+Migration `supabase/migrations/20261208150000_case_referral_links.sql`. No
+table or column changes. Two new RPCs, both `SECURITY INVOKER` (RLS applies),
+`SET search_path = public`, `REVOKE ALL FROM PUBLIC, anon`, `GRANT EXECUTE TO
+authenticated`:
+
+- `attach_case_referral(p_expected_owner_id uuid, p_referral jsonb, p_event
+  jsonb) RETURNS void`: checks the signed-in user and practice, the
+  direction, that the partner and case are in the practice; inserts the
+  referral, applies the lead-source rule, writes the timeline event.
+- `remove_case_referral(p_referral_id uuid, p_case_id uuid, p_event_id uuid)
+  RETURNS text`: `'missing'` when there is no such referral on that case in
+  the practice; refuses (22023) a locked referral; else writes the timeline
+  event, deletes the referral and returns `'removed'`. Follow-ups cascade by
+  the existing FK (there are none, or it would be locked).
+
+The existing sample-data triggers still refuse mixing a sample case with a
+real partner.
+
+## Old builds (1.5.0, 1.6.0)
+
+The table shapes are unchanged, so old builds read and write referrals as
+before, and see these referrals on their Referrals screen. They do not call
+the new RPCs. If a device queues the new op and is then downgraded, the old
+build treats the op as unreadable and does not send it.
+
+## Deploy
+
+Migration first (it auto-applies on merge to main), then the app build. An
+app build without the migration fails to add (the RPC is missing) and rolls
+the card back with the usual error.
+
+## Tests
+
+- `scripts/case-referrals-test.mjs` (in `npm test`): the pure rules in
+  `src/lib/case-referrals.ts`, the queue op wiring in `src/lib/store.ts`, the
+  sheet and card wiring, and the migration's shape.
+- `supabase/tests/case_referral_links_test.sql` (pgTAP, 40 checks): grants,
+  inbound attach with the source set, replay, Staff outbound, a chosen source
+  kept, a filled detail kept, partner with no organization, refusals, remove,
+  the placement locks, and cross-practice isolation.
+
+## Files
+
+- `src/lib/case-referrals.ts` (pure logic), `src/lib/store.ts`
+  (`attachCaseReferral`, `updateCaseReferral`, queue op), `src/lib/cases.ts`
+  (`removeCaseReferral`).
+- `src/app/model/caseReferrals.ts` (state and actions),
+  `src/app/model/directory.ts` (the add-partner form can hand the new partner
+  back to a caller).
+- `src/app/sheets/CaseReferralPartnersCard.tsx`,
+  `src/app/sheets/CaseReferralSheet.tsx`, two small insertions in
+  `src/app/sheets/CaseDetailModal.tsx`, one in `App.tsx`.
+
+## Open for Matt
+
+- The existing trigger `program_referrals_log_inbound` (migration
+  20261108180000) puts the case title, which can be a family name, into
+  `client_label`. Not changed here.
+- That trigger logs inbound referrals as Pending; this sheet starts
+  "Referred by" at Introduced. Pick one if they should match.
+- Whether locked (placement) referrals should be unlinkable from a case.

@@ -313,6 +313,7 @@ what is waiting; back in front it counts a new day's `app_opened`.
 | `packet_shared` | `model/packets.ts` | `finalizePacketSend` | In the final `.then((saved) => {`, after `if (!saved) return;`. |
 | `referral_logged` | `model/referrals.ts` | `addReferral` | `.then((saved) => { if (saved) countUse('referral_logged'); })` on its `settleOptimisticWrite`. |
 | | `model/packets.ts` | `finalizePacketSend` | In the same `.then` as `packet_shared`: `if (assignOnSend) countUse('referral_logged');`. Only a packet sent with "assign" makes a new referral; a packet sent again for a referral already logged counts `packet_shared` alone. |
+| | `model/caseReferrals.ts` | `saveCaseReferral` | `.then((saved) => { if (saved) countUse('referral_logged'); })` on its `settleOptimisticWrite`: a referral partner attached on the case file (docs/CASE_REFERRALS.md). An edit or a removal counts nothing. |
 | `outcome_logged` | `model/referrals.ts` | `saveOutcome` | First line of the `.then((saved) => {`: `if (saved) countUse('outcome_logged');`. |
 | `follow_up_sent` | `model/outreach.ts` | `recordOutreach` | After `const saved = await settleOptimisticWrite(`...`)`: `if (saved) countUse('follow_up_sent');`. |
 | `ai_draft` | `src/lib/OutreachSheet.tsx` | `draftWithAi` | After `await requestOutreachDraft(`...`)` resolves. |

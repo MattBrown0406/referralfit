@@ -1269,6 +1269,23 @@ export async function deleteContact(id: string): Promise<void> {
   await runOrThrow(() => supabase.from('case_contacts').delete().eq('id', id));
 }
 
+// Removes a referral partner attached to a case (docs/CASE_REFERRALS.md):
+// deletes that referral and writes the timeline entry, in one transaction
+// (remove_case_referral). The server refuses a referral that is part of the
+// placement record. 'missing': no such referral on this case on the server
+// (already removed, or added offline and not synced yet). Online only.
+export async function removeCaseReferral(referralId: string, caseId: string, eventId: string): Promise<'removed' | 'missing'> {
+  return withStableCaseAccount(async () => {
+    const { data, error, status } = await supabase.rpc('remove_case_referral', {
+      p_referral_id: referralId,
+      p_case_id: caseId,
+      p_event_id: eventId,
+    });
+    if (error) throw caseFailure(error, status);
+    return data === 'removed' ? 'removed' : 'missing';
+  });
+}
+
 export async function createEvent(event: CaseEvent): Promise<void> {
   const row = eventToRow(event);
   await runOrThrow(() => supabase.from('case_events').insert(row));

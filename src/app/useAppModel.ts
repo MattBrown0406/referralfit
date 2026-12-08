@@ -15,6 +15,7 @@ import { useLiveData } from './model/live';
 import { useLookups } from './model/lookups';
 import { useOutreachActions } from './model/outreach';
 import { useSampleState, useSampleActions } from './model/samples';
+import { useCaseReferrals } from './model/caseReferrals';
 
 // Everything the screens share: the app's state, what is worked out from it,
 // and every action. App.tsx calls this once; each screen and sheet under
@@ -88,6 +89,8 @@ export function useAppModel() {
   const sampleActions = useSampleActions(
     shellState, sessionState, networkState, caseState, matchFormState, sampleState, snapshotSync, caseFile, serverRefresh,
   );
+  // Referral partners on a case (docs/CASE_REFERRALS.md). Last, so every earlier effect keeps its order.
+  const caseReferrals = useCaseReferrals(sessionState, networkState, caseState, directoryState, snapshotSync, caseFile);
 
   return {
     ...shellState,
@@ -123,6 +126,7 @@ export function useAppModel() {
     ...referralActions,
     ...workspaceActions,
     ...sampleActions,
+    ...caseReferrals,
   };
 }
 
