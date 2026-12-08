@@ -5,7 +5,12 @@
 // What an email may say (docs/EMAIL.md):
 //   * an answer email and the morning summary carry counts only, never a
 //     client, family, caller, case or program name (like push);
-//   * the bed check-in names the program's own listing, to that program;
+//   * the bed check-in names the program's own listing, to that program's
+//     Directors and Admissions staff only (bed_reminder_eligible,
+//     20261208110000); no email to program staff carries a client's or
+//     family's details, and one that ever does must pick its recipients
+//     with public.center_staff_recipients(listing, 'clients'), never
+//     Marketing (docs/PROGRAM_STAFF_ROLES.md);
 //   * the family assessment invite (docs/FAMILY_ASSESSMENT.md) goes to the
 //     family a practitioner chose, in the practice's name, and says nothing
 //     about the client; the "submitted" email to the practitioner carries no
