@@ -4,7 +4,7 @@
 -- Run after a local migration reset with: supabase test db
 
 BEGIN;
-SELECT plan(98);
+SELECT plan(109);
 
 -- Actors
 --   o1  owner of practice A
@@ -48,7 +48,10 @@ SELECT ok(
   AND has_function_privilege('authenticated', 'public.team_work_by_person(integer)', 'EXECUTE')
   AND NOT has_function_privilege('anon', 'public.team_work_by_person(integer)', 'EXECUTE')
   AND NOT has_function_privilege('authenticated', 'public.case_payments_refresh(uuid,uuid)', 'EXECUTE')
-  AND NOT has_function_privilege('authenticated', 'public.practice_receipts_in(uuid)', 'EXECUTE'),
+  AND NOT has_function_privilege('authenticated', 'public.practice_receipts_in(uuid)', 'EXECUTE')
+  AND has_function_privilege('authenticated', 'public.save_case_payment(uuid,uuid,jsonb)', 'EXECUTE')
+  AND NOT has_function_privilege('anon', 'public.save_case_payment(uuid,uuid,jsonb)', 'EXECUTE')
+  AND has_function_privilege('authenticated', 'public.current_org_has_staff()', 'EXECUTE'),
   'role RPCs are for signed-in members; the internal helpers are not callable'
 );
 SELECT throws_ok(
@@ -113,10 +116,27 @@ SELECT is(
   (SELECT paid_amount::text || ':' || payment_status FROM public.cases WHERE id = 'fa000000-0000-0000-0000-0000000000a7'),
   '0:quoted', 'the mirror stays blank while there is Staff'
 );
+-- An older build (it shows the blank mirror) cannot overwrite the real total.
+SELECT throws_ok(
+  $$ SELECT * FROM public.update_case_payment_with_event('fa000000-0000-0000-0000-0000000000a7', 'fd000000-0000-0000-0000-0000000000a7', '{"paid_amount":0}'::jsonb) $$,
+  '42501', 'Update ReferralFit to change payments. This version of the app cannot change payments in a practice with Staff.', 'an older build''s paid total is refused where there is Staff'
+);
+SELECT throws_ok(
+  $$ SELECT * FROM public.update_case_payment_with_event('fa000000-0000-0000-0000-0000000000a7', 'fd000000-0000-0000-0000-0000000000a7', '{"payment_status":"paid"}'::jsonb) $$,
+  '42501', 'Update ReferralFit to change payments. This version of the app cannot change payments in a practice with Staff.', 'an older build''s payment status is refused where there is Staff'
+);
+SELECT throws_ok(
+  $$ SELECT * FROM public.update_case_payment_with_event('fa000000-0000-0000-0000-0000000000a7', 'fd000000-0000-0000-0000-0000000000a7', '{"payment_status":"quoted","quoted_amount":5000}'::jsonb) $$,
+  '42501', 'Update ReferralFit to change payments. This version of the app cannot change payments in a practice with Staff.', 'an older build cannot set quoted over a real payment'
+);
+SELECT throws_ok(
+  $$ UPDATE public.cases SET paid_amount = 100, payment_status = 'partial' WHERE id = 'fa000000-0000-0000-0000-0000000000a7' $$,
+  '42501', 'Update ReferralFit to change payments. This version of the app cannot change payments in a practice with Staff.', 'an older build''s direct money write from an admin is refused where there is Staff'
+);
 SELECT is(
   (SELECT paid_amount::text || ':' || payment_status || ':' || quoted_amount::text
-     FROM public.update_case_payment_with_event('fa000000-0000-0000-0000-0000000000a7', 'fd000000-0000-0000-0000-0000000000a7', '{"paid_amount":2600}'::jsonb)),
-  '2600:partial:5000', 'an admin corrects the paid total'
+     FROM public.save_case_payment('fa000000-0000-0000-0000-0000000000a7', 'fd000000-0000-0000-0000-0000000000a7', '{"paid_amount":2600}'::jsonb)),
+  '2600:partial:5000', 'an admin corrects the paid total through the current app''s path'
 );
 SELECT is((SELECT count(*)::int FROM public.case_events WHERE kind = 'payment'), 3, 'the admin sees every payment entry');
 RESET ROLE;
@@ -176,9 +196,9 @@ SELECT lives_ok(
   $$ UPDATE public.cases SET summary = 'Talked to mom', paid_amount = 0, payment_status = 'quoted' WHERE id = 'fa000000-0000-0000-0000-0000000000a7' $$,
   'an older build''s save from Staff with unchanged money columns goes through'
 );
-SELECT lives_ok(
+SELECT throws_ok(
   $$ UPDATE public.cases SET paid_amount = 99999, payment_status = 'paid' WHERE id = 'fa000000-0000-0000-0000-0000000000a7' $$,
-  'an older build''s money change from Staff is not an error'
+  '42501', 'Only the owner or an admin can record payments', 'an older build''s money change from Staff is refused'
 );
 SELECT is(
   (SELECT paid_amount::text || ':' || payment_status || ':' || summary FROM public.cases WHERE id = 'fa000000-0000-0000-0000-0000000000a7'),
@@ -234,15 +254,30 @@ SELECT lives_ok(
   $$ INSERT INTO public.case_integrations (owner_id, case_id, provider, record_type, external_id, status) VALUES ('f1000000-0000-0000-0000-0000000000a7', 'fa000000-0000-0000-0000-0000000000a7', 'square', 'invoice', 'owner-inv', 'draft') $$,
   'the owner links a Square record'
 );
--- An older build's direct money write from the owner goes to case_payments.
-SELECT lives_ok(
+-- An older build's direct money write from the owner is refused where there is Staff.
+SELECT throws_ok(
   $$ UPDATE public.cases SET paid_amount = 6000, payment_status = 'paid' WHERE id = 'fa000000-0000-0000-0000-0000000000a7' $$,
-  'an older build''s money change from the owner goes through'
+  '42501', 'Update ReferralFit to change payments. This version of the app cannot change payments in a practice with Staff.', 'an older build''s money change from the owner is refused where there is Staff'
+);
+SELECT lives_ok(
+  $$ UPDATE public.cases SET summary = 'Owner note', paid_amount = 0, payment_status = 'quoted' WHERE id = 'fa000000-0000-0000-0000-0000000000a7' $$,
+  'an older build''s save from the owner with unchanged money columns goes through'
+);
+-- An older build's quote change still works where there is Staff.
+SELECT is(
+  (SELECT paid_amount::text || ':' || payment_status || ':' || quoted_amount::text
+     FROM public.update_case_payment_with_event('fa000000-0000-0000-0000-0000000000a7', 'f6900000-0000-0000-0000-0000000000a7', '{"quoted_amount":5500}'::jsonb)),
+  '2600:partial:5500', 'an older build''s quote change from the owner goes through'
+);
+SELECT is(
+  (SELECT paid_amount::text || ':' || payment_status || ':' || quoted_amount::text
+     FROM public.save_case_payment('fa000000-0000-0000-0000-0000000000a7', 'f6a00000-0000-0000-0000-0000000000a7', '{"paid_amount":6000,"payment_status":"paid"}'::jsonb)),
+  '6000:paid:5500', 'the owner sets the total and status through the current app''s path'
 );
 RESET ROLE;
 SELECT is(
   (SELECT paid_amount::text || ':' || payment_status FROM public.case_payments WHERE case_id = 'fa000000-0000-0000-0000-0000000000a7'),
-  '6000:paid', 'the owner''s older-build write lands in case_payments'
+  '6000:paid', 'the owner''s change lands in case_payments'
 );
 SELECT is(
   (SELECT paid_amount::text || ':' || payment_status FROM public.cases WHERE id = 'fa000000-0000-0000-0000-0000000000a7'),
@@ -415,6 +450,20 @@ SELECT is((SELECT count(*)::int FROM public.case_payments), 1, 'a solo owner rea
 SELECT is(
   (SELECT kind FROM public.case_events WHERE id = 'f6800000-0000-0000-0000-0000000000a7'),
   'payment', 'a paid-total change is a payment entry'
+);
+SELECT is(public.current_org_has_staff(), false, 'a solo practice has no Staff');
+SELECT lives_ok(
+  $$ UPDATE public.cases SET paid_amount = 400, payment_status = 'partial' WHERE id = 'f6700000-0000-0000-0000-0000000000a7' $$,
+  'a solo owner''s older build still writes the paid total directly'
+);
+SELECT is(
+  (SELECT paid_amount::text || ':' || payment_status FROM public.case_payments WHERE case_id = 'f6700000-0000-0000-0000-0000000000a7'),
+  '400:partial', 'and it lands in case_payments as before'
+);
+SELECT is(
+  (SELECT paid_amount::text || ':' || payment_status || ':' || coalesce(quoted_amount::text, '')
+     FROM public.update_case_payment_with_event('f6700000-0000-0000-0000-0000000000a7', 'f6b00000-0000-0000-0000-0000000000a7', '{"payment_status":"refunded"}'::jsonb)),
+  '0:refunded:', 'a solo owner''s older build still sets any payment status'
 );
 RESET ROLE;
 

@@ -20,7 +20,7 @@ per person view depending on how they want to run their practice."
 | | |
 | --- | --- |
 | Migration | `supabase/migrations/20261208100000_practice_roles.sql` |
-| Database tests | `supabase/tests/practice_roles_test.sql` (98 checks) |
+| Database tests | `supabase/tests/practice_roles_test.sql` (109 checks) |
 | Role rules (app) | `src/lib/roles.ts` |
 | App tests | `scripts/roles-test.mjs` (in `npm test`) |
 | Team screen | `src/lib/WorkspaceScreen.tsx` (Members, Per-person view, Work by person, Invite) |
@@ -66,17 +66,29 @@ Builds 1.5.0 and 1.6.0 read `paid_amount` and `payment_status` straight from
   transfer and deleted account (trigger on `org_members`), and when a
   workspace's rows move (`org_move_workspace_rows`).
 
-A write to the money columns of `cases` from a client or an older RPC is
-applied to `case_payments` only when the writer is the owner, an admin or
-the server itself (no signed-in user); from Staff it is ignored (the rest of
-the save goes through). A new case's money values from Staff are dropped the
-same way. A change of quote re-derives the payment status as it always has.
+A direct write to the money columns of `cases` (`paid_amount`,
+`payment_status`):
 
-### Payment RPCs (signatures unchanged)
+* Workspace with **no Staff**: applied to `case_payments` when the writer is
+  the owner, an admin or the server itself (no signed-in user), as before.
+* Workspace **with Staff**: refused with `42501`. The owner or an admin gets
+  "Update ReferralFit to change payments. This version of the app cannot change payments in a practice with Staff." (the mirror there shows 0, so an older build would overwrite the
+  real total); Staff get "Only the owner or an admin can record payments".
+* A save that leaves both columns as they are goes through, in every
+  workspace. The server itself (no signed-in user) is never refused.
 
-* `record_case_payment(p_case_id, p_event_id, p_amount, p_note)`: owner and
-  admins only; Staff get `42501 Only the owner or an admin can record payments`.
-* `update_case_payment_with_event(p_case_id, p_event_id, p_patch)`:
+A new case's money values from Staff are dropped (a new case overwrites
+nothing, so an owner's or admin's are kept). A change of quote re-derives
+the payment status as it always has.
+
+### Payment RPCs
+
+* `record_case_payment(p_case_id, p_event_id, p_amount, p_note)` (signature
+  unchanged): owner and admins only; Staff get `42501 Only the owner or an
+  admin can record payments`. It adds to the total, so older builds may
+  keep using it everywhere.
+* `save_case_payment(p_case_id, p_event_id, p_patch)` (new, the 1.7 app's
+  path; same return shape as the old RPC):
   * Staff may change the quote only: `quoted_amount`, with a
     `payment_status` of `quoted` or `none` at most. Anything with
     `paid_amount` or another status is refused (`42501`). Staff get paid 0
@@ -85,8 +97,27 @@ same way. A change of quote re-derives the payment status as it always has.
     "Fee quote: $5,000" (or "Fee quote cleared"), so Staff see it too. Any
     change to payments stays a `payment` entry.
 
-Both stay SECURITY INVOKER (as before), so row level security applies to
-every read and write inside them.
+* `update_case_payment_with_event(p_case_id, p_event_id, p_patch)`
+  (signature unchanged, older builds only): `save_case_payment`, except for
+  the owner or an admin in a workspace with Staff, where an older build
+  shows the blank mirror. There it refuses (`42501`, "Update ReferralFit to change payments. This version of the app cannot change payments in a practice with Staff."):
+  * any `paid_amount`;
+  * any `payment_status` other than `quoted` / `none`;
+  * `quoted` / `none` unless the case has no payment on record (paid 0, no
+    deposit/paid/partial/refunded status) and the status is what the quote
+    gives anyway.
+  A quote change alone still goes through. Staff calls are
+  `save_case_payment` unchanged.
+
+The 1.7 app calls `save_case_payment`, and `update_case_payment_with_event`
+only when the server has no `save_case_payment` yet (`PGRST202`, before the
+migration). Old builds show the refusal as text: they display the server
+message (with "(code 42501)") and roll the change back.
+
+All three stay SECURITY INVOKER (as before), so row level security applies
+to every read and write inside them. `current_org_has_staff()` (new,
+SECURITY DEFINER, signed-in members) tells the old RPC whether the caller's
+workspace has Staff.
 
 ## Team management
 
@@ -151,10 +182,11 @@ Nothing they call was dropped, renamed or changed in signature or shape.
 * Workspaces with Staff, on an older build:
   * Everyone, the owner included, sees paid 0 and no payment entries from
     the mirror until they update to 1.7. Owner and admins can still record
-    payments; the confirmed total the RPC returns is the real one.
-  * **Caution**: the older Paid field sets the total, not an increment. An
-    owner or admin on an old build who types into a Paid field showing 0
-    replaces the real total. "Record another payment" is safe.
+    payments ("Record another payment" adds to the total); the confirmed
+    total the RPC returns is the real one.
+  * Owner and admins cannot change the Paid field or pick a payment status
+    there: the server refuses with "Update ReferralFit to change payments. This version of the app cannot change payments in a practice with Staff." The change is rolled back. Quotes
+    still work.
   * Staff: recording a payment or editing Paid is refused with a plain
     message; editing the quote works. The Business dashboard shows no
     revenue; the Square / PandaDoc panel shows nothing.

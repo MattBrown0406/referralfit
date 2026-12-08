@@ -750,11 +750,15 @@ export async function updateCasePaymentWithEvent(
     if ('paymentStatus' in patch) rpcPatch.payment_status = patch.paymentStatus;
     if ('quotedAmount' in patch) rpcPatch.quoted_amount = patch.quotedAmount;
     if ('paidAmount' in patch) rpcPatch.paid_amount = patch.paidAmount;
-    const { data, error, status } = await supabase.rpc('update_case_payment_with_event', {
-      p_case_id: caseId,
-      p_event_id: eventId,
-      p_patch: rpcPatch,
-    });
+    // save_case_payment is this version's own path (docs/PRACTICE_ROLES.md):
+    // update_case_payment_with_event is kept for older builds and refuses
+    // their paid totals in a practice with Staff. Before the roles migration
+    // the new function does not exist yet (PGRST202): the old one is the same.
+    const args = { p_case_id: caseId, p_event_id: eventId, p_patch: rpcPatch };
+    let { data, error, status } = await supabase.rpc('save_case_payment', args);
+    if (error?.code === 'PGRST202' || error?.code === '42883') {
+      ({ data, error, status } = await supabase.rpc('update_case_payment_with_event', args));
+    }
     if (error) throw caseFailure(error, status);
     const row = (Array.isArray(data) ? data[0] : data) as {
       paid_amount?: unknown;
