@@ -358,7 +358,12 @@ type QueueOpBody =
   | { kind: 'outreach.sent'; completedId: string | null; next: Record<string, unknown>; event: Record<string, unknown> | null; touch: Record<string, unknown> | null }
   | { kind: 'referral.update'; id: string; patch: Record<string, unknown> }
   | { kind: 'placement.insert'; row: Record<string, unknown> }
-  | { kind: 'referral.record_outcome'; referralId: string; outcome: Record<string, unknown>; completed: Record<string, unknown> | null };
+  | { kind: 'referral.record_outcome'; referralId: string; outcome: Record<string, unknown>; completed: Record<string, unknown> | null }
+  // A referral partner attached on the case file (attach_case_referral,
+  // migration 20261208150000): the referral, its timeline entry, and the lead
+  // source for "Referred by", in one replay-safe write. A build older than
+  // 1.7 that finds one in a queue sets it aside as unreadable, never sends it.
+  | { kind: 'referral.attach_case'; referral: Record<string, unknown>; event: Record<string, unknown> };
 
 // opId: a unique id given to every op when it is queued (bindQueueOp), so two
 // identical edits (favorite on → off → on) stay two ops. It is only ever used
@@ -426,6 +431,7 @@ function isQueueOp(value: unknown): value is QueueOp {
   }
   if (op.kind === 'match.save_case') return Boolean(op.match && typeof op.match === 'object' && typeof op.caseId === 'string');
   if (op.kind === 'referral.assign_match') return Boolean(op.referral && typeof op.referral === 'object' && op.match && typeof op.match === 'object');
+  if (op.kind === 'referral.attach_case') return Boolean(op.referral && typeof op.referral === 'object' && op.event && typeof op.event === 'object');
   if (op.kind === 'packet.finalize') return Boolean(op.referral && typeof op.referral === 'object' && op.touch && typeof op.touch === 'object'
     && op.followUp && typeof op.followUp === 'object' && (op.match === null || (op.match && typeof op.match === 'object'))
     && (op.event === null || (op.event && typeof op.event === 'object')));
@@ -706,6 +712,7 @@ function opRows(op: QueueOp): OpRows {
     case 'referral.record_outcome': write('referrals', op.referralId, op.outcome); if (op.completed) write('follow_ups', op.completed.id, op.completed); break;
     case 'match.save_case': create('match_profiles', op.match); break;
     case 'referral.assign_match': create('referrals', op.referral); create('match_profiles', op.match); break;
+    case 'referral.attach_case': create('referrals', op.referral); parentsOf(op.event); break;
     case 'packet.finalize':
       create('referrals', op.referral);
       create('match_profiles', op.match);
@@ -923,6 +930,7 @@ function describeQueueOp(op: QueueOp): string {
     case 'referral.update': return 'Update a referral';
     case 'referral.record_outcome': return 'Record a placement outcome';
     case 'referral.assign_match': return `Assign a program${rowLabel(op.match)}`;
+    case 'referral.attach_case': return `Add a referral partner to a case${rowLabel(op.referral)}`;
     case 'match.insert': return `Save match${rowLabel(op.row)}`;
     case 'match.update': return `Edit match${rowLabel(op.patch)}`;
     case 'match.delete': return 'Remove a match';
@@ -1090,6 +1098,9 @@ async function applyQueueOp(op: QueueOp, userId: string, orgId: string): Promise
       response = await supabase.rpc('record_placement_outcome', {
         p_referral_id: op.referralId, p_outcome: op.outcome, p_completed: op.completed,
       });
+      break;
+    case 'referral.attach_case':
+      response = await supabase.rpc('attach_case_referral', { p_expected_owner_id: userId, p_referral: op.referral, p_event: op.event });
       break;
   }
   if (response.error) throw failureOf(response);
@@ -2766,6 +2777,7 @@ function overlayPendingOps(snapshot: Snapshot | null, ops: QueueOp[]): Snapshot 
         createRow('referrals', op.referral, true);
         createRow('referralMatches', op.match, true);
         break;
+      case 'referral.attach_case': createRow('referrals', op.referral); break;
       case 'packet.finalize':
         createRow('referrals', op.referral, true);
         createRow('referralMatches', op.match, true);
@@ -3259,6 +3271,33 @@ export async function updatePartner(partner: Partner, expectedUserId: string): P
 export async function createReferral(referral: Referral, expectedUserId: string): Promise<void> {
   const row = referralToRow(referral);
   await runOrQueue(expectedUserId, { kind: 'referral.insert', row }, (userId) => supabase.from('referrals').insert({ ...row, owner_id: userId }));
+}
+
+// A referral partner attached on the case file (docs/CASE_REFERRALS.md): the
+// referral (case_id set), its timeline entry and, for "Referred by" on a case
+// whose lead source is Unspecified, the lead source, in one transaction on
+// the server (attach_case_referral). Offline it queues like any other write;
+// the ids are made on the device, so a replay adds nothing.
+export async function attachCaseReferral(referral: Referral, event: PacketCaseEvent, expectedUserId: string): Promise<void> {
+  if (!referral.caseId) throw new StoreError('A referral partner is attached to a case.', false);
+  const referralRow = referralToRow(referral);
+  const eventRow = packetEventToRow(event);
+  await runOrQueue(expectedUserId, { kind: 'referral.attach_case', referral: referralRow, event: eventRow }, (userId) =>
+    supabase.rpc('attach_case_referral', { p_expected_owner_id: userId, p_referral: referralRow, p_event: eventRow }));
+}
+
+const CASE_REFERRAL_EDIT_COLUMNS = ['direction', 'referred_on', 'outcome', 'note'] as const;
+
+// An edit made on the case file's Referral partners card: direction, date,
+// outcome and note only, and only the ones that changed since the saved copy.
+export async function updateCaseReferral(referral: Referral, expectedUserId: string): Promise<void> {
+  const safeReferralId = safeId(referral.id) as string;
+  const pick = (row: Record<string, unknown>) => Object.fromEntries(CASE_REFERRAL_EDIT_COLUMNS.map((column) => [column, row[column]]));
+  const before = await savedRow(expectedUserId, (snapshot) => snapshot.referrals.find((item) => safeId(item.id) === safeReferralId));
+  const patch = changedColumns(pick(referralToRow(referral)), before ? pick(referralToRow(before)) : null);
+  if (!Object.keys(patch).length) return; // nothing changed since the saved copy
+  await runOrQueue(expectedUserId, { kind: 'referral.update', id: safeReferralId, patch }, (_userId, orgId) =>
+    supabase.from('referrals').update(patch).eq('id', safeReferralId).eq('org_id', orgId).select('id'));
 }
 
 export async function createMatchProfile(match: ReferralMatch, expectedUserId: string): Promise<void> {
