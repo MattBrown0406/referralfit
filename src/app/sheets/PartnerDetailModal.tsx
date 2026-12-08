@@ -13,6 +13,7 @@ import { memberDisplayName } from '../../lib/org';
 import { directoryCostLabel, directoryMissingFields, directoryMissingFieldsMessage, isIndividualProfessional, PRIVATE_PAY_ONLY, programPriceText } from '../../lib/directory-submission';
 import { billsOutOfNetwork, formatDays, formatRate } from '../../lib/outcomes';
 import CredentialsCard, { credentialProgramForPartner } from '../../lib/CredentialsCard';
+import PlacementOutcomesCard from '../../lib/PlacementOutcomesCard';
 import ProgramInviteCard from '../../lib/ProgramInviteCard';
 import SampleBadge from '../../lib/SampleBadge';
 import SampleGuardNotice from '../../lib/SampleGuardNotice';
@@ -190,6 +191,8 @@ export function PartnerDetailModal({ app }: { app: AppModel }) {
               </View>
             );
           })()}
+          {/* Outcomes by program for this one program (docs/OUTCOME_REPORTS.md). */}
+          {samplePartner ? null : <PlacementOutcomesCard key={`outcomes-${selectedPartner.id}`} partnerId={selectedPartner.id} />}
           {(() => {
             const partnerTouches = touches.filter((touch) => touch.partnerId === selectedPartner.id).slice(0, 5);
             return partnerTouches.length ? (
