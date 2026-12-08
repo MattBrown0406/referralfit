@@ -11,7 +11,7 @@ import {
   regionalInsuranceByState,
   stateOptions,
 } from '../../data';
-import { BedOptions, typesForPartner } from '../../lib/matching';
+import { BedOptions, partnerInSearchState, typesForPartner } from '../../lib/matching';
 import { describeError } from '../../lib/errors';
 import { overlayOpen } from '../../lib/overlay';
 import { caseIdForMatch } from '../../lib/case-hub';
@@ -64,7 +64,7 @@ export function useLiveData(
   const { partners, referrals, referralMatches, setSelectedPartner } = networkState;
   const { cases, pendingCaseMatchId, latestCasesRef } = caseState;
   const { vobsByCase, benefitsLoadedFor, planStatuses, directoryPlan, loadCaseBenefits, loadPlanStatuses } = benefitsState;
-  const { orgProfileForm, partnerForm, search, directoryType } = directoryState;
+  const { orgProfileForm, partnerForm, search, directoryType, directoryStateFilter } = directoryState;
   const { setShowWorkspace } = workspaceState;
   const {
     pendingNotificationPartnerId, setPendingNotificationPartnerId, setPartnerSnoozes, pendingNotificationCaseId, setPendingNotificationCaseId,
@@ -355,10 +355,11 @@ export function useLiveData(
     const fromServer = directoryPlan ? planStatusIndex.get(`${directoryPlan}|ANY`) : undefined;
     return partners
       .filter((partner) => directoryType === 'All' || typesForPartner(partner).includes(directoryType as Partner['type']))
+      .filter((partner) => partnerInSearchState(partner, directoryStateFilter))
       .filter((partner) => !needle || `${partner.name} ${partner.organization} ${partner.city} ${partner.state} ${partnerTypeLabel(partner)} ${partner.therapies.join(' ')}`.toLowerCase().includes(needle))
       .filter((partner) => !directoryPlan || (fromServer?.get(partner.id)?.networkStatus || planNetworkStatusForPartner(partner, directoryPlan)) === 'in_network')
       .sort((a, b) => Number(Boolean(b.favorite)) - Number(Boolean(a.favorite)) || a.organization.localeCompare(b.organization));
-  }, [partners, directoryType, search, directoryPlan, planStatusIndex]);
+  }, [partners, directoryType, directoryStateFilter, search, directoryPlan, planStatusIndex]);
 
   // The match's own payment stays listed even when this state's list lacks
   // it (paymentOptionsForState), so the form never shows Cash pay for a

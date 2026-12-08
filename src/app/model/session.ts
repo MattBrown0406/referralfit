@@ -239,7 +239,7 @@ export function useSnapshotSync(
   const { setShowHandoffs, setOutcomeFollowUp, setReferralForm, setReferralSearch, setReferralDirectionFilter, setReferralRowLimit } = referralState;
   const {
     setShowOrgProfile, setOrgProfileForm, setOrgProfileExisting, setPartnerForm, setShowGlobalDirectory, setShowPartnerImport, setSearch,
-    setDirectoryType,
+    setDirectoryType, setDirectoryStateFilter,
   } = directoryState;
   const {
     setShowBusinessDashboard, setShowWorkspace, setBusinessData, setBusinessLoading, setBusinessError, businessLoadGenerationRef,
@@ -553,6 +553,7 @@ export function useSnapshotSync(
     setShowClosedCases(false);
     setSearch('');
     setDirectoryType('All');
+    setDirectoryStateFilter('ANY');
     setBedFilterOn(false);
     setBedFor('any');
     setTimelineDraft('');

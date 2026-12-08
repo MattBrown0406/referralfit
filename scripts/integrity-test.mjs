@@ -44,7 +44,7 @@ function transpileTo(relSrc, outName) {
 
 mkdirSync(path.join(tmpDir, 'lib'), { recursive: true });
 transpileTo('src/data.ts', 'data.js');
-for (const name of ['beds', 'matching', 'integrity', 'npi', 'errors', 'paging', 'credentials']) transpileTo(`src/lib/${name}.ts`, `lib/${name}.js`);
+for (const name of ['beds', 'matching', 'directory-submission', 'integrity', 'npi', 'errors', 'paging', 'credentials']) transpileTo(`src/lib/${name}.ts`, `lib/${name}.js`);
 transpileTo('portal/src/credential-rules.ts', 'portal/credential-rules.js');
 // credentials.ts with its network edges stubbed: a fake Supabase client the
 // tests drive, and a uuid.

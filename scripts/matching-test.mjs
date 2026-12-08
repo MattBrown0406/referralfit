@@ -37,6 +37,7 @@ mkdirSync(tmpDir, { recursive: true });
 transpileTo('src/data.ts', 'data.js');
 transpileTo('src/lib/beds.ts', 'lib/beds.js');
 transpileTo('src/lib/matching.ts', 'lib/matching.js');
+transpileTo('src/lib/directory-submission.ts', 'lib/directory-submission.js');
 
 const m = require(path.join(tmpDir, 'lib', 'matching.js'));
 const {
@@ -45,7 +46,7 @@ const {
   WEIGHT_CLINICAL_FIT, WEIGHT_FAMILY_COST, WEIGHT_LOCATION, WEIGHT_TRACK_RECORD, MAX_SCORE,
   TRACK_RECORD_PRIOR_CASES, MUST_HAVE_BY_DEFAULT, OUT_OF_NETWORK_COST_SHARE,
   priorTrackRecordScore, priorForCard, knownMonthlyCostForPartner, monthlyCostForPartner, regionFitForPartner,
-  CASH_UNKNOWN_COST_SHARE,
+  CASH_UNKNOWN_COST_SHARE, noStateHiddenCount, partnerInSearchState,
 } = m;
 
 // ─── Fixtures ───────────────────────────────────────────────────────────────
@@ -176,8 +177,8 @@ const ids = (ranked) => ranked.map((score) => score.partner.id);
   const oregon = partner({ id: 'or', state: 'OR' });
   const idaho = partner({ id: 'id', state: 'ID' });
   const national = partner({ id: 'nat', state: 'CA', regions: ['Nationwide'] });
-  assert.deepEqual(ids(rankPrograms(profile({ state: 'OR', locationPreference: 'Close to family' }), [idaho, national, oregon], noCards)), ['or', 'nat'],
-    'out of state is hidden unless the program serves nationwide; close-to-family then prefers the home state');
+  assert.deepEqual(ids(rankPrograms(profile({ state: 'OR', locationPreference: 'Close to family' }), [idaho, national, oregon], noCards)), ['or'],
+    'out of state is hidden, nationwide or not (GEO: Nationwide no longer bypasses a state search)');
 }
 
 // ─── (b) referral counts can never change the order ────────────────────────
@@ -516,11 +517,11 @@ const ids = (ranked) => ranked.map((score) => score.partner.id);
   assert.deepEqual(away.map((score) => score.sameState), [false, false, false, true]);
   // Close to family and No preference keep the state as the search area.
   const close = rankPrograms(profile({ state: 'OR', locationPreference: 'Close to family' }), programs, noCards);
-  assert.deepEqual(ids(close), ['in-or', 'nat-ca']);
-  assert.deepEqual(close.map((score) => score.components.location), [10, 0]);
+  assert.deepEqual(ids(close), ['in-or']);
+  assert.deepEqual(close.map((score) => score.components.location), [10]);
   const none = rankPrograms(profile({ state: 'OR', locationPreference: 'No preference' }), programs, noCards);
-  assert.deepEqual(ids(none).sort(), ['in-or', 'nat-ca']);
-  assert.deepEqual(ids(rankPrograms(profile({ state: 'OR' }), programs, noCards)).sort(), ['in-or', 'nat-ca'], 'an older profile with no preference filters as before');
+  assert.deepEqual(ids(none).sort(), ['in-or']);
+  assert.deepEqual(ids(rankPrograms(profile({ state: 'OR' }), programs, noCards)).sort(), ['in-or'], 'an older profile with no preference searches its state');
   const hidden = scoreProgram(profile({ state: 'OR', locationPreference: 'Close to family' }), inCA, undefined, trackRecordPrior(noCards));
   assert.deepEqual(hidden.failedRequirements, ['location'], 'out of state is a requirement under close to family: hidden, not demoted');
   // No state: nothing to filter by or measure from, whatever the preference.
@@ -542,7 +543,9 @@ const ids = (ranked) => ranked.map((score) => score.partner.id);
       const scored = scoreProgram(profile({ state: 'OR', locationPreference }), unknownState, undefined, prior);
       assert.equal(scored.sameState, null, `state ${JSON.stringify(state)} is unknown, not another state`);
       assert.equal(scored.components.location, 0, `an unknown state never earns the ${locationPreference} points`);
-      assert.equal(scored.eligible, true, 'an unknown state does not hide a nationwide program');
+      // GEO: a one-state search hides a program with no state on file
+      // (Nationwide or not); Away from home searches all states.
+      assert.equal(scored.eligible, locationPreference === 'Away from home', 'no state on file: hidden from a state search only');
     }
     assert.equal(scoreProgram(profile({ state: 'OR', locationPreference: 'No preference' }), unknownState, undefined, prior).components.location, 10);
     assert.equal(scoreProgram(profile({ state: 'ANY', locationPreference: 'Away from home' }), unknownState, undefined, prior).components.location, 5);
@@ -601,6 +604,56 @@ const ids = (ranked) => ranked.map((score) => score.partner.id);
   assert.ok(shown.every((c) => typeof c.total === 'number' && c.components && typeof c.disclosure === 'boolean'));
   assert.equal(rankOfPartner(ranked, ranked[2].partner.id), 3);
   assert.equal(rankOfPartner(ranked, 'not-shown'), 8);
+}
+
+// ─── 'Any type' ranks programs only (audit D3) ─────────────────────────────
+
+{
+  // An interventionist or therapist is not a program: under 'Any type' it is
+  // never ranked, and its fee is never read as a monthly program cost. A
+  // program that also lists an individual type still ranks; choosing the
+  // professional type ranks the professional.
+  const program = partner({ id: 'prog', monthlyCost: 30000 });
+  const interventionist = partner({ id: 'iv', type: 'Interventionist', types: ['Interventionist'], levels: ['Interventionist'], monthlyCost: 2500 });
+  const both = partner({ id: 'iv-th', type: 'Interventionist', types: ['Interventionist', 'Therapist'], levels: ['Interventionist', 'Therapist'], monthlyCost: 200 });
+  const mixed = partner({ id: 'mixed', type: 'Inpatient', types: ['Inpatient', 'Therapist'], levels: ['Inpatient', 'Therapist'], monthlyCost: 25000 });
+  const anyType = rankPrograms(profile({ levelOfCare: 'Any type' }), [program, interventionist, both, mixed], noCards);
+  assert.deepEqual(ids(anyType).sort(), ['mixed', 'prog'], 'Any type ranks programs only');
+  assert.ok(scoreProgram(profile({ levelOfCare: 'Any type' }), interventionist, undefined, trackRecordPrior(noCards)).failedRequirements.includes('level'));
+  assert.deepEqual(ids(rankPrograms(profile({ levelOfCare: 'Interventionist' }), [program, interventionist, both], noCards)).sort(), ['iv', 'iv-th']);
+}
+
+// ─── GEO: "Search in" one state, or All states ─────────────────────────────
+
+{
+  // Matt: "the Oregon program stays in the national database but only comes
+  // up when Oregon sober livings are searched for."
+  const sober = (overrides) => partner({ type: 'Sober Living', types: ['Sober Living'], levels: ['Sober Living'], ...overrides });
+  const oregonSL = sober({ id: 'or-sl', state: 'OR', regions: ['Nationwide'] });
+  const texasSL = sober({ id: 'tx-sl', state: 'TX' });
+  const noStateSL = sober({ id: 'none-sl', state: '—' });
+  const blankSL = sober({ id: 'blank-sl', state: '' });
+  const noStateDetox = partner({ id: 'none-detox', type: 'Detox', types: ['Detox'], levels: ['Detox'], state: '' });
+  const all = [oregonSL, texasSL, noStateSL, blankSL, noStateDetox];
+  const search = (state, extra = {}) => profile({ levelOfCare: 'Sober Living', state, locationPreference: 'No preference', ...extra });
+  assert.deepEqual(ids(rankPrograms(search('TX'), all, noCards)), ['tx-sl'], 'an Oregon sober living (even Nationwide) is hidden from a Texas search');
+  assert.deepEqual(ids(rankPrograms(search('OR'), all, noCards)), ['or-sl'], 'and shows for an Oregon search');
+  assert.deepEqual(ids(rankPrograms(search('OR', { locationPreference: 'Close to family' }), all, noCards)), ['or-sl']);
+  assert.deepEqual(ids(rankPrograms(search('ANY'), all, noCards)).sort(), ['blank-sl', 'none-sl', 'or-sl', 'tx-sl'], 'All states shows everything, no state on file included');
+  assert.deepEqual(ids(rankPrograms(search('TX', { locationPreference: 'Away from home' }), all, noCards)).sort(), ['blank-sl', 'none-sl', 'or-sl', 'tx-sl'], 'Away from home searches all states');
+  // Hidden for no state, and counted only when nothing else hides them
+  // (the no-state detox fails the level, so it is not counted).
+  assert.equal(noStateHiddenCount(search('TX'), all, noCards), 2);
+  assert.equal(noStateHiddenCount(search('OR'), all, noCards), 2);
+  assert.equal(noStateHiddenCount(search('ANY'), all, noCards), 0, 'nothing is hidden under All states');
+  assert.equal(noStateHiddenCount(search('OR', { locationPreference: 'Away from home' }), all, noCards), 0);
+  assert.equal(noStateHiddenCount(search('OR', { isSample: true }), all, noCards), 0, 'a sample match counts sample programs only');
+  // The Directory filter uses the same rule.
+  assert.equal(partnerInSearchState(oregonSL, 'OR'), true);
+  assert.equal(partnerInSearchState(oregonSL, 'TX'), false);
+  assert.equal(partnerInSearchState(noStateSL, 'OR'), false);
+  assert.equal(partnerInSearchState(noStateSL, 'ANY'), true);
+  assert.equal(partnerInSearchState(partner({ state: ' or ' }), 'OR'), true);
 }
 
 console.log('matching integrity: ok');

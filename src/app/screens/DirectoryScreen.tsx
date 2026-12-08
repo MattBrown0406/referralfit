@@ -1,5 +1,5 @@
 import { FlatList, Text, TextInput, TouchableOpacity, View } from 'react-native';
-import { countOf, partnerTypes, plansPartnersTake } from '../../data';
+import { countOf, partnerTypes, plansPartnersTake, stateOptions } from '../../data';
 import { contactFilesAvailable, deviceContactsAvailable } from '../../lib/partner-import-api';
 import { partnerIsSample } from '../../lib/sample-data';
 import { styles } from '../styles';
@@ -18,7 +18,7 @@ import type { AppModel } from '../useAppModel';
 export function DirectoryScreen({ app }: { app: AppModel }) {
   const {
     partners, realPartners, setSelectedPartner, directoryPlan, setDirectoryPlan, setShowGlobalDirectory, setShowPartnerImport, search, setSearch, directoryType,
-    setDirectoryType, lastReferralByPartner, directoryPlanStatuses, directoryPartners, directoryChipFor, openNewPartner, sharePartner, sampleIdx,
+    setDirectoryType, directoryStateFilter, setDirectoryStateFilter, lastReferralByPartner, directoryPlanStatuses, directoryPartners, directoryChipFor, openNewPartner, sharePartner, sampleIdx,
   } = app;
   const header = (
     <>
@@ -72,6 +72,15 @@ export function DirectoryScreen({ app }: { app: AppModel }) {
           icon="layers-outline"
           onChange={setDirectoryType}
           options={[{ label: 'All categories', value: 'All' }, ...partnerTypes.map((type) => ({ label: type, value: type }))]}
+        />
+      </View>
+      <View style={styles.directoryDropdown}>
+        <DropdownField
+          label="STATE"
+          value={directoryStateFilter}
+          icon="location-outline"
+          onChange={setDirectoryStateFilter}
+          options={[{ label: 'All states', value: 'ANY' }, ...stateOptions.map((state) => ({ label: state.name, value: state.code }))]}
         />
       </View>
       <View style={styles.directoryDropdown}>

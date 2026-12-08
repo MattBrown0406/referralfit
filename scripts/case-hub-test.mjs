@@ -43,7 +43,7 @@ function transpileTo(relSrc, outName) {
 }
 
 transpileTo('src/data.ts', 'data.js');
-for (const name of ['beds', 'matching', 'integrity', 'errors', 'identifying-text', 'placement-requests', 'case-hub', 'share-result', 'case-fields', 'today', 'platform-copy']) transpileTo(`src/lib/${name}.ts`, `lib/${name}.js`);
+for (const name of ['beds', 'matching', 'directory-submission', 'integrity', 'errors', 'identifying-text', 'placement-requests', 'case-hub', 'share-result', 'case-fields', 'today', 'platform-copy']) transpileTo(`src/lib/${name}.ts`, `lib/${name}.js`);
 const hub = require(path.join(tmpDir, 'lib', 'case-hub.js'));
 const shareResult = require(path.join(tmpDir, 'lib', 'share-result.js'));
 const caseFields = require(path.join(tmpDir, 'lib', 'case-fields.js'));

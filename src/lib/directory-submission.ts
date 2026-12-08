@@ -89,6 +89,33 @@ export function isIndividualProfessional(types: readonly string[] | null | undef
   return list.length > 0 && list.every((type) => INDIVIDUAL_PROFESSIONAL_TYPES.includes(type));
 }
 
+// Editing a saved partner: what the form does not show is kept as it is.
+// - levels: the form edits types only. While the types are the same set,
+//   the partner's levels (a directory listing's own, which can be more
+//   detailed) stay; new types replace them.
+// - 'Cash pay' next to plans: the form shows plans only (its "Private pay
+//   only" box is for no plan at all), so a partner that takes cash as well
+//   as plans keeps that entry while any plan is still chosen.
+// Sending either back changed would record a directory override the
+// practitioner never made.
+export function partnerEditFields(
+  form: { types: readonly string[]; insurance: readonly string[]; privatePayOnly: boolean },
+  existing?: { types: readonly string[]; levels?: readonly string[] | null; insurance: readonly string[] } | null,
+): { levels: string[]; insurance: string[] } {
+  const sameTypes = Boolean(existing)
+    && existing!.types.length === form.types.length
+    && form.types.every((type) => existing!.types.includes(type));
+  const levels = sameTypes && existing!.levels?.length ? [...existing!.levels] : [...form.types];
+  let insurance: string[];
+  if (form.insurance.length) {
+    insurance = [...form.insurance];
+    if (existing?.insurance.includes(PRIVATE_PAY_ONLY) && !insurance.includes(PRIVATE_PAY_ONLY)) insurance.push(PRIVATE_PAY_ONLY);
+  } else {
+    insurance = form.privatePayOnly ? [PRIVATE_PAY_ONLY] : [];
+  }
+  return { levels, insurance };
+}
+
 // "Cash price" for a program, "Typical fee" for an interventionist or
 // therapist.
 export function directoryCostLabel(types: readonly string[] | null | undefined): string {

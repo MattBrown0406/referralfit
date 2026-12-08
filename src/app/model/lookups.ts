@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { Partner } from '../../data';
-import { rankPrograms, typesForPartner } from '../../lib/matching';
+import { noStateHiddenCount, rankPrograms, typesForPartner } from '../../lib/matching';
 import { bedsLine } from '../../lib/beds';
 import { isIndividualProfessional } from '../../lib/directory-submission';
 import { credentialsForPartner } from '../../lib/CredentialsCard';
@@ -78,6 +78,12 @@ export function useLookups(
   // confirmed 0 hides; an unknown count sorts below a confirmed open bed.
   const matches = useMemo(
     () => rankPrograms(draftMatchProfile, partners, scorecards, bedOptions),
+    [draftMatchProfile, partners, scorecards, bedOptions],
+  );
+  // A one-state search hides partners with no state on file: the Match
+  // screen says how many (they show under All states).
+  const noStateHidden = useMemo(
+    () => noStateHiddenCount(draftMatchProfile, partners, scorecards, bedOptions),
     [draftMatchProfile, partners, scorecards, bedOptions],
   );
 
@@ -176,7 +182,7 @@ export function useLookups(
   return {
     placementAvailable, caseAssessments, matchAssessment, integrityByPartner, directoryChipFor, credentialWatch, bedLineForPartner, matches,
     partnerById, caseById, handoffCaseNames, primaryContactByCase, referralById, recentPartnerActivity, recentReferrals, filteredReferrals,
-    casePlacements, orphanMatches,
+    casePlacements, orphanMatches, noStateHidden,
   };
 }
 
