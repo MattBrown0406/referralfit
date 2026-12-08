@@ -1,6 +1,7 @@
--- ReferralFit 1.7: database fixes from the third audit of the 1.7 build.
--- Every function redefined here is a copy of its newest definition
--- (20261208180000) with only the fix changed.
+-- ReferralFit 1.7: database fixes from the third and fourth audits of the
+-- 1.7 build. Every function redefined here is a copy of its newest
+-- definition (20261208180000, or 20261024120000 for
+-- schedule_placement_check_ins) with only the fix changed.
 --
 --   B-4 (server) A discharge handoff where the client left care (completed,
 --       against advice, administrative) ends the placement's 7, 30 and 90
@@ -31,6 +32,20 @@
 --       referralfit.workspace_delete for its transaction).
 --   A-note remove_case_referral's placement-record refusal carries
 --       HINT placement_record, as the trigger's does.
+--   D4-1 After a handoff where the client left care, the admit answer
+--       "admitted" (record_placement_outcome, on every build) creates no 7,
+--       30 or 90 day check-ins: schedule_placement_check_ins returns 0, as
+--       for a referral that is not admitted. After a step-down or transfer
+--       they are created as before. referral_left_care is the owner-rights
+--       check (the scheduler runs as the caller, who cannot read handoffs).
+--   D4-2 The twin rule of A-3 covers only a placement to the same listing
+--       admitted on or before the discharged one. One admitted strictly
+--       later there (a readmission) keeps the case in placed, as a placement
+--       at another program admitted on or after it already does.
+--   D4-3 After a handoff where the client left care, a write that keeps the
+--       completed answer as it is (a stale "Completed" check-in answer, or a
+--       direct write of completed_on alone) keeps completed_on as well. The
+--       trigger now also runs on a change of completed_on.
 --
 -- Paths that delete referrals, checked for A-5: remove_case_referral
 -- (already refuses these referrals, same words), delete_own_account (sets the
@@ -56,9 +71,11 @@ BEGIN;
 
 -- Same as 20261208180000, except (B-4) the open 7, 30 and 90 day check-ins
 -- on the referral are skipped (as a closed case skips its steps) when the
--- client left care (not after a step-down or transfer), and (A-3)
--- another placement on the case to the same Directory listing does not keep
--- the case in placed.
+-- client left care (not after a step-down or transfer), and (A-3, D4-2)
+-- another placement on the case to the same Directory listing admitted on
+-- or before this one (a twin) does not keep the case in placed. One there
+-- admitted strictly later (a readmission) does, as does one at another
+-- program admitted on or after this one.
 CREATE OR REPLACE FUNCTION public.discharge_deliver(p_case_id uuid, p_referral_id uuid, p_program text, p_type text, p_discharged_on date)
 RETURNS uuid
 LANGUAGE plpgsql SECURITY DEFINER
@@ -106,9 +123,10 @@ BEGIN
           AND o.direction = 'outbound' AND NOT o.is_sample
           AND (o.admitted IS TRUE OR (o.admitted IS NULL AND o.outcome = 'Placed'))
           AND NOT EXISTS (SELECT 1 FROM public.discharge_handoffs h WHERE h.referral_id = o.id)
-          AND NOT EXISTS (SELECT 1 FROM public.partners op
-                           WHERE op.id = o.partner_id AND op.org_id = o.org_id AND op.global_partner_id = v_listing)
-          AND coalesce(o.admitted_on, o.referred_on) >= v_admit) THEN
+          AND coalesce(o.admitted_on, o.referred_on) >= v_admit
+          AND (coalesce(o.admitted_on, o.referred_on) > v_admit
+               OR NOT EXISTS (SELECT 1 FROM public.partners op
+                               WHERE op.id = o.partner_id AND op.org_id = o.org_id AND op.global_partner_id = v_listing))) THEN
     UPDATE public.cases SET status = 'aftercare' WHERE id = p_case_id;
     INSERT INTO public.case_events (owner_id, org_id, case_id, kind, body, referral_id, occurred_at)
     VALUES (c.owner_id, c.org_id, p_case_id, 'status_change',
@@ -126,6 +144,11 @@ REVOKE ALL ON FUNCTION public.discharge_deliver(uuid, uuid, text, text, date) FR
 -- (a "Still enrolled" check-in answer sends completed = null) keeps it, with
 -- its date and still_enrolled, as they were. Nothing is refused: the rest of
 -- the write is saved. A completed yes or no can still change to the other.
+-- (D4-3) After a handoff where the client left care, a write that leaves the
+-- completed answer as it is (a stale "Completed" answer, which sends its own
+-- date) keeps completed_on too: the discharge date stands. After a
+-- step-down or transfer the practice records the completion itself, so the
+-- date it entered can still be corrected.
 CREATE OR REPLACE FUNCTION public.referrals_keep_discharge_outcome()
 RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER
@@ -137,14 +160,108 @@ BEGIN
     NEW.completed := OLD.completed;
     NEW.completed_on := OLD.completed_on;
     NEW.still_enrolled := OLD.still_enrolled;
+  ELSIF OLD.completed IS NOT NULL AND NEW.completed = OLD.completed
+     AND NEW.completed_on IS DISTINCT FROM OLD.completed_on
+     AND EXISTS (SELECT 1 FROM public.discharge_handoffs h
+                  WHERE h.referral_id = OLD.id AND h.discharge_type NOT IN ('stepped_down', 'transferred')) THEN
+    NEW.completed_on := OLD.completed_on;
   END IF;
   RETURN NEW;
 END
 $$;
 REVOKE ALL ON FUNCTION public.referrals_keep_discharge_outcome() FROM PUBLIC, anon, authenticated, service_role;
 DROP TRIGGER IF EXISTS referrals_keep_discharge_outcome ON public.referrals;
-CREATE TRIGGER referrals_keep_discharge_outcome BEFORE UPDATE OF completed ON public.referrals
+CREATE TRIGGER referrals_keep_discharge_outcome BEFORE UPDATE OF completed, completed_on ON public.referrals
   FOR EACH ROW EXECUTE FUNCTION public.referrals_keep_discharge_outcome();
+
+-- ===========================================================================
+-- D4-1. No new check-ins after the client left care
+-- ===========================================================================
+
+-- Did a program send a handoff saying the client left care (completed,
+-- against advice, administrative: not a step-down or transfer) for this
+-- referral of the caller's workspace? schedule_placement_check_ins runs as
+-- the caller, who cannot read handoffs.
+CREATE OR REPLACE FUNCTION public.referral_left_care(p_referral_id uuid)
+RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT EXISTS (SELECT 1 FROM public.referrals r
+                   JOIN public.discharge_handoffs h ON h.referral_id = r.id
+                  WHERE r.id = p_referral_id AND r.org_id = public.current_org_id() AND auth.uid() IS NOT NULL
+                    AND h.discharge_type NOT IN ('stepped_down', 'transferred'))
+$$;
+REVOKE ALL ON FUNCTION public.referral_left_care(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.referral_left_care(uuid) TO authenticated;
+
+-- Same as 20261024120000, except (D4-1) a referral whose client left care
+-- (referral_left_care) gets no check-ins: it returns 0, as for a referral
+-- that is not admitted. record_placement_outcome (unchanged) returns that
+-- number, so every build's admit answer still succeeds.
+CREATE OR REPLACE FUNCTION public.schedule_placement_check_ins(p_referral_id uuid)
+RETURNS integer
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = pg_catalog
+AS $$
+DECLARE
+  v_user uuid := auth.uid();
+  v_org uuid := public.current_org_id();
+  v_ref record;
+  v_assignee uuid;
+  v_label text;
+  v_days integer;
+  v_due date;
+  v_created integer := 0;
+  v_inserted integer;
+BEGIN
+  IF v_user IS NULL OR v_org IS NULL THEN
+    RAISE EXCEPTION 'Authentication is required' USING ERRCODE = '28000';
+  END IF;
+
+  SELECT r.id, r.partner_id, r.case_id, r.owner_id, r.client_label, r.admitted, r.admitted_on,
+         c.assigned_to AS case_assignee
+    INTO v_ref
+    FROM public.referrals r
+    LEFT JOIN public.cases c ON c.id = r.case_id
+   WHERE r.id = p_referral_id AND r.org_id = v_org;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Referral not found in this workspace' USING ERRCODE = 'P0002';
+  END IF;
+  IF v_ref.admitted IS NOT TRUE OR v_ref.admitted_on IS NULL THEN
+    RETURN 0;
+  END IF;
+  IF public.referral_left_care(p_referral_id) THEN
+    RETURN 0;
+  END IF;
+
+  v_assignee := v_ref.case_assignee;
+  IF v_assignee IS NULL AND EXISTS (
+    SELECT 1 FROM public.org_members m WHERE m.user_id = v_ref.owner_id AND m.org_id = v_org
+  ) THEN
+    v_assignee := v_ref.owner_id;
+  END IF;
+  v_label := coalesce(nullif(v_ref.client_label, ''), 'the family');
+
+  FOREACH v_days IN ARRAY ARRAY[7, 30, 90] LOOP
+    v_due := v_ref.admitted_on + v_days;
+    IF v_due < CURRENT_DATE - 1 THEN
+      CONTINUE;
+    END IF;
+    INSERT INTO public.follow_ups (owner_id, org_id, partner_id, referral_id, case_id, title, due_on, kind, check_in_days, assigned_to)
+    VALUES (v_user, v_org, v_ref.partner_id, v_ref.id, v_ref.case_id,
+            v_days::text || '-day check-in: ' || v_label, v_due, 'check_in', v_days, v_assignee)
+    ON CONFLICT (referral_id, check_in_days) WHERE kind = 'check_in' DO NOTHING;
+    GET DIAGNOSTICS v_inserted = ROW_COUNT;
+    v_created := v_created + v_inserted;
+  END LOOP;
+
+  RETURN v_created;
+END
+$$;
+REVOKE ALL ON FUNCTION public.schedule_placement_check_ins(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.schedule_placement_check_ins(uuid) TO authenticated;
 
 -- ===========================================================================
 -- A-4. A referral with discharge details stays admitted

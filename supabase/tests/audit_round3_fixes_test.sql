@@ -1,11 +1,11 @@
 -- Focused coverage for 20261208190000_audit_round3_fixes.sql (ReferralFit
--- 1.7, third audit: database fixes).
+-- 1.7, third and fourth audits: database fixes).
 -- Run after a local migration reset with: supabase test db
 --
 -- This file is never pasted into production.
 
 BEGIN;
-SELECT plan(49);
+SELECT plan(65);
 
 -- Actors (all ids end in c3)
 --   o1 owner of practice A    so1 sole owner of practice S
@@ -46,7 +46,9 @@ VALUES
   ('c3f50000-0000-0000-0000-0000000000c3', 'c3070000-0000-0000-0000-0000000000c3', 'Admissions', 'Cedar House', ARRAY['Inpatient'], 'c3e10000-0000-0000-0000-0000000000c3');
 
 -- Cases: B4 (check-ins), TW (twins), OP (another program later), PL
--- (planned discharge only), FR (no discharge details), S1 (practice S).
+-- (planned discharge only), FR (no discharge details), S1 (practice S),
+-- SD (step-down), RA (readmission at the same program), LC and LS (admit
+-- answer after a handoff: left care, step-down).
 INSERT INTO public.cases (id, owner_id, title, status)
 VALUES ('c3c10000-0000-0000-0000-0000000000c3', 'c3010000-0000-0000-0000-0000000000c3', 'B4', 'placed'),
        ('c3c20000-0000-0000-0000-0000000000c3', 'c3010000-0000-0000-0000-0000000000c3', 'TW', 'placed'),
@@ -54,7 +56,10 @@ VALUES ('c3c10000-0000-0000-0000-0000000000c3', 'c3010000-0000-0000-0000-0000000
        ('c3c40000-0000-0000-0000-0000000000c3', 'c3010000-0000-0000-0000-0000000000c3', 'PL', 'placed'),
        ('c3c50000-0000-0000-0000-0000000000c3', 'c3010000-0000-0000-0000-0000000000c3', 'FR', 'engaged'),
        ('c3c60000-0000-0000-0000-0000000000c3', 'c3070000-0000-0000-0000-0000000000c3', 'S1', 'placed'),
-       ('c3c70000-0000-0000-0000-0000000000c3', 'c3010000-0000-0000-0000-0000000000c3', 'SD', 'placed');
+       ('c3c70000-0000-0000-0000-0000000000c3', 'c3010000-0000-0000-0000-0000000000c3', 'SD', 'placed'),
+       ('c3c80000-0000-0000-0000-0000000000c3', 'c3010000-0000-0000-0000-0000000000c3', 'RA', 'placed'),
+       ('c3c90000-0000-0000-0000-0000000000c3', 'c3010000-0000-0000-0000-0000000000c3', 'LC', 'placed'),
+       ('c3ca0000-0000-0000-0000-0000000000c3', 'c3010000-0000-0000-0000-0000000000c3', 'LS', 'placed');
 
 CREATE FUNCTION pg_temp.ref(p_id text, p_owner text, p_partner text, p_case text, p_outcome text, p_admitted boolean,
                             p_admitted_on date, p_completed boolean)
@@ -68,7 +73,7 @@ RETURNS void LANGUAGE sql AS $$
 $$;
 SELECT pg_temp.ref('10000', '1', '1', '1', 'Pending', NULL, NULL, NULL);
 SELECT pg_temp.ref('20000', '1', '1', '2', 'Placed', true, current_date - 20, NULL);
-SELECT pg_temp.ref('21000', '1', '1', '2', 'Placed', true, current_date - 10, NULL);
+SELECT pg_temp.ref('21000', '1', '1', '2', 'Placed', true, current_date - 20, NULL);
 SELECT pg_temp.ref('30000', '1', '1', '3', 'Placed', true, current_date - 20, NULL);
 SELECT pg_temp.ref('31000', '1', '3', '3', 'Placed', true, current_date - 10, NULL);
 SELECT pg_temp.ref('40000', '1', '1', '4', 'Placed', NULL, NULL, NULL);
@@ -77,6 +82,10 @@ SELECT pg_temp.ref('51000', '1', '4', '5', 'Introduced', NULL, NULL, NULL);
 SELECT pg_temp.ref('52000', '1', '4', '5', 'Pending', NULL, NULL, NULL);
 SELECT pg_temp.ref('60000', '7', '5', '6', 'Placed', true, current_date - 5, NULL);
 SELECT pg_temp.ref('70000', '1', '1', '7', 'Pending', NULL, NULL, NULL);
+SELECT pg_temp.ref('80000', '1', '1', '8', 'Placed', true, current_date - 30, NULL);
+SELECT pg_temp.ref('81000', '1', '1', '8', 'Placed', true, current_date - 5, NULL);
+SELECT pg_temp.ref('90000', '1', '1', '9', 'Placed', NULL, NULL, NULL);
+SELECT pg_temp.ref('91000', '1', '1', 'a', 'Placed', NULL, NULL, NULL);
 UPDATE public.referrals SET packet_sent_at = now() WHERE id = 'c3a52000-0000-0000-0000-0000000000c3';
 
 -- A discharge handoff, of a type.
@@ -125,6 +134,15 @@ SELECT ok(EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'referrals_keep_discha
                 WHERE t.tgname = 'referrals_placement_lock' AND t.tgrelid = 'public.referrals'::regclass)
               = ARRAY['admitted', 'direction', 'outcome'],
           'the triggers are in place; the placement lock also watches admitted');
+SELECT ok((SELECT prosecdef FROM pg_proc WHERE oid = 'public.referral_left_care(uuid)'::regprocedure)
+          AND NOT has_function_privilege('anon', 'public.referral_left_care(uuid)', 'EXECUTE')
+          AND has_function_privilege('authenticated', 'public.referral_left_care(uuid)', 'EXECUTE')
+          AND NOT (SELECT prosecdef FROM pg_proc WHERE oid = 'public.schedule_placement_check_ins(uuid)'::regprocedure),
+          'D4-1: referral_left_care runs as its owner for signed-in callers; the scheduler still runs as the caller');
+SELECT is((SELECT array_agg(a.attname::text ORDER BY a.attname) FROM pg_trigger t
+             JOIN pg_attribute a ON a.attrelid = t.tgrelid AND a.attnum = ANY (t.tgattr::int2[])
+            WHERE t.tgname = 'referrals_keep_discharge_outcome' AND t.tgrelid = 'public.referrals'::regclass),
+          ARRAY['completed', 'completed_on'], 'D4-3: the keep-outcome trigger also watches completed_on');
 
 -- ===========================================================================
 -- 1. A handoff ends the placement's check-ins (B-4)
@@ -200,6 +218,32 @@ SELECT is((SELECT completed FROM public.referrals WHERE id = 'c3a50000-0000-0000
           'with no handoff, completed can be cleared as before');
 UPDATE public.referrals SET completed = true WHERE id = 'c3a10000-0000-0000-0000-0000000000c3';
 
+-- D4-3: a stale "Completed" answer does not move the discharge date.
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', 'c3010000-0000-0000-0000-0000000000c3', true);
+SELECT lives_ok(format($$ SELECT public.record_placement_outcome('c3a10000-0000-0000-0000-0000000000c3',
+  jsonb_build_object('completed', true, 'completed_on', %L, 'still_enrolled', false, 'check_in', true), NULL) $$,
+  (current_date - 9)::text),
+  'D4-3: a stale "Completed" check-in answer is saved without an error');
+RESET ROLE;
+SELECT is(pg_temp.outcome('10000'), row(true, current_date, false)::text,
+          'and the completed date stays the discharge date');
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', 'c3010000-0000-0000-0000-0000000000c3', true);
+UPDATE public.referrals SET completed_on = current_date - 9 WHERE id = 'c3a10000-0000-0000-0000-0000000000c3';
+RESET ROLE;
+SELECT is(pg_temp.outcome('10000'), row(true, current_date, false)::text,
+          'so does a direct write of the date alone');
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', 'c3010000-0000-0000-0000-0000000000c3', true);
+SELECT public.record_placement_outcome('c3a70000-0000-0000-0000-0000000000c3',
+  jsonb_build_object('completed', true, 'completed_on', (current_date - 1)::text, 'still_enrolled', false), NULL);
+SELECT public.record_placement_outcome('c3a70000-0000-0000-0000-0000000000c3',
+  jsonb_build_object('completed', true, 'completed_on', (current_date - 2)::text, 'still_enrolled', false), NULL);
+RESET ROLE;
+SELECT is(pg_temp.outcome('70000'), row(true, current_date - 2, false)::text,
+          'after a step-down the practice records the completion and can correct its date');
+
 -- ===========================================================================
 -- 2. Twins to the same listing do not hold the case in placed (A-3)
 -- ===========================================================================
@@ -218,6 +262,50 @@ SELECT is((SELECT status FROM public.cases WHERE id = 'c3c30000-0000-0000-0000-0
 SELECT is((SELECT count(*)::int FROM public.case_events
             WHERE case_id = 'c3c20000-0000-0000-0000-0000000000c3' AND kind = 'status_change'),
           1, 'with its timeline line');
+
+-- D4-2: a readmission at the same program (admitted strictly later) does.
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', 'c3020000-0000-0000-0000-0000000000c3', true);
+SELECT lives_ok($$ SELECT public.send_discharge_handoff('c3a80000-0000-0000-0000-0000000000c3', pg_temp.ho('completed')) $$,
+                'Cedar House sends the discharge for a first stay; the client was readmitted there since');
+RESET ROLE;
+SELECT is((SELECT status FROM public.cases WHERE id = 'c3c80000-0000-0000-0000-0000000000c3'), 'placed',
+          'D4-2: a later readmission at the same program keeps the case in placed');
+
+-- ===========================================================================
+-- 2b. No new check-ins after the client left care (D4-1)
+-- ===========================================================================
+
+-- Both referrals are Placed with no admit answer yet, so no check-ins exist
+-- when the handoff comes.
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', 'c3020000-0000-0000-0000-0000000000c3', true);
+SELECT lives_ok($$ SELECT public.send_discharge_handoff('c3a90000-0000-0000-0000-0000000000c3', pg_temp.ho('ama')) $$,
+                'Cedar House sends a discharge against advice before the practice answered the admit question');
+SELECT lives_ok($$ SELECT public.send_discharge_handoff('c3a91000-0000-0000-0000-0000000000c3', pg_temp.ho('stepped_down')) $$,
+                'and a step-down for another client');
+SELECT is(public.referral_left_care('c3a90000-0000-0000-0000-0000000000c3'), false,
+          'referral_left_care says nothing to another workspace');
+SELECT set_config('request.jwt.claim.sub', 'c3010000-0000-0000-0000-0000000000c3', true);
+SELECT is(ARRAY[public.referral_left_care('c3a90000-0000-0000-0000-0000000000c3'),
+                public.referral_left_care('c3a91000-0000-0000-0000-0000000000c3')],
+          ARRAY[true, false], 'referral_left_care: yes after against advice, no after a step-down');
+SELECT is(public.record_placement_outcome('c3a90000-0000-0000-0000-0000000000c3',
+            jsonb_build_object('admitted', true, 'admitted_on', (current_date - 3)::text, 'outcome', 'Placed'), NULL),
+          0, 'D4-1: the admit answer after the client left care makes no check-ins, without an error');
+SELECT is(public.schedule_placement_check_ins('c3a90000-0000-0000-0000-0000000000c3'), 0,
+          'nor does the scheduler called on its own');
+RESET ROLE;
+SELECT is((SELECT row(r.admitted, r.admitted_on, (SELECT count(*) FROM public.follow_ups f
+                                                    WHERE f.referral_id = r.id AND f.kind = 'check_in'))::text
+             FROM public.referrals r WHERE r.id = 'c3a90000-0000-0000-0000-0000000000c3'),
+          row(true, current_date - 3, 0)::text, 'the admit answer is saved and no check-in exists');
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', 'c3010000-0000-0000-0000-0000000000c3', true);
+SELECT is(public.record_placement_outcome('c3a91000-0000-0000-0000-0000000000c3',
+            jsonb_build_object('admitted', true, 'admitted_on', (current_date - 3)::text, 'outcome', 'Placed'), NULL),
+          3, 'after a step-down the admit answer makes the three check-ins as before');
+RESET ROLE;
 
 -- ===========================================================================
 -- 3. A referral with discharge details stays admitted (A-4)
