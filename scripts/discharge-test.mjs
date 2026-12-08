@@ -57,7 +57,15 @@ const today = '2026-12-08';
   ok('not a day is NaN', Number.isNaN(app.daysBetween('x', today)));
   check('the day reads plainly', app.dischargeDay('2026-12-15'), 'Dec 15, 2026');
   check('local day', app.localDay(new Date(2026, 11, 8, 23, 30)), '2026-12-08');
-  check('type labels', app.dischargeTypeLabel('ama'), 'Left against advice');
+  check('type labels', app.dischargeTypeLabel('ama'), 'AMA (left against medical advice)');
+  // Matt 2026-12-08: the five labels (stored values unchanged).
+  check('all five labels', Object.entries(app.DISCHARGE_TYPE_LABELS), [
+    ['completed', 'Successful completion'],
+    ['stepped_down', 'Stepped down to another level of care'],
+    ['transferred', 'Transferred'],
+    ['ama', 'AMA (left against medical advice)'],
+    ['administrative', 'Administrative discharge'],
+  ]);
   check('an unknown type shows as sent', app.dischargeTypeLabel('other'), 'other');
   check('today', app.plannedWhen('2026-12-08', today), 'Today');
   check('tomorrow', app.plannedWhen('2026-12-09', today), 'Tomorrow');
@@ -83,7 +91,7 @@ const today = '2026-12-08';
   check('next line: level at where', app.nextCareLine({ nextLevelOfCare: 'IOP', nextProvider: 'Bridge', nextListingName: null }), 'IOP at Bridge');
   check('next line: the listing when no provider is typed', app.nextCareLine({ nextLevelOfCare: '', nextProvider: ' ', nextListingName: 'Bridge House' }), 'Bridge House');
   check('next line: empty', app.nextCareLine({ nextLevelOfCare: '', nextProvider: '', nextListingName: null }), '');
-  check('headline', app.handoffHeadline({ dischargeType: 'completed', dischargedOn: '2026-12-08' }), 'Completed the program · Dec 8, 2026');
+  check('headline', app.handoffHeadline({ dischargeType: 'completed', dischargedOn: '2026-12-08' }), 'Successful completion · Dec 8, 2026');
 }
 
 // ─── (b) app rows ───────────────────────────────────────────────────────────

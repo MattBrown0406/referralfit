@@ -9,7 +9,7 @@ SELECT plan(22);
 
 -- Actors
 --   oa1  owner of practice A      oa2  Staff of practice A
---   ob1  owner of practice B
+--   ob1  owner of practice B      cd1  Director of Cedar House (L1)
 -- Practice A:
 --   P1 Cedar House (linked to listing L1)   P2 Hill Clinic (not linked)
 --   P3 a sample program (left out)
@@ -36,7 +36,8 @@ INSERT INTO auth.users (id, email)
 VALUES
   ('0c710000-0000-0000-0000-00000000000c', 'outcomes-oa1@example.test'),
   ('0c720000-0000-0000-0000-00000000000c', 'outcomes-oa2@example.test'),
-  ('0c730000-0000-0000-0000-00000000000c', 'outcomes-ob1@example.test');
+  ('0c730000-0000-0000-0000-00000000000c', 'outcomes-ob1@example.test'),
+  ('0c740000-0000-0000-0000-00000000000c', 'outcomes-cd1@example.test');
 
 SELECT set_config('test.org_a', org_id::text, true) FROM public.org_members WHERE user_id = '0c710000-0000-0000-0000-00000000000c';
 SELECT set_config('test.org_b', org_id::text, true) FROM public.org_members WHERE user_id = '0c730000-0000-0000-0000-00000000000c';
@@ -47,6 +48,10 @@ UPDATE public.orgs SET name = 'Bay Coaching' WHERE id = current_setting('test.or
 
 INSERT INTO public.global_partners (id, name, organization, types, city, state, status, verified_at)
 VALUES ('0c7e0000-0000-0000-0000-00000000000c', 'Admissions', 'Cedar House', ARRAY['Inpatient'], 'Bend', 'OR', 'active', now());
+-- Cedar House has a Director in ReferralFit, so it can send discharges
+-- (rule 3 needs one, 20261208180000).
+INSERT INTO public.center_members (user_id, global_partner_id, role, joined_via)
+VALUES ('0c740000-0000-0000-0000-00000000000c', '0c7e0000-0000-0000-0000-00000000000c', 'director', 'claim');
 
 SELECT set_config('referralfit.sample_seed', 'on', true);
 INSERT INTO public.partners (id, owner_id, name, organization, types, global_partner_id, is_sample)
