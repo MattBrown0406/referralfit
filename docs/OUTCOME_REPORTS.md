@@ -173,7 +173,11 @@ Expected: `members_ok = true`, `anon_ok = false`.
   words; no percentages), the wiring, and the migration's paste rules and
   grants.
 
-## Decisions for Matt
+## Decisions (confirmed by Matt on 2026-12-08)
+
+Matt confirmed the 120 days, the check-in fallback, check-in "left before
+completing" counting as left early, and the share text with the practice's
+name and period. The percentage floor is as built.
 
 * **120 days** is the "reasonable time": after that, an admission with no
   handoff and no check-in answer reads as not known rather than still in
