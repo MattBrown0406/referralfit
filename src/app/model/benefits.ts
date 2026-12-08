@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Alert } from 'react-native';
 import { Partner } from '../../data';
+import { knownPartnerState } from '../../lib/matching';
 import { cardFill, cardReadingLine, type CardDifference, type CardReading } from '../../lib/card-reading';
 import { parseWholeDollars } from '../../lib/business';
 import {
@@ -162,7 +163,9 @@ export function useBenefitActions(
       organization: partner.organization,
       networkStatus: planNetworkStatusForPartner(partner, plan),
       source: planNetworkStatusForPartner(partner, plan) === 'unknown' ? 'none' : 'partner',
-      sameState: !state || state === 'ANY' ? null : partner.state === state,
+      // A program with no state on file (the form saves a blank as '—') is
+      // unknown, not out of state; "or" and "Oregon" read as OR (C-6).
+      sameState: !state || state === 'ANY' || !knownPartnerState(partner) ? null : knownPartnerState(partner) === state,
     };
   }
 

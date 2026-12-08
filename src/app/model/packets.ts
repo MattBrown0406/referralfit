@@ -227,7 +227,7 @@ export function usePacketActions(
     if (!labelChecked && labelCarriesCaseName(matchClientLabel, handoffCaseNames(formCaseId ?? undefined))) {
       Alert.alert(
         'The label names the family',
-        `"${matchClientLabel.trim()}" is in this family's case. The packet goes to a program, so use initials or a private label instead.`,
+        `"${matchClientLabel.trim()}" is in this family's case. The packet goes to a program, so use initials or a short label instead.`,
         [
           { text: 'Change the label', style: 'cancel' },
           // The composer presents once the Alert has finished going away (as above).

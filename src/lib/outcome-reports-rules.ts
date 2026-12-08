@@ -39,6 +39,12 @@ export type ProgramOutcomeRow = {
   /** Admitted clients whose result came from the program's discharge handoff. */
   programReported: number;
   lastReferredOn: string | null;
+  /**
+   * The program can send discharges in ReferralFit (its listing has a
+   * Director or Admissions account): program_sends_discharges. null on a
+   * server without the column (unknown).
+   */
+  sendsDischarges?: boolean | null;
 };
 
 export type OutcomeBucket = 'stillInCare' | 'completed' | 'steppedDown' | 'leftEarly' | 'unknown';
@@ -95,6 +101,7 @@ export function outcomeRowsFromRpc(data: unknown): ProgramOutcomeRow[] {
       unknown: count(row.unknown_outcome),
       programReported: count(row.program_reported),
       lastReferredOn: isDay(last) ? last : null,
+      sendsDischarges: typeof row.program_sends_discharges === 'boolean' ? row.program_sends_discharges : null,
     }];
   });
 }
@@ -216,14 +223,16 @@ export function rowsForPeriod<T>(loaded: OutcomesFor<T> | null | undefined, peri
 }
 
 /**
- * Where a program's figures come from, true whether or not the program can
- * send discharges in ReferralFit (it needs staff on the program portal and a
- * referral on a case): the server counts a discharge handoff first, then the
- * practice's check-ins, and counts "still in care" while a discharge can
- * still come.
+ * Where a program's figures come from: the server counts a discharge handoff
+ * first, then the practice's check-ins, and counts "still in care" while a
+ * discharge can still come. A program that cannot send discharges in
+ * ReferralFit (no Director or Admissions account on its listing:
+ * program_sends_discharges false) is from the check-ins only (audit round 3,
+ * B-6); on an older server (unknown) the line stays true either way.
  */
-export function outcomeSourceLine(row: Pick<ProgramOutcomeRow, 'listingId' | 'programReported'>): string {
+export function outcomeSourceLine(row: Pick<ProgramOutcomeRow, 'listingId' | 'programReported' | 'sendsDischarges'>): string {
   if (!row.listingId) return 'Not linked to a Directory listing: from your check-ins only.';
+  if (!row.programReported && row.sendsDischarges === false) return 'This program does not send discharges in ReferralFit yet: from your check-ins only.';
   if (!row.programReported) return 'From your check-ins. Nothing reported by the program\'s discharge handoff yet.';
   return `${row.programReported} reported by the program's discharge handoff; the rest from your check-ins.`;
 }

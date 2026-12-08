@@ -149,11 +149,28 @@ check('the placement record stays: match, packet, admit answer, follow-ups', () 
 });
 
 // Audit round 2 (R1, D-2, R5, D-1).
-check('a Placed link stays: a program\'s discharge plan and handoff hang on it', () => {
-  const lock = lib.caseReferralLock(referral('r1', { direction: 'Outbound', outcome: 'Placed', admitted: null }), []);
-  assert.match(lock, /placement/);
+check('an admit answer keeps a link: a program\'s discharge plan may hang on it', () => {
+  const lock = lib.caseReferralLock(referral('r1', { direction: 'Outbound', outcome: 'Placed', admitted: true }), []);
+  assert.match(lock, /admit answer/);
   assert.match(lock, /discharge/);
   assert.equal(lib.caseReferralLock(referral('r1', { direction: 'Outbound', outcome: 'Consulted' }), []), null);
+});
+
+// Audit round 3 (B-5): Placed alone does not lock. A mistaken Placed can be
+// corrected (the server refuses only with discharge details, shown as the
+// error); an inbound Placed is never locked for being Placed.
+check('a Placed link with no admit answer can be edited; removal waits only when a Directory program sees it', () => {
+  const placedOut = referral('r1', { direction: 'Outbound', outcome: 'Placed', admitted: null });
+  assert.equal(lib.caseReferralLock(placedOut, []), null);
+  assert.equal(lib.caseReferralLock(referral('r1', { direction: 'Inbound', outcome: 'Placed', admitted: null }), []), null);
+  assert.equal(lib.caseReferralRemoveLock(placedOut, [], { globalPartnerId: undefined }), null, 'a partner kept by hand: removable');
+  assert.match(lib.caseReferralRemoveLock(placedOut, [], { globalPartnerId: 'g1' }), /program sees this placement/);
+  assert.equal(lib.caseReferralRemoveLock(referral('r1', { direction: 'Inbound', outcome: 'Placed', admitted: null }), [], { globalPartnerId: 'g1' }), null, 'never for an inbound link');
+  assert.equal(lib.caseReferralRemoveLock(referral('r1', { direction: 'Outbound', outcome: 'Consulted' }), [], { globalPartnerId: 'g1' }), null);
+  assert.match(lib.caseReferralRemoveLock(referral('r1', { packetSentAt: '2026-12-01T00:00:00Z' }), [], null), /packet/, 'the edit locks hold');
+  const modelText = read('src/app/model/caseReferrals.ts');
+  assert.match(modelText, /const lock = caseReferralRemoveLock\(referral, followUps, partners\.find/);
+  assert.match(read('src/app/sheets/CaseReferralSheet.tsx'), /editing && !lock && !removeLock \?/);
 });
 
 check('a follow-up of any status keeps it (done check-ins are flagged on the referral)', () => {
@@ -178,6 +195,24 @@ check('the snapshot flags referrals any follow-up names; the edit keeps an inbou
   assert.doesNotMatch(storeText.slice(storeText.indexOf('function referralToRow'), storeText.indexOf('function matchToRow')), /hasFollowUps|has_follow_ups/, 'never written');
   const modelText = read('src/app/model/caseReferrals.ts');
   assert.match(modelText, /const direction = caseReferralDirectionLock\(existing\) \? existing\.direction : form\.direction;/);
+});
+
+// Audit round 3 (B-3, C-4).
+check('removing a Referred by link reads the case back; Business details send only what changed', () => {
+  const modelText = read('src/app/model/caseReferrals.ts');
+  assert.match(modelText, /if \(saved && referral\.direction === 'Inbound'\) readBackCaseAfterServerChange\(record\.id\);/);
+  const casesText = read('src/app/model/cases.ts');
+  assert.match(casesText, /function readBackCaseAfterServerChange\(caseId: string\)/);
+  assert.match(casesText, /\? \{ \.\.\.item, leadSource: fresh\.leadSource, leadSourceDetail: fresh\.leadSourceDetail \}/);
+  assert.match(casesText, /confirmed = await updateCaseBusinessDetailsWithEvent\(activeCase\.id, event\.id, patch, event\.body\);/);
+  assert.match(casesText, /if \(leadSource !== \(opened\.leadSource\.trim\(\) \|\| 'Unspecified'\) && leadSource !== activeCase\.leadSource\) patch\.leadSource = leadSource;/);
+  assert.match(read('src/app/sheets/CaseDetailModal.tsx'), /setCaseBusinessForm\(\{ \.\.\.opened, opened \}\);/);
+});
+
+check('the referral sheet closes with its case file and on an account change', () => {
+  const modelText = read('src/app/model/caseReferrals.ts');
+  assert.match(modelText, /setCaseReferralForm\(\(current\) => \(current && current\.caseId === activeCaseId \? current : null\)\);\s*\}, \[activeCaseId\]\);/);
+  assert.match(modelText, /setCaseReferralForm\(null\);\s*setCaseReferralAddingPartner\(false\);\s*\}, \[activeUserId\]\);/);
 });
 
 check('remove waits while a change to the referral is still on the device (R3)', () => {

@@ -722,6 +722,11 @@ check('the case file saves EVERY field still being typed, not only the first', (
   assert.deepEqual(mixed.edits.map((edit) => edit.field), ['summary', 'paid']);
   // The status each amount leaves the case in, as a single save works it out.
   assert.equal(caseFields.paymentStatusAfter({ quotedAmount: null, paidAmount: 0 }, { quotedAmount: 12000 }), 'quoted');
+  // Audit round 3 (C-3): the confirmed entry's kind follows what the server wrote.
+  assert.equal(caseFields.paymentEventKind('Fee quote: $12,000'), 'system');
+  assert.equal(caseFields.paymentEventKind('Fee quote cleared'), 'system');
+  assert.equal(caseFields.paymentEventKind('Payment updated · Status: none · Quoted: $9,000'), 'payment');
+  assert.match(app, /kind: paymentEventKind\(confirmed\.eventBody\),/);
   assert.equal(caseFields.paymentStatusAfter({ quotedAmount: 12000, paidAmount: 0 }, { paidAmount: 3000 }), 'partial');
   assert.equal(caseFields.paymentStatusAfter({ quotedAmount: 12000, paidAmount: 0 }, { paidAmount: 12000 }), 'paid');
   assert.equal(caseFields.paymentStatusAfter({ quotedAmount: null, paidAmount: 500 }, { paidAmount: 0 }), 'none');
@@ -887,6 +892,22 @@ check('regional plans can be entered on a new case, and filtered by in the Direc
   assert.equal(data.stateCodeInText('Boise, ID'), 'ID');
   assert.equal(data.stateCodeInText('Moved from TX last year'), 'TX');
   assert.equal(data.stateCodeInText('Seattle, WA'), 'WA');
+  // Audit round 3 (B-2/C-1): credentials are not states. A credential-like
+  // code (MD MA MS PA DE CO OK) needs a ZIP code after it or "in"/"near" a
+  // city; a place named after a credential wins.
+  for (const [text, want] of [
+    ['Dr. Patel, MD', 'ANY'], ['Jane Kim, MS, LMFT', 'ANY'], ['Jane Roe, MD', 'ANY'], ['Jane Roe MD', 'ANY'],
+    ['Kate Ross, MA, LPC', 'ANY'], ['Therapist Ann, MA', 'ANY'], ['Sam Diaz, PA-C', 'ANY'], ['Referral from PA.', 'ANY'],
+    ['Called from ER, OK', 'ANY'], ['Sober coach Tom, CO', 'ANY'], ['Denver CO', 'ANY'],
+    ['Dr. Lee, MD (Portland, OR)', 'OR'], ['Baltimore, MD 21201', 'MD'], ['Denver CO 80202', 'CO'], ['Family in Denver, CO', 'CO'],
+    // A city and a code with no comma: any plain code; an ambiguous one only at the end or before a ZIP code.
+    ['Seattle WA', 'WA'], ['Kim - Austin TX', 'TX'], ['from Miami FL', 'FL'], ['Salt Lake City UT', 'UT'],
+    ['Boise ID', 'ID'], ['(Boise ID)', 'ID'], ['Idaho Falls ID', 'ID'], ['Eugene OR 97401', 'OR'], ['Portland OR', 'OR'], ['Kim - Portland OR', 'OR'],
+    ['Honolulu, HI', 'HI'],
+    // Words, cards and clinical abbreviations stay unread.
+    ['Need Photo ID', 'ANY'], ['Member ID 12345', 'ANY'], ['Said HI', 'ANY'], ['Checked IN', 'ANY'], ['Son DC', 'ANY'],
+    ['Referred by VA', 'ANY'], ['Jones VA hospital', 'ANY'], ['CT scan done', 'ANY'], ['Hx of MI, stable', 'ANY'],
+  ]) assert.equal(data.stateCodeInText(text), want, text);
   const oregon = data.insuranceProvidersForState('OR');
   assert.ok(oregon.includes('Regence BlueCross BlueShield of Oregon'));
   assert.ok(!data.insuranceProvidersForState('ANY').some((plan) => /Regence/.test(plan)), 'with no state only the national plans are listed');

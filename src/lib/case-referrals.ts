@@ -110,9 +110,9 @@ export type CaseReferralFollowUpRef = { referralId?: string };
  * Why a link cannot be changed or removed from the card, in plain words; null
  * when it was attached by hand and may be edited and removed. It is part of
  * the placement record when:
- *   - it is Placed or has an admit answer: a program's discharge plan and
- *     handoff hang on it (every discharge row is on such a referral:
- *     discharge_placements), so removing or re-pointing it would lose them;
+ *   - it has an admit answer: a program's discharge plan and handoff may
+ *     hang on it (discharge_placements), so removing or re-pointing it would
+ *     lose them;
  *   - it was sent with a packet or assigned from a match;
  *   - any follow-up names it, done or open (a check-in, a consult): the
  *     open ones are in `followUps`, the rest are flagged on the referral
@@ -120,17 +120,40 @@ export type CaseReferralFollowUpRef = { referralId?: string };
  * The server refuses the same removals (remove_case_referral) and, from
  * 1.7's second audit round, edits to a referral with discharge rows or an
  * admit answer; anything it refuses comes back as an ordinary error.
+ * Placed alone does not lock (audit round 3, B-5): a mistaken Placed can be
+ * corrected, and the server refuses only when a program sent discharge
+ * details for it ("A program sent discharge details ..."), shown as the
+ * error. Removing one the program sees is caseReferralRemoveLock's.
  */
 export function caseReferralLock(referral: Referral, followUps: readonly CaseReferralFollowUpRef[]): string | null {
-  const admitAnswer = referral.admitted === true || referral.admitted === false;
-  if (referral.outcome === 'Placed' || admitAnswer) {
-    return 'This is a placement, so it stays on this case as it is: the program\'s discharge plan is tied to it. Its admit answer is recorded from Today. You can still add a note.';
+  if (referral.admitted === true || referral.admitted === false) {
+    return 'It has an admit answer, so it stays on this case as it is: a program\'s discharge plan may be tied to it. The admit answer is recorded from Today. You can still add a note.';
   }
   if (referral.matchProfileId || referral.packetSentAt) {
     return 'Sent with a packet or assigned from a match, so it stays on this case as it is. You can still add a note.';
   }
   if (referral.hasFollowUps || followUps.some((item) => item.referralId === referral.id)) {
     return 'A follow-up or check-in is tied to it, so it stays on this case as it is. You can still add a note.';
+  }
+  return null;
+}
+
+/**
+ * Why a link cannot be removed from the case; null when it can. The edit
+ * locks (caseReferralLock), plus an outbound Placed referral to a partner
+ * linked to a Directory listing: the program sees it as its client, and the
+ * server refuses the removal (remove_case_referral, HINT placed). Changing
+ * its outcome first, when it was not a placement, frees it.
+ */
+export function caseReferralRemoveLock(
+  referral: Referral,
+  followUps: readonly CaseReferralFollowUpRef[],
+  partner: Pick<Partner, 'globalPartnerId'> | null | undefined,
+): string | null {
+  const lock = caseReferralLock(referral, followUps);
+  if (lock) return lock;
+  if (referral.direction === 'Outbound' && referral.outcome === 'Placed' && partner?.globalPartnerId) {
+    return 'The program sees this placement in ReferralFit, so it stays on this case. Change its outcome first if it was not a placement.';
   }
   return null;
 }

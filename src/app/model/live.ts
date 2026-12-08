@@ -80,10 +80,12 @@ export function useLiveData(
   const { openCaseById } = caseFile;
   const { refreshFromServer } = serverRefresh;
   const notificationTapRef = useRef<(...args: Parameters<Parameters<typeof subscribeToNotificationResponses>[0]>) => void>(() => undefined);
-  notificationTapRef.current = (target, partnerId, caseId, placementRequestId) => {
+  notificationTapRef.current = (target, partnerId, caseId, placementRequestId, refresh) => {
     setPendingNav({ target, partnerId, caseId, placementRequestId, at: Date.now() });
     // A lead that arrived since the last refresh is not on this phone yet.
-    if (target === 'case' && caseId && !latestCasesRef.current.some((item) => item.id === caseId)) {
+    // A discharge handoff (refresh) changed a case already here: its status,
+    // the referral's outcome, a new step and the check-ins (audit round 3, B-4).
+    if (refresh || (target === 'case' && caseId && !latestCasesRef.current.some((item) => item.id === caseId))) {
       void refreshFromServer('pull').catch(() => undefined);
     }
   };

@@ -8,6 +8,7 @@ import {
   caseReferralDirectionLabel,
   caseReferralDirectionLock,
   caseReferralLock,
+  caseReferralRemoveLock,
   leadSourceAfterReferredBy,
   partnerLabel,
   partnersForPick,
@@ -45,6 +46,8 @@ export function CaseReferralSheet(app: AppModel, record: CaseRecord) {
   const lock = editing ? caseReferralLock(editing, followUps) : null;
   const directionLock = editing ? caseReferralDirectionLock(editing) : null;
   const partner = partners.find((item) => item.id === form.partnerId) ?? null;
+  // Placed with a Directory program: the program sees it, so it is not removed (the server refuses too).
+  const removeLock = editing && !lock ? caseReferralRemoveLock(editing, followUps, partner) : null;
   const shown = partnersForPick(pickable, form.search, form.partnerId);
   const today = localDateStamp();
   const opened = localDayOf(record.createdAt);
@@ -180,7 +183,8 @@ export function CaseReferralSheet(app: AppModel, record: CaseRecord) {
             <TouchableOpacity accessibilityRole="button" style={styles.primaryButton} onPress={() => saveCaseReferral(record)}>
               <Text style={styles.primaryButtonText}>{editing ? 'Save changes' : 'Add referral partner'}</Text>
             </TouchableOpacity>
-            {editing && !lock ? (
+            {editing && !lock && removeLock ? <Text style={[styles.privacyHint, { marginTop: 12 }]}>{removeLock}</Text> : null}
+            {editing && !lock && !removeLock ? (
               <TouchableOpacity
                 accessibilityRole="button"
                 accessibilityLabel={`Remove ${caseReferralDirectionLabel(editing.direction)} ${partnerLabel(partner)} from this case`}

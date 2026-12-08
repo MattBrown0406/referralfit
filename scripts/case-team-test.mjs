@@ -187,6 +187,16 @@ ok('App renders the shared case sheet', read('App.tsx').includes('<SharedCaseShe
 const sheet = read('src/app/sheets/SharedCaseSheet.tsx');
 ok('the shared sheet never touches the case file, contacts, documents or money',
   !/caseContacts|caseDocuments|case_payments|quotedAmount|paidAmount|list_case_releases/.test(sheet));
+// Audit round 3: a team practice posts to the home practice only (A-2,
+// Matt's T-2); Shared with me reads again after each refresh (C-2).
+ok('a team practice posts to the home practice, by name', sheet.includes('POST TO {view.homeName.toUpperCase()}')
+  && sheet.includes('<Text style={styles.primaryButtonText}>Post to {view.homeName}</Text>')
+  && sheet.includes("Other practices on this team don't see your posts.")
+  && !sheet.includes('POST TO THE CASE TEAM') && !sheet.includes('Post to the team'));
+ok('the home practice view still posts to the team', read('src/app/sheets/CaseTeamSection.tsx').includes('POST TO THE CASE TEAM'));
+ok('Shared with me reads again after a refresh', sheet.includes('}, [openCaseId, refreshKey]);')
+  && read('src/app/screens/CasesScreen.tsx').includes('refreshKey={app.serverRefreshCount}')
+  && read('src/app/model/session.ts').includes('setServerRefreshCount((count) => count + 1);'));
 
 // ─── (g) The migration ───────────────────────────────────────────────────────
 ok('ASCII only', /^[\x00-\x7F]*$/.test(migration));

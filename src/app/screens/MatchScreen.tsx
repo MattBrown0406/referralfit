@@ -169,7 +169,7 @@ export function MatchScreen({ app }: { app: AppModel }) {
           </View>
         ) : null}
         <FormField inputRef={matchClientLabelRef} label="CLIENT / FAMILY LABEL *" value={matchClientLabel} onChangeText={setMatchClientLabel} placeholder="Use initials or a short label" />
-        <Text style={styles.privacyHint}><AppIcon name="lock-closed" size={13} color={COLORS.gray} /> Keep this de-identified; avoid protected health information. Programs you place with see initials only.</Text>
+        <Text style={styles.privacyHint}><AppIcon name="lock-closed" size={13} color={COLORS.gray} /> Keep this de-identified; avoid protected health information. Programs see this label in packets you send. In ReferralFit they see initials only.</Text>
 
         <DropdownField
           label="LEVEL OF CARE / PROVIDER"

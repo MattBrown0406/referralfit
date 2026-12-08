@@ -220,3 +220,25 @@ Expected: two `financial_` columns (defaults `'none'` and `''`), a count of
   are saved as codes (`partnerStateToSave`, reusing partner-import's
   `stateCode`). `knownPartnerState` reads names too. The match screen says
   "no state we recognise" for anything else.
+
+## State parsing, round 3 (B-2 / C-1, 2026-12-08)
+
+- Credential-like codes (MD, MA, MS, PA, DE, CO, OK) count only with a
+  strong place cue: a ZIP code after them ("Baltimore, MD 21201") or "in" /
+  "near" a city ("Family in Denver, CO"). So "Dr. Patel, MD", "Jane Kim, MS,
+  LMFT", "Sam Diaz, PA-C", "Referral from PA.", "Called from ER, OK" and
+  also "Denver CO" / "Denver, CO" name no state (ANY: the member picks it).
+  A credential never counts, so a later place wins: "Dr. Lee, MD (Portland,
+  OR)" is OR.
+- A city then a code with no comma: any plain code ("Seattle WA", "Kim -
+  Austin TX", "from Miami FL"); an ambiguous one only at the end, before a
+  closing bracket or before a ZIP code, with the city starting the text or
+  after a dash, bracket or place word ("Boise ID", "Eugene OR 97401",
+  "Portland OR"). HI, IN, ME and DC are never read this way ("Said HI",
+  "Checked IN", "Son DC"), nor "Photo ID" / "Member ID".
+- VA, CT and MI joined the ambiguous codes (Veterans Affairs, CT scan,
+  myocardial infarction).
+- Also used for the insurance plan state on Benefits and the family
+  assessment (CaseBenefitsModal, FamilyAssessmentModal): fewer wrong
+  prefills, and the state stays pickable there. Every string from the round-3
+  findings is in scripts/case-hub-test.mjs with its expected result.

@@ -338,20 +338,41 @@ export const medicaidPlansByState: Record<string, string[]> = {
 // ("Portland, OR 97201", "Smith family, OR (mother)"). "OK to proceed" and
 // "OR for surgery" go on in lower case, so they are not places.
 const CODE_ENDS = '(?=\\s*(?:$|[.,;:!?)\\]\\u2014\\u2013-]|\\d)|\\s+[^a-z\\s])';
+// A code with nothing after it but the end, a closing bracket or a ZIP code
+// ("Boise ID", "(Portland OR)", "Eugene OR 97401").
+const CODE_ALONE = '(?=\\s*(?:$|[)\\]])|\\s+\\d{5}(?!\\d))';
+// A ZIP code right after the code ("Baltimore, MD 21201").
+const ZIP_AFTER = '(?=\\s+\\d{5}(?!\\d))';
+// One to three capitalized words: a city ("Seattle", "Salt Lake City").
+const CITY = "[A-Z][a-z][A-Za-z'-]*(?:\\s+[A-Z][a-z][A-Za-z'-]*){0,2}";
 // State codes that are also everyday words or clinical abbreviations.
 // They must also end where they stand (CODE_ENDS); any other code may go on
 // ("moved from TX last year").
-const AMBIGUOUS_CODES = new Set(['OK', 'ME', 'HI', 'IN', 'OR', 'ID', 'MD', 'DC', 'PA', 'MA', 'OH', 'DE', 'CO', 'MS', 'CA', 'SC', 'GA', 'AL', 'LA', 'NE']);
+const AMBIGUOUS_CODES = new Set(['OK', 'ME', 'HI', 'IN', 'OR', 'ID', 'MD', 'DC', 'PA', 'MA', 'OH', 'DE', 'CO', 'MS', 'CA', 'SC', 'GA', 'AL', 'LA', 'NE', 'VA', 'CT', 'MI']);
+// Codes that are also credentials or answers ("Jane Roe, MD", "Kate Ross,
+// MA, LPC", "Sam Diaz, PA-C", "Called from ER, OK"). They count only with a
+// strong place cue: a ZIP code after them, or "in" or "near" a city
+// ("Family in Denver, CO").
+const CREDENTIAL_CODES = new Set(['MD', 'MA', 'MS', 'PA', 'DE', 'CO', 'OK']);
+// Codes that are also words on their own ("Said HI", "Checked IN") or a
+// discharge ("Son DC"): never read after a city without a comma.
+const WORD_CODES = new Set(['HI', 'IN', 'ME', 'DC']);
 
 /**
  * The state a piece of text names, 'ANY' when it names none. Read only where
  * it reads as a place, because case titles and notes are full of
- * abbreviations that look like state codes ("DC from detox" is a discharge,
- * "MD", "OK", "ID", "IN", "OR", "ME", "HI"):
+ * abbreviations and credentials that look like state codes ("DC from detox"
+ * is a discharge, "Jane Roe, MD" a doctor, "OK", "ID", "IN", "OR", "ME", "HI"):
  *   - a code in capitals after a comma ("Henderson family, OR", "Portland,
  *     OR") or after "in", "from" or "near" ("moved from TX"); a code that is
  *     also a word or an abbreviation (AMBIGUOUS_CODES) only when it ends
  *     there, and after a comma only after a capitalized word or "family";
+ *   - a code after a city with no comma: any code that is not ambiguous
+ *     ("Seattle WA", "Kim - Austin TX"); an ambiguous one only when nothing
+ *     but the end or a ZIP code follows ("Boise ID", "Eugene OR 97401");
+ *   - a credential-like code (CREDENTIAL_CODES) only before a ZIP code or
+ *     after "in" or "near" a city ("Baltimore, MD 21201", "in Denver, CO"),
+ *     so "Dr. Patel, MD", "Denver CO" and "Referral from PA." name no state;
  *   - "D.C." anywhere, and "Washington D.C." or "Washington, DC" as DC, not
  *     Washington state;
  *   - a state's name after "in", "from", "near", "to" or a comma, or at the
@@ -359,7 +380,8 @@ const AMBIGUOUS_CODES = new Set(['OK', 'ME', 'HI', 'IN', 'OR', 'ID', 'MD', 'DC',
  *     family's or a person's name ("Washington family", "Virginia Lopez")
  *     is not a state.
  * The first place named wins; at the same spot the longer name ("West
- * Virginia", not "Virginia").
+ * Virginia", not "Virginia"). A credential never counts, so a place named
+ * after one wins ("Dr. Lee, MD (Portland, OR)" is OR).
  */
 export function stateCodeInText(text: string): string {
   const found: { at: number; length: number; code: string }[] = [];
@@ -367,16 +389,38 @@ export function stateCodeInText(text: string): string {
   for (const match of text.matchAll(/(?:\bWashington,?\s+)?\bD\.\s?C\.?(?![A-Za-z])|\bWashington,?\s+DC\b/gi)) {
     note(match.index ?? 0, match[0].length, 'DC');
   }
+  const noteAll = (pattern: string, code: string) => {
+    for (const match of text.matchAll(new RegExp(pattern, 'g'))) {
+      // "Photo ID" and "Member ID" are cards, not Idaho.
+      if (code === 'ID' && /\b(?:Photo|Picture|State|Member|Patient|Client|Student|Insurance)\s+ID$/.test(match[0])) continue;
+      note(match.index ?? 0, match[0].length, code);
+    }
+  };
   for (const state of stateOptions) {
-    const ends = AMBIGUOUS_CODES.has(state.code) ? CODE_ENDS : '';
-    const pattern = new RegExp(`(?:([A-Za-z][\\w'.-]*),\\s*|,\\s*|\\b(?:in|from|near|In|From|Near)\\s+)${state.code}\\b${ends}`, 'g');
+    const code = state.code;
+    if (CREDENTIAL_CODES.has(code)) {
+      noteAll(`\\b${CITY},?\\s+${code}\\b${ZIP_AFTER}`, code);
+      noteAll(`\\b(?:in|near|In|Near)\\s+${CITY},?\\s+${code}\\b${CODE_ENDS}`, code);
+      continue;
+    }
+    const ambiguous = AMBIGUOUS_CODES.has(code);
+    const ends = ambiguous ? CODE_ENDS : '';
+    const pattern = new RegExp(`(?:([A-Za-z][\\w'.-]*),\\s*|,\\s*|\\b(?:in|from|near|In|From|Near)\\s+)${code}\\b${ends}`, 'g');
     for (const match of text.matchAll(pattern)) {
-      // "Spoke with mom, OK." is an answer: a code that is also a common
+      // "Spoke with mom, HI." is a greeting: a code that is also a common
       // word or abbreviation follows a comma only after a place or a name
       // (capitalized) or "family".
       const before = match[1];
-      if (before !== undefined && AMBIGUOUS_CODES.has(state.code) && !/^[A-Z]/.test(before) && before.toLowerCase() !== 'family') continue;
-      note(match.index ?? 0, match[0].length, state.code);
+      if (before !== undefined && ambiguous && !/^[A-Z]/.test(before) && before.toLowerCase() !== 'family') continue;
+      note(match.index ?? 0, match[0].length, code);
+    }
+    // A city and the code with no comma between them.
+    if (!ambiguous) {
+      noteAll(`\\b${CITY}\\s+${code}\\b`, code);
+    } else if (!WORD_CODES.has(code)) {
+      // The city starts the text or follows a dash, a bracket or a place word ("Kim - Boise ID").
+      noteAll(`(?:^|[-\\u2014\\u2013(;:/|]\\s*|\\b(?:in|from|near|In|From|Near)\\s+)${CITY}\\s+${code}\\b${CODE_ALONE}`, code);
+      noteAll(`\\b${CITY}\\s+${code}\\b${ZIP_AFTER}`, code);
     }
   }
   const lower = text.toLowerCase();

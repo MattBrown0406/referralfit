@@ -9,6 +9,7 @@ import {
   caseReferralDirectionLock,
   caseReferralEventBody,
   caseReferralLock,
+  caseReferralRemoveLock,
   caseReferralRemovedBody,
   defaultCaseReferralOutcome,
   leadSourceAfterReferredBy,
@@ -59,10 +60,10 @@ export function useCaseReferrals(
     partners, setPartners, referrals, setReferrals, referralMatches, touches, followUps, scorecards, showAddPartner, setShowAddPartner,
     setEditingPartnerId,
   } = networkState;
-  const { cases, setCases, setCaseEvents, caseContacts } = caseState;
+  const { cases, setCases, setCaseEvents, caseContacts, activeCaseId } = caseState;
   const { setPartnerForm, partnerSavedHandlerRef } = directoryState;
   const { settleOptimisticWrite, mutationSlotAvailable } = snapshotSync;
-  const { applyCaseEvent } = caseFile;
+  const { applyCaseEvent, readBackCaseAfterServerChange } = caseFile;
   const [caseReferralForm, setCaseReferralForm] = useState<CaseReferralForm | null>(null);
   // The partner form is up over the case file, opened from the sheet's "New
   // partner". App.tsx leaves its own partner sheet out meanwhile.
@@ -70,6 +71,16 @@ export function useCaseReferrals(
   useEffect(() => {
     if (!showAddPartner) setCaseReferralAddingPartner(false);
   }, [showAddPartner]);
+  // The sheet belongs to the open case file: closing it, opening another or
+  // a reset for another account (activeCaseId goes to null) closes the sheet
+  // too, so it never saves to a case no longer on screen (audit round 3, C-4).
+  useEffect(() => {
+    setCaseReferralForm((current) => (current && current.caseId === activeCaseId ? current : null));
+  }, [activeCaseId]);
+  useEffect(() => {
+    setCaseReferralForm(null);
+    setCaseReferralAddingPartner(false);
+  }, [activeUserId]);
 
   function openAddCaseReferral(record: CaseRecord) {
     setCaseReferralForm({
@@ -246,7 +257,7 @@ export function useCaseReferrals(
   // screen and the partner's counts too), so it is offered only for a link
   // attached by hand; a referral that is part of the placement record stays.
   async function confirmRemoveCaseReferral(record: CaseRecord, referral: Referral) {
-    const lock = caseReferralLock(referral, followUps);
+    const lock = caseReferralRemoveLock(referral, followUps, partners.find((item) => item.id === referral.partnerId));
     if (lock) {
       Alert.alert('This referral stays', lock);
       return;
@@ -310,7 +321,11 @@ export function useCaseReferrals(
         setCaseEvents((current) => current.filter((item) => item.id !== event.id));
       },
       'Removing the referral partner',
-    );
+    ).then((saved) => {
+      // A Referred by link may have set the lead source, which the server
+      // sets back; read the case and its timeline entry back (B-3).
+      if (saved && referral.direction === 'Inbound') readBackCaseAfterServerChange(record.id);
+    });
   }
 
   return {

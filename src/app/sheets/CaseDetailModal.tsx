@@ -11,6 +11,7 @@ import FamilyCostPanel from '../../lib/FamilyCostPanel';
 import LevelOfCareCard from '../../lib/LevelOfCareCard';
 import ProgramReferralCard from '../../lib/ProgramReferralCard';
 import DischargeCard from '../../lib/DischargeCard';
+import { withoutCheckInsAfterHandoff } from '../../lib/discharge-rules';
 import SampleBadge from '../../lib/SampleBadge';
 import SampleGuardNotice, { blockedForSample } from '../../lib/SampleGuardNotice';
 import { caseIsSample, partnersForMatch, sampleSendBlock } from '../../lib/sample-data';
@@ -53,7 +54,7 @@ import type { AppModel } from '../useAppModel';
 // one-tap actions, the timeline, and documents.
 export function CaseDetailModal({ app }: { app: AppModel }) {
   const {
-    partners, referralMatches, followUps, pendingCaseFieldsRef, caseFileScrollRef, outreach, caseContacts, caseEvents, caseDocuments,
+    partners, referralMatches, followUps, handoffReferralIds, setHandoffReferralIds, pendingCaseFieldsRef, caseFileScrollRef, outreach, caseContacts, caseEvents, caseDocuments,
     benefitsByCase, vobsByCase, benefitsLoadedFor, benefitsForm, vobForm, vobAnswerForm, costDaysByCase, setCostDaysByCase, benefitCostsAvailable,
     caseFileSource, caseContactForm, setCaseContactForm, caseEditForm, setCaseEditForm, caseBusinessForm, setCaseBusinessForm, casePaymentForm,
     setCasePaymentForm, timelineDraft, setTimelineDraft, timelineKind, setTimelineKind, quickNoteContact, docLabel, setDocLabel, docUploading,
@@ -87,7 +88,8 @@ export function CaseDetailModal({ app }: { app: AppModel }) {
   // kept for it (family assessment, files, contract and payment links).
   const sampleCase = caseIsSample(record, sampleIdx);
   const colors = CASE_STATUS_COLORS[record.status];
-  const linkedFollowUps = followUps
+  // A placement's check-ins are not offered once the program sent the discharge (B-4).
+  const linkedFollowUps = withoutCheckInsAfterHandoff(followUps, handoffReferralIds)
     .filter((item) => item.caseId === record.id && item.status === 'open')
     .sort((a, b) => `${a.dueOn} ${a.dueTime || ''}`.localeCompare(`${b.dueOn} ${b.dueTime || ''}`));
   const pastOutreach = outreachTimeline(caseTarget(record), [], caseEvents, [], 3)
@@ -217,6 +219,8 @@ export function CaseDetailModal({ app }: { app: AppModel }) {
                 key={'discharge:' + activeUserId + record.id}
                 caseId={record.id}
                 nameFor={(userId) => (userId && userId === activeUserId.toLowerCase() ? 'you' : memberDisplayName(members, userId))}
+                onHandoffs={(referralIds) => setHandoffReferralIds((current) => (referralIds.every((id) => current.has(id)) ? current : new Set([...current, ...referralIds])))}
+                onUnreceivedHandoff={refreshAfterServerChange}
               />
             )}
 
@@ -250,11 +254,10 @@ export function CaseDetailModal({ app }: { app: AppModel }) {
                 <Text style={styles.infoTitle}>Attribution</Text>
                 <TouchableOpacity
                   accessibilityRole="button"
-                  onPress={() => setCaseBusinessForm({
-                    leadSource: record.leadSource,
-                    leadSourceDetail: record.leadSourceDetail,
-                    lostReason: record.lostReason,
-                  })}
+                  onPress={() => {
+                    const opened = { leadSource: record.leadSource, leadSourceDetail: record.leadSourceDetail, lostReason: record.lostReason };
+                    setCaseBusinessForm({ ...opened, opened });
+                  }}
                   style={styles.caseSectionAction}
                 >
                   <AppIcon name="create-outline" size={14} color={COLORS.forest} /><Text style={styles.caseSectionActionText}>Edit</Text>

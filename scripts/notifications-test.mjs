@@ -158,6 +158,8 @@ nativeState.responseListener({ notification: { request: { identifier: 'push-3', 
 nativeState.responseListener({ notification: { request: { identifier: 'push-4', content: { data: { kind: 'something_else', user_id: 'user-b' } } } } });
 assert.deepEqual(remote, [['case', undefined, 'c1'], ['workspace', undefined, undefined], ['home', undefined, undefined]], 'server-sent pushes deep-link once, only for the addressed account');
 assert.deepEqual(notifications.remotePushTarget({ kind: 'new_lead' }), { target: 'home' }, 'a lead push without a case id lands on Today');
+assert.deepEqual(notifications.remotePushTarget({ kind: 'discharge_handoff', case_id: '11111111-2222-3333-4444-555555555555' }),
+  { target: 'case', caseId: '11111111-2222-3333-4444-555555555555', refresh: true }, 'a discharge handoff tap opens the case and reads everything again');
 unsubscribeRemote();
 
 // A program answered a placement request: the tap opens that request's answers.

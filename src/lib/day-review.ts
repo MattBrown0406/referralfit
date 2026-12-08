@@ -801,7 +801,7 @@ export function rowProblem(row: ReviewRow, context: RowContext = {}): string {
       if (row.partnerUnsure) return 'Confirm the partner.';
       if (onLead) return onLead;
       if (row.caseId && row.caseUnsure) return 'Confirm the case.';
-      if (!row.clientLabel.trim()) return 'Add a client label (initials or a private label).';
+      if (!row.clientLabel.trim()) return 'Add a client label (initials or a short label).';
       if (row.direction === 'sent' && context.licenseConcern?.(row.partnerId) && row.licenseConfirmed !== row.partnerId) {
         return 'Check the license first.';
       }

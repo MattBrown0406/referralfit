@@ -195,3 +195,31 @@ the card back with the usual error.
 - **Older server.** The app's locks are the same or stricter than the old
   server's, so nothing new is refused there. On the fixed server any new
   refusal shows as the normal error.
+
+## Audit round 3 (2026-12-08): app side
+
+- **Placed alone no longer locks (B-5).** `caseReferralLock` locks on an
+  admit answer, a packet or match, or any follow-up; the inbound direction
+  lock stays. A mistaken Placed can be changed; the server refuses only when
+  a program sent discharge details ("A program sent discharge details for
+  this referral ..."), shown as the normal error (`describeError` no longer
+  appends a one-word machine hint such as "Hint: discharge"). An inbound row
+  is never locked for being Placed.
+- **Remove (B-5).** `caseReferralRemoveLock` adds the server's "placed"
+  rule: an outbound Placed referral to a partner linked to a Directory
+  listing stays ("The program sees this placement in ReferralFit ... Change
+  its outcome first if it was not a placement."). The sheet shows that text
+  instead of the Remove button.
+- **Lead source after a removal (B-3).** After removing a Referred by link
+  the app reads the case's lead source and the case timeline back
+  (`readBackCaseAfterServerChange`), so the "(lead source set back to
+  Unspecified)" entry and the new lead source show. Business details now
+  send only the fields changed in the form (compared with the values it
+  opened with, `CaseBusinessFormState.opened`), so a form opened before the
+  removal cannot write the old lead source back.
+- **Sheet lifetime (C-4).** The referral sheet closes when its case file
+  closes, another opens, or the account changes.
+- **Server errors by HINT.** The app shows the server's message text and
+  maps nothing by HINT here, so remove_case_referral's placement-record
+  refusal (no HINT yet) and the trigger's (HINT placement_record) both read
+  the same.
