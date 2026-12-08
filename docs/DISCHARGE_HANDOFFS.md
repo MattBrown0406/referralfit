@@ -76,10 +76,13 @@ have RLS on and no client grants at all).
      another placement on the case, admitted on or after this one, has no
      handoff yet (D-3). Another referral on the case to the same listing (a
      twin) does not count (A-3). Any other status is left alone.
-   - the placement's open 7, 30 and 90 day check-ins on that referral are
-     marked `skipped` (B-4, every type of discharge). Every build loads open
-     follow-ups only, so they simply disappear; an old build that still has
-     one and answers it marks it done without an error.
+   - when the client left care (successful completion, AMA, administrative)
+     the placement's open 7, 30 and 90 day check-ins on that referral are
+     marked `skipped` (B-4). Every build loads open follow-ups only, so they
+     simply disappear; an old build that still has one and answers it marks
+     it done without an error. Check-ins continue after a step-down or
+     transfer (still in care), so the practice can record the eventual
+     completion.
    - the referral's own outcome is filled in (Matt 2026-12-08: yes), only
      when `completed` is still empty (a final answer is never overwritten; a
      "still enrolled" answer is replaced), never the outcome or direction:
@@ -229,8 +232,8 @@ SELECT relrowsecurity FROM pg_class
   rule, the 365-day window, the aftercare move (D-3), the referral locks and
   removals, a handoff still readable after the partner is unlinked, and the
   rest of audit round 2.
-- `supabase/tests/audit_round3_fixes_test.sql` (pgTAP, 46): check-ins
-  skipped by a handoff, a "Still enrolled" answer keeping the discharge's
+- `supabase/tests/audit_round3_fixes_test.sql` (pgTAP, 49): check-ins
+  skipped by a completed discharge and kept open after a step-down, a "Still enrolled" answer keeping the discharge's
   completed answer, twins, the admitted lock, the list keeping referrals with
   discharge details, delete refusals and the workspace deletion, the
   remove_case_referral HINT, one email per removed manager.
@@ -243,16 +246,14 @@ SELECT relrowsecurity FROM pg_class
   still-enrolled outcome (never over a final answer).
 - Discharge type labels in Matt's words (2026-12-08).
 - Programs see initials only (audit round 2, D-1).
+- Check-ins continue after a step-down or transfer; a completed, AMA or
+  administrative discharge skips the open ones (audit round 3, B-4).
 
 ## Open questions for Matt
 
 - The 365-day windows on the program's list.
 - A placement needs "admitted" recorded and the partner linked to the listing.
   Placements recorded without either never show to the program.
-- A handoff skips the check-ins for every type, a step-down or transfer
-  included, so the practice never records completed for those through a
-  check-in (the discharge already left it empty and still enrolled). Say if
-  a step-down should keep its 30 and 90 day check-ins.
 - No email (see above).
 
 ## Labels (Matt, 2026-12-08)
@@ -288,7 +289,8 @@ DB fixer's change in 20261208180000.
 
 ## Audit round 3: the database side (20261208190000)
 
-- B-4: a handoff skips the placement's open check-ins; once a handoff exists
+- B-4: a handoff where the client left care skips the placement's open
+  check-ins (check-ins continue after a step-down or transfer); once a handoff exists
   a check-in answer never empties `completed` (see "What happens when a
   handoff is sent").
 - A-3: twins to the same listing do not keep the case in placed.

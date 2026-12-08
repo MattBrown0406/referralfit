@@ -2,9 +2,13 @@
 -- Every function redefined here is a copy of its newest definition
 -- (20261208180000) with only the fix changed.
 --
---   B-4 (server) A discharge handoff ends the placement's 7, 30 and 90 day
---       check-ins: discharge_deliver marks the open ones skipped (every build
---       loads open steps only, so they are simply gone). Once a handoff
+--   B-4 (server) A discharge handoff where the client left care (completed,
+--       against advice, administrative) ends the placement's 7, 30 and 90
+--       day check-ins: discharge_deliver marks the open ones skipped (every
+--       build loads open steps only, so they are simply gone). After a
+--       step-down or transfer the client is still in care, so the check-ins
+--       stay open and the practice can record the eventual completion
+--       (Matt, 2026-12-08). Once a handoff
 --       exists, a check-in answer that sends completed = null (the "Still
 --       enrolled" answer, from a check-in the device still had) keeps the
 --       completed answer, its date and still_enrolled as they were, silently:
@@ -51,7 +55,8 @@ BEGIN;
 -- ===========================================================================
 
 -- Same as 20261208180000, except (B-4) the open 7, 30 and 90 day check-ins
--- on the referral are skipped (as a closed case skips its steps), and (A-3)
+-- on the referral are skipped (as a closed case skips its steps) when the
+-- client left care (not after a step-down or transfer), and (A-3)
 -- another placement on the case to the same Directory listing does not keep
 -- the case in placed.
 CREATE OR REPLACE FUNCTION public.discharge_deliver(p_case_id uuid, p_referral_id uuid, p_program text, p_type text, p_discharged_on date)
@@ -91,7 +96,8 @@ BEGIN
           p_referral_id, now());
   UPDATE public.follow_ups f
      SET status = 'skipped', completed_at = now(), snoozed_until = NULL
-   WHERE f.referral_id = p_referral_id AND f.kind = 'check_in' AND f.status = 'open';
+   WHERE f.referral_id = p_referral_id AND f.kind = 'check_in' AND f.status = 'open'
+     AND p_type NOT IN ('stepped_down', 'transferred');
   IF c.status = 'placed'
      AND p_type NOT IN ('stepped_down', 'transferred')
      AND NOT EXISTS (

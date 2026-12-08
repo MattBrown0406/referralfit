@@ -5,7 +5,7 @@
 -- This file is never pasted into production.
 
 BEGIN;
-SELECT plan(46);
+SELECT plan(49);
 
 -- Actors (all ids end in c3)
 --   o1 owner of practice A    so1 sole owner of practice S
@@ -53,7 +53,8 @@ VALUES ('c3c10000-0000-0000-0000-0000000000c3', 'c3010000-0000-0000-0000-0000000
        ('c3c30000-0000-0000-0000-0000000000c3', 'c3010000-0000-0000-0000-0000000000c3', 'OP', 'placed'),
        ('c3c40000-0000-0000-0000-0000000000c3', 'c3010000-0000-0000-0000-0000000000c3', 'PL', 'placed'),
        ('c3c50000-0000-0000-0000-0000000000c3', 'c3010000-0000-0000-0000-0000000000c3', 'FR', 'engaged'),
-       ('c3c60000-0000-0000-0000-0000000000c3', 'c3070000-0000-0000-0000-0000000000c3', 'S1', 'placed');
+       ('c3c60000-0000-0000-0000-0000000000c3', 'c3070000-0000-0000-0000-0000000000c3', 'S1', 'placed'),
+       ('c3c70000-0000-0000-0000-0000000000c3', 'c3010000-0000-0000-0000-0000000000c3', 'SD', 'placed');
 
 CREATE FUNCTION pg_temp.ref(p_id text, p_owner text, p_partner text, p_case text, p_outcome text, p_admitted boolean,
                             p_admitted_on date, p_completed boolean)
@@ -75,6 +76,7 @@ SELECT pg_temp.ref('50000', '1', '4', '5', 'Placed', true, current_date - 40, tr
 SELECT pg_temp.ref('51000', '1', '4', '5', 'Introduced', NULL, NULL, NULL);
 SELECT pg_temp.ref('52000', '1', '4', '5', 'Pending', NULL, NULL, NULL);
 SELECT pg_temp.ref('60000', '7', '5', '6', 'Placed', true, current_date - 5, NULL);
+SELECT pg_temp.ref('70000', '1', '1', '7', 'Pending', NULL, NULL, NULL);
 UPDATE public.referrals SET packet_sent_at = now() WHERE id = 'c3a52000-0000-0000-0000-0000000000c3';
 
 -- A discharge handoff, of a type.
@@ -140,13 +142,28 @@ RESET ROLE;
 SELECT is((SELECT array_agg(row(check_in_days, status, completed_at IS NOT NULL)::text ORDER BY check_in_days) FROM public.follow_ups
             WHERE referral_id = 'c3a10000-0000-0000-0000-0000000000c3' AND kind = 'check_in'),
           ARRAY[row(7, 'skipped', true)::text, row(30, 'skipped', true)::text, row(90, 'skipped', true)::text],
-          'B-4: the open check-ins on that referral are skipped');
+          'B-4: a completed discharge skips the open check-ins on that referral');
 SELECT is((SELECT count(*)::int FROM public.follow_ups
             WHERE case_id = 'c3c10000-0000-0000-0000-0000000000c3' AND status = 'open'),
           1, 'the one open step on the case is the call about the aftercare plan');
 SELECT is((SELECT count(*)::int FROM public.follow_ups WHERE referral_id = 'c3a10000-0000-0000-0000-0000000000c3' AND status = 'open'),
           0, 'nothing open is left on the referral (every build loads open steps only)');
 SELECT is(pg_temp.outcome('10000'), row(true, current_date, false)::text, 'the discharge filled in completed');
+
+-- After a step-down the client is still in care: the check-ins stay open.
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', 'c3010000-0000-0000-0000-0000000000c3', true);
+SELECT is(public.record_placement_outcome('c3a70000-0000-0000-0000-0000000000c3',
+            jsonb_build_object('admitted', true, 'admitted_on', (current_date - 3)::text, 'outcome', 'Placed'), NULL),
+          3, 'another admission gets its three check-ins');
+SELECT set_config('request.jwt.claim.sub', 'c3020000-0000-0000-0000-0000000000c3', true);
+SELECT lives_ok($$ SELECT public.send_discharge_handoff('c3a70000-0000-0000-0000-0000000000c3', pg_temp.ho('stepped_down')) $$,
+                'Cedar House sends a step-down');
+RESET ROLE;
+SELECT is((SELECT array_agg(row(check_in_days, status)::text ORDER BY check_in_days) FROM public.follow_ups
+            WHERE referral_id = 'c3a70000-0000-0000-0000-0000000000c3' AND kind = 'check_in'),
+          ARRAY[row(7, 'open')::text, row(30, 'open')::text, row(90, 'open')::text],
+          'B-4: check-ins continue after a step-down (the practice can still record the completion)');
 SELECT set_config('test.ci7', id::text, true) FROM public.follow_ups
  WHERE referral_id = 'c3a10000-0000-0000-0000-0000000000c3' AND check_in_days = 7;
 
