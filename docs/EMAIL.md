@@ -14,7 +14,7 @@ domain:
 | `program_invite` | a program's own address (it may have no account) | a practice invites a partner program to claim its listing (`20261128130000`, `docs/PROGRAM_INVITES.md`) | on, with its own "Don't email me again" for that address |
 | `program_claim_code` | the address at the program a person gave | they ask to manage a listing and prove the address with a one-time code | on, with the same opt-out |
 | `staff_invite` | the address a program's Director typed | the Director emails a staff invitation (`20261208180000`, `docs/PROGRAM_STAFF_ROLES.md`); the join link is made when it sends, so it never waits in the outbox | on, with the program opt-out (stop link; replies reach ReferralFit) |
-| `staff_removed` | each removed program staff member's account email | ReferralFit removes the program's manager (`remove_program_manager`): "Your ReferralFit access to [Program] has ended" | always (account email, no unsubscribe) |
+| `staff_removed` | each removed program staff member's account email | ReferralFit removes the program's manager (`remove_program_manager`): "Your ReferralFit access to [Program] has ended" | always (account email, no unsubscribe); not to an account or address that gets a `claim_decision` in the same removal |
 
 The program emails (`program_invite`, `program_claim_code`, `staff_invite`) go to an address, not an account, so they do not use
 `email_preferences`. Each carries a stop token for that one address

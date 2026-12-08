@@ -26,9 +26,13 @@ not through this anchor, so a sent handoff stays readable after the partner
 is unlinked or the referral changes (audit round 2, D-2).
 
 A referral with discharge details (a handoff or a planned date) cannot be
-removed from the case, and its direction and outcome are locked (see
-docs/CASE_REFERRALS.md). Only a direct delete of the referral row still
-cascades the plan, the handoff and its notes away.
+removed from the case, and its direction, outcome and admit answer are locked
+(see docs/CASE_REFERRALS.md). It cannot be deleted either, directly or by
+deleting its partner; only the sole owner's account deletion (the whole
+workspace) takes the plan, the handoff and its notes away (audit round 3,
+A-5). `discharge_placements` keeps a referral with discharge details even if
+its admit answer or outcome no longer qualifies (A-4); the 365-day windows
+still apply.
 
 The program sees the practice's name, the client's initials (made on the
 server from the practice's label: up to three words before the first dash,
@@ -70,7 +74,12 @@ have RLS on and no client grants at all).
      status-change entry ("placed -> aftercare (discharged from Cedar
      House)"). Not for a step-down or transfer (still in care), and not while
      another placement on the case, admitted on or after this one, has no
-     handoff yet (D-3). Any other status is left alone.
+     handoff yet (D-3). Another referral on the case to the same listing (a
+     twin) does not count (A-3). Any other status is left alone.
+   - the placement's open 7, 30 and 90 day check-ins on that referral are
+     marked `skipped` (B-4, every type of discharge). Every build loads open
+     follow-ups only, so they simply disappear; an old build that still has
+     one and answers it marks it done without an error.
    - the referral's own outcome is filled in (Matt 2026-12-08: yes), only
      when `completed` is still empty (a final answer is never overwritten; a
      "still enrolled" answer is replaced), never the outcome or direction:
@@ -78,7 +87,12 @@ have RLS on and no client grants at all).
      date, `still_enrolled` false; AMA or administrative: `completed` false,
      `still_enrolled` false; stepped down or transferred: `still_enrolled`
      true. No extra timeline line. The app should reload the case's
-     referrals (and status) when a handoff arrives.
+     referrals (and status) when a handoff arrives. Once a handoff exists, a
+     later write that clears `completed` (the "Still enrolled" check-in
+     answer sends `completed: null`) keeps `completed`, `completed_on` and
+     `still_enrolled` as they were, silently (trigger
+     `referrals_keep_discharge_outcome`); the rest of that write (note,
+     stars, check-in time) is saved. A yes can still change to a no.
    - a follow-up "Call the family about the aftercare plan", due the practice
      owner's next local day, unassigned, so it belongs to the case's assignee
      under the Today "Mine" rule (and the existing assigned-to-me push does not
@@ -99,7 +113,8 @@ only update allowed is the receipt (set once) and links being cleared when a
 user or listing is deleted. Corrections are notes
 (`add_discharge_handoff_note`), which add a timeline entry and push with the
 same kind. Notes cannot be changed either. The only delete allowed is the
-cascade when the practice deletes the referral.
+cascade when the sole owner deletes the account and its workspace (the
+referral itself cannot be deleted otherwise, 20261208190000).
 
 ### Planned discharge date
 
@@ -203,17 +218,22 @@ SELECT relrowsecurity FROM pg_class
 
 ## Tests
 
-- `supabase/tests/discharge_handoffs_test.sql` (pgTAP, 72): grants, the kind,
+- `supabase/tests/discharge_handoffs_test.sql` (pgTAP, 73): grants, the kind,
   Marketing and other programs and practices refused, only the placed-with
   program can send, validation, delivery (status move, timeline, follow-up,
   push to the assignee only, generic copy), replay and second send, append-only
   (update and delete), acknowledgement, notes, an unassigned closed case, the
-  outcome read, cascade on referral delete.
+  outcome read, a referral delete refused, the cascade when the workspace goes.
 - `supabase/tests/audit_round2_fixes_test.sql` (pgTAP, 124 in all): initials
   for programs, each discharge type's outcome fill and the no-overwrite
   rule, the 365-day window, the aftercare move (D-3), the referral locks and
   removals, a handoff still readable after the partner is unlinked, and the
   rest of audit round 2.
+- `supabase/tests/audit_round3_fixes_test.sql` (pgTAP, 46): check-ins
+  skipped by a handoff, a "Still enrolled" answer keeping the discharge's
+  completed answer, twins, the admitted lock, the list keeping referrals with
+  discharge details, delete refusals and the workspace deletion, the
+  remove_case_referral HINT, one email per removed manager.
 - `scripts/discharge-test.mjs` (in `npm test`): the app and portal rules, the
   wiring, the migration's paste rules and grants.
 
@@ -229,8 +249,10 @@ SELECT relrowsecurity FROM pg_class
 - The 365-day windows on the program's list.
 - A placement needs "admitted" recorded and the partner linked to the listing.
   Placements recorded without either never show to the program.
-- Deleting the referral row directly (not through the app's remove, which
-  now refuses) still deletes the handoff.
+- A handoff skips the check-ins for every type, a step-down or transfer
+  included, so the practice never records completed for those through a
+  check-in (the discharge already left it empty and still enrolled). Say if
+  a step-down should keep its 30 and 90 day check-ins.
 - No email (see above).
 
 ## Labels (Matt, 2026-12-08)
@@ -263,3 +285,27 @@ DB fixer's change in 20261208180000.
   is tied to it").
 - Programs see initials only (server, D-1). The app's label hints now say so
   instead of "only you see this".
+
+## Audit round 3: the database side (20261208190000)
+
+- B-4: a handoff skips the placement's open check-ins; once a handoff exists
+  a check-in answer never empties `completed` (see "What happens when a
+  handoff is sent").
+- A-3: twins to the same listing do not keep the case in placed.
+- A-4: `referrals_placement_lock` now runs on `UPDATE OF direction, outcome,
+  admitted` and refuses admitted to no or unknown on a referral with
+  discharge details: "A program sent discharge details for this referral, so
+  it stays recorded as admitted." (22023, HINT `discharge`). Old builds only
+  hit it with the admit answer "not admitted" after a program set a planned
+  date or sent the handoff.
+- A-5: trigger `referrals_keep_discharge_on_delete` (BEFORE DELETE on
+  `referrals`) refuses: "A program sent discharge details for this referral,
+  so it stays on the case." (22023, HINT `discharge`), unless
+  `referralfit.workspace_delete` is `on` for the transaction (set only by
+  `delete_own_account` for a sole owner). Other paths that delete referrals:
+  `remove_case_referral` already refuses these; `sample_delete_rows` only
+  deletes sample rows, which never have discharge details;
+  `org_merge_linked_partner_copies` moves referrals before deleting a partner
+  copy; deleting a case or an account never deletes a referral (the links are
+  set to null). No build deletes a referral or a partner directly.
+- Deploy: the migration applies on merge; nothing else to deploy.
