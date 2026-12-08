@@ -375,7 +375,9 @@ SELECT is(
   ARRAY[true, true, false],
   'the bed check-in is for the Director and Admissions'
 );
+SELECT set_config('referralfit.beds_rpc', 'on', true);
 UPDATE public.global_partners SET beds_updated_at = now() - interval '9 days' WHERE id = 'e1000000-0000-0000-0000-0000000001f7';
+SELECT set_config('referralfit.beds_rpc', '', true);
 SELECT lives_ok($$ SELECT public.notify_bed_reminders() $$, 'the weekly bed reminders run');
 SELECT is(
   (SELECT string_agg(user_id::text, ',' ORDER BY user_id::text) FROM public.email_outbox
