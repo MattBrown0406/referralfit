@@ -43,6 +43,7 @@ referral in the period, most sent first:
 | `still_in_care`, `completed`, `stepped_down`, `left_early`, `unknown_outcome` | each admitted referral in exactly one of these (they add up to `admitted`) |
 | `program_reported` | admitted referrals whose bucket came from the program's discharge handoff |
 | `last_referred_on` | the latest referral date in the period |
+| `program_sends_discharges` | (audit round 2, last column) true when the linked listing has a Director or Admissions account in ReferralFit, so the program can send discharges |
 
 It returns no client label, case id or referral id. Sample partners,
 referrals and cases are left out (as on the Business dashboard). Inbound
@@ -63,13 +64,17 @@ First match wins:
    **completed**; completed = no ("left before completing") is **left
    early**; still enrolled with a check-in in the last 120 days is **still
    in care**.
-3. **A Directory-linked program, admitted on or after 2026-12-08** (when
-   programs could first send discharges) **and in the last 120 days**, with
-   nothing recorded: **still in care** (the program has not sent the
-   discharge yet).
+3. **A Directory-linked program that can send discharges** (its listing
+   has a Director or Admissions account in ReferralFit), **a referral made
+   from a case** (the program's list is built from case referrals),
+   **admitted on or after 2026-12-08** (when programs could first send
+   discharges) **and in the last 120 days**, with nothing recorded: **still
+   in care** (the program has not sent the discharge yet). Before audit
+   round 2 (D-5) this assumed any linked program could send.
 4. Otherwise **not known**: admitted before programs could send discharges
    with no check-in answer, no handoff 120 days after admission, a stale
-   still-enrolled check-in, or a program not linked to a listing with no
+   still-enrolled check-in, a program not linked to a listing, or a linked
+   program with nobody in ReferralFit who can send a discharge, with no
    check-in answer.
 
 The admission day is `admitted_on`, else the referral date.
@@ -138,6 +143,17 @@ summary); this report adds the discharge side they cannot see.
 New function only. No table, column or existing function changes. App 1.5.0
 and 1.6.0 and the current portal never call it and see nothing new.
 
+Audit round 2 dropped and recreated it with the new last column
+`program_sends_discharges` (1.7 only, never shipped). A discharge handoff now
+also fills in the referral's completed / still-enrolled outcome
+(docs/DISCHARGE_HANDOFFS.md); the handoff already wins in rule 1, so nothing
+counts twice.
+
+The app's source line should follow the new column: when the program is
+linked but `program_sends_discharges` is false, say the figures come from
+the practice's own check-ins only (for example "This program does not send
+discharges in ReferralFit yet: from your check-ins only.").
+
 ## Deploy order
 
 1. Merge (the migration applies on merge).
@@ -156,6 +172,10 @@ Expected: `members_ok = true`, `anon_ok = false`.
 
 ## Tests
 
+* `supabase/tests/audit_round2_fixes_test.sql` section 5: no account at
+  the program means not known, a Director makes the case referral still in
+  care (the one without a case stays not known), every placement counted
+  once.
 * `supabase/tests/placement_outcome_reports_test.sql` (22): grants; every
   bucket including each discharge type (completed, stepped down,
   transferred, against advice, administrative); check-in completion and

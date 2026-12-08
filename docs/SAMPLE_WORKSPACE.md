@@ -37,7 +37,7 @@ new practices get sample rows with no badge and no Remove button.
 | 5 cases, at 5 stages | Whitaker (inquiry), Tran (consult), Bell (deciding), Rivera (intervention), Okafor (placed). Each has a contact and a short timeline. |
 | 7 follow-ups | 2 due today, 1 overdue, 4 ahead (one is a 30-day outcome check-in, one belongs to a program and no case). |
 | 4 referrals | One placed, with its outcome (admitted, family experience 5), one pending, two inbound. |
-| 1 saved match | The Tran case. It ranks two sample programs: one in network, one out of network. |
+| 1 saved match | The Tran case. It ranks two sample programs: one in network, one out of network. The match searches away from home (location preference "Away from home"), since the strict state rule would otherwise leave one Oregon program (audit round 2 R7, 20261208180000, which also updates existing sample workspaces still on the old match). |
 | Benefits | The Tran family's plan and two programs' answers about it. |
 | Stay in touch | Two programs are past their rhythm, so Today lists them. |
 

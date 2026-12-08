@@ -105,6 +105,10 @@ as an author on the practice's rows. So it is an ordinary lead:
   left the Directory and is not a partner gets no button.
 - Inbound referrals never change matching or ranking (matching never reads
   inbound or outbound counts).
+- The logged referral's client label is the case title's initials ("M.F."),
+  not the title (audit round 2, 20261208180000; rows logged before keep the
+  title). Its direction cannot be changed to Referred to
+  (docs/CASE_REFERRALS.md).
 
 ## Milestones (derived, never entered by hand)
 

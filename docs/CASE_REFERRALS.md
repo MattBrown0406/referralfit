@@ -63,6 +63,46 @@ database (org scoping), not by the UI.
 - **Usage.** A saved add counts `referral_logged` (docs/USAGE_COUNTS.md). An
   edit or a removal counts nothing.
 
+## Audit round 2 (migration 20261208180000_audit_round2_fixes.sql)
+
+- **More removals are refused** (`remove_case_referral`, 22023, `HINT` in
+  brackets):
+  - a program sent discharge details (a handoff or a planned discharge date):
+    "A program sent discharge details for this referral, so it stays on the
+    case." (`discharge`). Removing it would have cascaded the handoff away.
+  - an outbound Placed referral to a partner linked to a Directory listing
+    (the program can see it as its client): "The program sees this placement
+    in ReferralFit, so it stays on the case. Change its outcome first if it
+    was not a placement." (`placed`).
+  - the existing placement-record message is unchanged.
+- **Direction and outcome are locked on the server** (trigger
+  `referrals_placement_lock`, BEFORE UPDATE OF direction, outcome on
+  `referrals`; the app writes referrals straight through PostgREST, so a
+  trigger covers every path, old builds included). 22023:
+  - discharge rows exist: "A program sent discharge details for this
+    referral, so its direction and outcome stay as they are." (`discharge`)
+  - placement record (match, packet, admit answer, any follow-up, a match
+    profile): "This referral is part of the placement record (a packet, an
+    assignment or an admit check), so its direction and outcome stay as they
+    are." (`placement_record`)
+  - Referred by to Referred to on any row: "Referred by cannot be changed to
+    Referred to. Remove the link and add the partner again as Referred to."
+    (`direction`). Inbound rows carry the case title from older writers.
+  - Setting the outcome to Placed is always allowed (the admit answer, as on
+    1.5 and 1.6). Notes and other columns change freely.
+  - `referral_has_discharge(uuid) RETURNS boolean` (authenticated) lets the
+    app show the lock before the user tries.
+- **Lead source on removal (R4).** Removing a Referred by link that set the
+  lead source puts it back to Unspecified (and clears the detail it filled)
+  when the case still holds exactly what the link set and no other Referred by
+  link remains. The timeline line then ends "(lead source set back to
+  Unspecified)". A source someone chose is never changed. The RPC still
+  returns `'removed'` / `'missing'`; the app should reload the case after a
+  removal.
+- **Client label.** Both inbound writers (`program_referrals_log_inbound`,
+  `log_program_referral`) now store initials, not the case title, on new
+  rows. See docs/DISCHARGE_HANDOFFS.md for what programs read.
+
 ## Database
 
 Migration `supabase/migrations/20261208150000_case_referral_links.sql`. No
@@ -120,9 +160,10 @@ the card back with the usual error.
 
 ## Open for Matt
 
-- The existing trigger `program_referrals_log_inbound` (migration
-  20261108180000) puts the case title, which can be a family name, into
-  `client_label`. Not changed here.
+- Done in audit round 2: `program_referrals_log_inbound` and
+  `log_program_referral` store initials, not the case title, on new rows.
+  Old rows keep the title; programs only ever read initials.
 - That trigger logs inbound referrals as Pending; this sheet starts
   "Referred by" at Introduced. Pick one if they should match.
-- Whether locked (placement) referrals should be unlinkable from a case.
+- Whether locked (placement) referrals should be unlinkable from a case
+  (still no; audit round 2 widened the lock).

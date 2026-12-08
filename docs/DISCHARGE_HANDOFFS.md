@@ -19,12 +19,22 @@ practice has, on its own case:
 - marked admitted (`referrals.admitted IS TRUE`, or older rows with
   `admitted IS NULL AND outcome = 'Placed'`).
 
-`discharge_placements(listing, org)` is that one definition; every read and
-write goes through it. If the practice deletes the referral, the plan, the
-handoff and its notes go with it (cascade).
+`discharge_placements(listing, org)` is that one definition; every program
+read and write goes through it. The practice side (`list_case_discharges`,
+`acknowledge_discharge_handoff`) reads by the referral's workspace and case,
+not through this anchor, so a sent handoff stays readable after the partner
+is unlinked or the referral changes (audit round 2, D-2).
 
-The program sees the practice's name and the case's client label, the referral
-and admit dates. It never sees the case id or anything else on the case.
+A referral with discharge details (a handoff or a planned date) cannot be
+removed from the case, and its direction and outcome are locked (see
+docs/CASE_REFERRALS.md). Only a direct delete of the referral row still
+cascades the plan, the handoff and its notes away.
+
+The program sees the practice's name, the client's initials (made on the
+server from the practice's label: up to three words before the first dash,
+comma or bracket, small words left out, "M.F."), the referral and admit
+dates. It never sees the practice's label, the case id or anything else on
+the case (audit round 2, D-1).
 
 ## Who can do what
 
@@ -46,17 +56,29 @@ have RLS on and no client grants at all).
 1. Checks the caller is a Director or Admissions of the listing the client was
    placed with, and the release attestation is true (stores who and when).
 2. Validates: discharge date (no later than tomorrow, no more than a year ago),
-   type (completed / stepped down / transferred / left against advice /
-   administrative), aftercare plan (required), next level of care and where
+   type (successful completion / stepped down to another level of care /
+   transferred / left against medical advice (AMA) / administrative
+   discharge, Matt 2026-12-08), aftercare plan (required), next level of care and where
    (optional; an optional active Directory listing), up to 6 follow-up
    appointments (date and who), recommendations for the family, a contact name
    and phone.
 3. On the practice's case:
-   - a timeline entry: "Discharge handoff from Cedar House: completed the
-     program, Dec 8, 2026. The aftercare plan is on the case file."
-   - if the case is `placed`, it moves to `aftercare` with a status-change
-     entry ("placed -> aftercare (discharged from Cedar House)"). Any other
-     status is left alone.
+   - a timeline entry: "Discharge handoff from Cedar House: successful
+     completion, Dec 8, 2026. The aftercare plan is on the case file."
+   - if the case is `placed` and the client left care (successful
+     completion, AMA, administrative), it moves to `aftercare` with a
+     status-change entry ("placed -> aftercare (discharged from Cedar
+     House)"). Not for a step-down or transfer (still in care), and not while
+     another placement on the case, admitted on or after this one, has no
+     handoff yet (D-3). Any other status is left alone.
+   - the referral's own outcome is filled in (Matt 2026-12-08: yes), only
+     when `completed` is still empty (a final answer is never overwritten; a
+     "still enrolled" answer is replaced), never the outcome or direction:
+     successful completion: `completed` true, `completed_on` the discharge
+     date, `still_enrolled` false; AMA or administrative: `completed` false,
+     `still_enrolled` false; stepped down or transferred: `still_enrolled`
+     true. No extra timeline line. The app should reload the case's
+     referrals (and status) when a handoff arrives.
    - a follow-up "Call the family about the aftercare plan", due the practice
      owner's next local day, unassigned, so it belongs to the case's assignee
      under the Today "Mine" rule (and the existing assigned-to-me push does not
@@ -115,14 +137,24 @@ Outcome reports:
 
 | RPC | Returns |
 | --- | --- |
-| `placement_discharge_outcomes()` | practice_org_id, practice_name, global_partner_id, program_name, referral_id, case_id, referred_on, admitted_on, planned_discharge_on, discharged_on, discharge_type, next_level_of_care, handoff_sent_at, received_at |
+| `placement_discharge_outcomes()` (service role only since audit round 2, D-4) | practice_org_id, practice_name, global_partner_id, program_name, referral_id, case_id, referred_on, admitted_on, planned_discharge_on, discharged_on, discharge_type, next_level_of_care, handoff_sent_at, received_at |
 
-A practice member sees its own placements (with case_id). Program `clients`
-staff see their listing's placements from every practice (case_id null). The
-service role sees everything. Later outcome reports should read this instead of
+The service role sees everything. It is no longer granted to signed-in users
+(nothing called it, and it reached every placement ever made with a
+listing). Later outcome reports should read this instead of
 the tables.
 
-`discharge_type_label(text)` gives the plain label for a type.
+`discharge_type_label(text)` gives the plain label for a type: completed
+"successful completion", stepped_down "stepped down to another level of
+care", transferred "transferred", ama "left against medical advice (AMA)",
+administrative "administrative discharge". The portal and app use
+"Successful completion", "Stepped down to another level of care",
+"Transferred", "AMA (left against medical advice)", "Administrative
+discharge".
+
+`send_discharge_handoff` and the program's other calls use the same 365-day
+window as the list (D-4): a placement admitted more than a year ago with no
+handoff is "not on your list" (P0002).
 
 ## Old builds and the old portal
 
@@ -177,17 +209,26 @@ SELECT relrowsecurity FROM pg_class
   push to the assignee only, generic copy), replay and second send, append-only
   (update and delete), acknowledgement, notes, an unassigned closed case, the
   outcome read, cascade on referral delete.
+- `supabase/tests/audit_round2_fixes_test.sql` (pgTAP, 124 in all): initials
+  for programs, each discharge type's outcome fill and the no-overwrite
+  rule, the 365-day window, the aftercare move (D-3), the referral locks and
+  removals, a handoff still readable after the partner is unlinked, and the
+  rest of audit round 2.
 - `scripts/discharge-test.mjs` (in `npm test`): the app and portal rules, the
   wiring, the migration's paste rules and grants.
 
+## Decisions
+
+- Matt 2026-12-08: yes, a discharge fills in the practice's completed /
+  still-enrolled outcome (never over a final answer).
+- Discharge type labels in Matt's words (2026-12-08).
+- Programs see initials only (audit round 2, D-1).
+
 ## Open questions for Matt
 
-- The program sees the case's client label (the practice's own name for the
-  case). Is that fine, or should it be initials only?
 - The 365-day windows on the program's list.
 - A placement needs "admitted" recorded and the partner linked to the listing.
   Placements recorded without either never show to the program.
-- Discharge does not fill in the referral's completed / still-enrolled outcome
-  fields. Should it?
-- Deleting the referral deletes the handoff.
+- Deleting the referral row directly (not through the app's remove, which
+  now refuses) still deletes the handoff.
 - No email (see above).
