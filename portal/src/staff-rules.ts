@@ -18,7 +18,7 @@ export const ROLE_LABELS: Record<StaffRole, string> = {
 export const ROLE_HELP: Record<StaffRole, string> = {
   director: 'Everything, including staff.',
   admissions: 'Placement requests, referrals and beds. Sees client and family details.',
-  marketing: 'The listing and referral counts. Never sees client or family details.',
+  marketing: 'The listing, beds and referral counts. Never sees client or family details.',
 };
 
 export type CenterAccess = {

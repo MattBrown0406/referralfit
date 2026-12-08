@@ -13,9 +13,10 @@ import {
 import { supabase } from './supabase';
 
 // "Staff" (Directors only): who works on this program's listing in
-// ReferralFit, their roles, and one-time invitation links
-// (migration 20261208110000_program_staff_roles.sql). The database checks
-// every call; a program always keeps at least one Director.
+// ReferralFit, their roles, and one-time invitations: emailed by ReferralFit
+// or a link the Director sends (migrations 20261208110000_program_staff_roles.sql
+// and 20261208180000_audit_round2_fixes.sql). The database checks every call
+// and the email limits; a program always keeps at least one Director.
 
 type Props = {
   listingName: string;
@@ -26,7 +27,16 @@ type Props = {
 };
 
 type StaffRow = { user_id: string; email: string; role: StaffRole; joined_at: string; is_me: boolean };
-type InviteRow = { invite_id: string; role: StaffRole; label: string; expires_at: string; created_by_email: string };
+type InviteRow = {
+  invite_id: string;
+  role: StaffRole;
+  label: string;
+  expires_at: string;
+  created_by_email: string;
+  // Emailed invitations only (absent before migration 20261208180000).
+  email?: string | null;
+  email_failure?: string | null;
+};
 type NewLink = { role: StaffRole; link: string };
 
 export default function Staff({ listingName, onNotice, onError, onOwnAccessChanged }: Props) {
@@ -34,6 +44,7 @@ export default function Staff({ listingName, onNotice, onError, onOwnAccessChang
   const [invites, setInvites] = useState<InviteRow[]>([]);
   const [role, setRole] = useState<StaffRole>('admissions');
   const [label, setLabel] = useState('');
+  const [email, setEmail] = useState('');
   const [newLink, setNewLink] = useState<NewLink | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -105,13 +116,38 @@ export default function Staff({ listingName, onNotice, onError, onOwnAccessChang
     setBusy(true);
     onError('');
     setNewLink(null);
+    const address = email.trim();
     try {
+      if (address) {
+        const { error } = await supabase.rpc('create_center_staff_invite_email', { p_role: role, p_label: label.trim(), p_email: address });
+        if (error) throw error;
+        onNotice(`Invitation sent to ${address}`);
+        setLabel('');
+        setEmail('');
+        await load();
+        return;
+      }
       const { data, error } = await supabase.rpc('create_center_staff_invite', { p_role: role, p_label: label.trim() });
       if (error) throw error;
       const row = (Array.isArray(data) ? data[0] : data) as { token?: string } | null;
       if (!row?.token) throw new Error('The invitation was not created. Try again.');
       setNewLink({ role, link: staffInviteLink(window.location.origin, row.token) });
       setLabel('');
+      await load();
+    } catch (failure) {
+      onError((failure as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function sendAgain(row: InviteRow) {
+    setBusy(true);
+    onError('');
+    try {
+      const { data, error } = await supabase.rpc('resend_center_staff_invite', { p_invite_id: row.invite_id });
+      if (error) throw error;
+      onNotice(data === false ? `The invitation to ${row.email} is already on its way.` : `Invitation sent to ${row.email}`);
       await load();
     } catch (failure) {
       onError((failure as Error).message);
@@ -137,8 +173,8 @@ export default function Staff({ listingName, onNotice, onError, onOwnAccessChang
       <h2>Staff</h2>
       <p className="help">
         People who work on {listingName} in ReferralFit. Admissions sees placement requests, referrals and
-        beds, with client and family details. Marketing edits the listing and sees referral counts, never
-        client or family details. Directors can do everything. There is always at least one Director.
+        beds, with client and family details. Marketing edits the listing, confirms beds and sees referral
+        counts, never client or family details. Directors can do everything. There is always at least one Director.
       </p>
       <ul className="staff-list">
         {staff.map((row) => {
@@ -171,8 +207,9 @@ export default function Staff({ listingName, onNotice, onError, onOwnAccessChang
       <form className="claim-request-form" onSubmit={createInvite}>
         <h3>Invite someone</h3>
         <p className="help">
-          You get a link to send them yourself, by text or email. It works once, for 7 days. They sign in
-          or create an account, and join with the role you chose.
+          Enter their email and ReferralFit emails them the link. Or leave it empty to get a link to send
+          yourself, by text or email. It works once, for 7 days. They sign in or create an account, and join
+          with the role you chose.
         </p>
         <label>Role</label>
         <select value={role} onChange={(e) => setRole(e.target.value as StaffRole)}>
@@ -180,8 +217,10 @@ export default function Staff({ listingName, onNotice, onError, onOwnAccessChang
         </select>
         <label>Who it is for (optional, only you see it)</label>
         <input value={label} maxLength={80} placeholder="For example: Ana, admissions" onChange={(e) => setLabel(e.target.value)} />
+        <label>Their email (optional)</label>
+        <input type="email" value={email} maxLength={254} placeholder="name@program.com" autoComplete="off" onChange={(e) => setEmail(e.target.value)} />
         <div className="actions">
-          <button type="submit" disabled={busy}>{busy ? 'Working' : 'Make invitation link'}</button>
+          <button type="submit" disabled={busy}>{busy ? 'Working' : email.trim() ? 'Email the invitation' : 'Make invitation link'}</button>
         </div>
       </form>
 
@@ -205,16 +244,28 @@ export default function Staff({ listingName, onNotice, onError, onOwnAccessChang
               <li key={row.invite_id}>
                 <span className="request-main">
                   <b>{ROLE_LABELS[row.role]}{row.label ? `: ${row.label}` : ''}</b>
-                  <small>{[expiresText(row.expires_at), row.created_by_email ? `made by ${row.created_by_email}` : ''].filter(Boolean).join(' · ')}</small>
+                  <small>{[
+                    row.email ? `emailed to ${row.email}` : '',
+                    row.email && row.email_failure ? 'the email did not arrive' : '',
+                    expiresText(row.expires_at),
+                    row.created_by_email ? `made by ${row.created_by_email}` : '',
+                  ].filter(Boolean).join(' · ')}</small>
                 </span>
-                <button
-                  type="button"
-                  className="ghost small"
-                  disabled={busy}
-                  onClick={() => void run(async () => supabase.rpc('revoke_center_staff_invite', { p_invite_id: row.invite_id }), 'Invitation cancelled.')}
-                >
-                  Cancel
-                </button>
+                <span className="staff-actions">
+                  {row.email ? (
+                    <button type="button" className="ghost small" disabled={busy} onClick={() => void sendAgain(row)}>
+                      Send again
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    className="ghost small"
+                    disabled={busy}
+                    onClick={() => void run(async () => supabase.rpc('revoke_center_staff_invite', { p_invite_id: row.invite_id }), 'Invitation cancelled.')}
+                  >
+                    Cancel
+                  </button>
+                </span>
               </li>
             ))}
           </ul>
