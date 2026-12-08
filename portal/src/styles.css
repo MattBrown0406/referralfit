@@ -288,3 +288,12 @@ button.fa-secondary { background: transparent; color: var(--ink); border: 1px so
 .invite p { margin: 8px 0 0; font-size: 14px; line-height: 1.5; }
 .claim-code input { font-size: 22px; letter-spacing: 2px; max-width: 220px; }
 button.linklike { background: none; border: 0; padding: 0; min-height: 0; color: var(--blue); font: inherit; text-decoration: underline; cursor: pointer; }
+
+/* Staff (src/Staff.tsx): Directors manage who works on the listing. */
+.staff-list { list-style: none; margin: 0 0 8px; padding: 0; }
+.staff-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); flex-wrap: wrap; }
+.staff-list .request-main { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+.staff-actions { display: flex; align-items: center; gap: 8px; }
+.staff-actions select { width: auto; }
+.staff-link input { margin-top: 10px; font-size: 13px; }
+.role-note { color: var(--gray); font-size: 13px; }

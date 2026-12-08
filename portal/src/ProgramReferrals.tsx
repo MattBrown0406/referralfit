@@ -31,6 +31,9 @@ import { type Coaching, coachingById, coachingLine } from './coaching-rules';
 type Props = {
   onNotice: (message: string) => void;
   onError: (message: string) => void;
+  // Marketing staff (20261208110000): the counts per interventionist only,
+  // never a family. The server refuses the rest to that role anyway.
+  countsOnly?: boolean;
 };
 
 function dateText(iso: string): string {
@@ -38,7 +41,7 @@ function dateText(iso: string): string {
   return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
-export default function ProgramReferrals({ onNotice, onError }: Props) {
+export default function ProgramReferrals({ onNotice, onError, countsOnly = false }: Props) {
   const [available, setAvailable] = useState<boolean | null>(null);
   const [referrals, setReferrals] = useState<ReferralRow[]>([]);
   const [stats, setStats] = useState<StatsRow[]>([]);
@@ -53,7 +56,7 @@ export default function ProgramReferrals({ onNotice, onError }: Props) {
 
   const load = useCallback(async () => {
     const [list, record] = await Promise.all([
-      supabase.rpc('list_program_referrals'),
+      countsOnly ? Promise.resolve({ data: [], error: null }) : supabase.rpc('list_program_referrals'),
       supabase.rpc('program_referral_stats'),
     ]);
     const failure = list.error || record.error;
@@ -67,7 +70,7 @@ export default function ProgramReferrals({ onNotice, onError }: Props) {
     setAvailable(true);
     setReferrals((Array.isArray(list.data) ? list.data : []) as ReferralRow[]);
     setStats((Array.isArray(record.data) ? record.data : []) as StatsRow[]);
-  }, [onError]);
+  }, [onError, countsOnly]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -131,6 +134,7 @@ export default function ProgramReferrals({ onNotice, onError }: Props) {
 
   return (
     <>
+      {countsOnly ? null : (<>
       <div className="card referrals">
         <h2>Refer a family to an interventionist</h2>
         <p className="help">
@@ -246,6 +250,7 @@ export default function ProgramReferrals({ onNotice, onError }: Props) {
           <p className="footnote">No referrals yet.</p>
         )}
       </div>
+      </>)}
 
       {stats.length ? (
         <div className="card referrals">
