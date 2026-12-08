@@ -35,6 +35,7 @@ transpileTo('src/data.ts', 'data.js');
 transpileTo('src/lib/beds.ts', 'lib/beds.js');
 transpileTo('src/lib/matching.ts', 'lib/matching.js');
 transpileTo('src/lib/directory-submission.ts', 'lib/directory-submission.js');
+transpileTo('src/lib/partner-import.ts', 'lib/partner-import.js');
 transpileTo('src/lib/packet.ts', 'lib/packet.js');
 
 const { buildFitReasons, buildPacket, labelLooksLikeFullName } = require(path.join(tmpDir, 'lib', 'packet.js'));
@@ -202,7 +203,7 @@ assert(buildPacket(profileInsurance, partnerA, reasonsA, 'partner').includes('- 
   const { scoreProgram, trackRecordPrior } = require(path.join(tmpDir, 'lib', 'matching.js'));
   const { packetFitInput } = require(path.join(tmpDir, 'lib', 'packet.js'));
   const awayCash = { ...awayProfile, insurance: 'Cash pay', therapies: [], mustHaveTherapies: [] };
-  for (const state of ['—', '', 'OREGON']) {
+  for (const state of ['—', '', 'OREG']) {
     const noState = { ...partnerA, state };
     const fit = packetFitInput(scoreProgram(awayCash, noState, undefined, trackRecordPrior({})), awayCash);
     assert.equal(fit.sameState, null);

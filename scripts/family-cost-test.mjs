@@ -39,7 +39,7 @@ function transpileTo(relSrc, outName) {
 
 mkdirSync(path.join(tmpDir, 'lib'), { recursive: true });
 transpileTo('src/data.ts', 'data.js');
-for (const name of ['beds', 'matching', 'insurance', 'directory-submission', 'family-cost', 'family-cost-form', 'packet', 'business', 'paging', 'outcomes']) {
+for (const name of ['beds', 'matching', 'insurance', 'directory-submission', 'partner-import', 'family-cost', 'family-cost-form', 'packet', 'business', 'paging', 'outcomes']) {
   transpileTo(`src/lib/${name}.ts`, `lib/${name}.js`);
 }
 // business.ts (parseWholeDollars) reaches Supabase at module load; stub only that.

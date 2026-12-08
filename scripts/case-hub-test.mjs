@@ -43,7 +43,7 @@ function transpileTo(relSrc, outName) {
 }
 
 transpileTo('src/data.ts', 'data.js');
-for (const name of ['beds', 'matching', 'directory-submission', 'integrity', 'errors', 'identifying-text', 'placement-requests', 'case-hub', 'share-result', 'case-fields', 'today', 'platform-copy']) transpileTo(`src/lib/${name}.ts`, `lib/${name}.js`);
+for (const name of ['beds', 'matching', 'directory-submission', 'partner-import', 'integrity', 'errors', 'identifying-text', 'placement-requests', 'case-hub', 'share-result', 'case-fields', 'today', 'platform-copy']) transpileTo(`src/lib/${name}.ts`, `lib/${name}.js`);
 const hub = require(path.join(tmpDir, 'lib', 'case-hub.js'));
 const shareResult = require(path.join(tmpDir, 'lib', 'share-result.js'));
 const caseFields = require(path.join(tmpDir, 'lib', 'case-fields.js'));
@@ -870,6 +870,23 @@ check('regional plans can be entered on a new case, and filtered by in the Direc
   assert.equal(data.stateCodeInText('Moved from Washington to Idaho'), 'WA', 'the first place named');
   assert.equal(data.stateCodeInText('Portland, Oregon'), 'OR');
   assert.equal(data.stateCodeInText('Lopez family, Texas'), 'TX');
+  // Audit round 2 (R2): abbreviations are not states. A code counts only
+  // where it reads as a place, and "Washington D.C." is DC.
+  assert.equal(data.stateCodeInText('DC from detox, now at sober living'), 'ANY', 'DC is a discharge here');
+  assert.equal(data.stateCodeInText("Son DC'd 12/1, MD says IOP"), 'ANY');
+  assert.equal(data.stateCodeInText('OK to call after 5. ID card on file'), 'ANY');
+  assert.equal(data.stateCodeInText('Was in OR for surgery'), 'ANY');
+  assert.equal(data.stateCodeInText('Spoke with mom, OK.'), 'ANY');
+  assert.equal(data.stateCodeInText('mom, MD'), 'ANY');
+  assert.equal(data.stateCodeInText('HI from mom'), 'ANY');
+  assert.equal(data.stateCodeInText('Family in Washington D.C.'), 'DC', 'not Washington state');
+  assert.equal(data.stateCodeInText('Family in Washington, DC'), 'DC');
+  assert.equal(data.stateCodeInText('Henderson family, D.C.'), 'DC');
+  assert.equal(data.stateCodeInText('Henderson, DC'), 'DC');
+  assert.equal(data.stateCodeInText('Portland, OR 97201'), 'OR');
+  assert.equal(data.stateCodeInText('Boise, ID'), 'ID');
+  assert.equal(data.stateCodeInText('Moved from TX last year'), 'TX');
+  assert.equal(data.stateCodeInText('Seattle, WA'), 'WA');
   const oregon = data.insuranceProvidersForState('OR');
   assert.ok(oregon.includes('Regence BlueCross BlueShield of Oregon'));
   assert.ok(!data.insuranceProvidersForState('ANY').some((plan) => /Regence/.test(plan)), 'with no state only the national plans are listed');

@@ -38,6 +38,7 @@ transpileTo('src/data.ts', 'data.js');
 transpileTo('src/lib/beds.ts', 'lib/beds.js');
 transpileTo('src/lib/matching.ts', 'lib/matching.js');
 transpileTo('src/lib/directory-submission.ts', 'lib/directory-submission.js');
+transpileTo('src/lib/partner-import.ts', 'lib/partner-import.js');
 
 const m = require(path.join(tmpDir, 'lib', 'matching.js'));
 const {
@@ -537,7 +538,7 @@ const ids = (ranked) => ranked.map((score) => score.partner.id);
   // confirmed out of state, and a packet line saying it was outside the
   // family's state.
   const prior = trackRecordPrior(noCards);
-  for (const state of ['—', '', 'OREGON', 'XX']) {
+  for (const state of ['—', '', 'OREG', 'XX']) {
     const unknownState = partner({ id: `unknown-${state}`, state, regions: ['Nationwide'] });
     for (const locationPreference of ['Away from home', 'Close to family']) {
       const scored = scoreProgram(profile({ state: 'OR', locationPreference }), unknownState, undefined, prior);
@@ -555,6 +556,21 @@ const ids = (ranked) => ranked.map((score) => score.partner.id);
   // The state is matched as a code, whatever its case or spacing.
   assert.equal(regionFitForPartner({ state: 'OR', locationPreference: 'Close to family' }, partner({ state: ' or ' })), true);
   assert.equal(scoreProgram(profile({ state: 'OR', locationPreference: 'Close to family' }), partner({ state: 'or' }), undefined, prior).components.location, 10);
+  // Audit round 2 (R6): a state's name typed before 1.7 reads as its code,
+  // and a territory is a known place, not "no state".
+  const { knownPartnerState, partnerStateToSave } = require(path.join(tmpDir, 'lib', 'matching.js'));
+  for (const typed of ['Oregon', 'oregon', 'OREGON', ' OR ', 'or.']) assert.equal(knownPartnerState({ state: typed }), 'OR', typed);
+  assert.equal(knownPartnerState({ state: 'PR' }), 'PR');
+  assert.equal(knownPartnerState({ state: 'Puerto Rico' }), 'PR');
+  assert.equal(knownPartnerState({ state: 'District of Columbia' }), 'DC');
+  for (const typed of ['—', '', 'XX', 'OREG']) assert.equal(knownPartnerState({ state: typed }), null, typed);
+  assert.equal(regionFitForPartner({ state: 'OR', locationPreference: 'Close to family' }, partner({ state: 'Oregon' })), true);
+  assert.equal(regionFitForPartner({ state: 'OR', locationPreference: 'Close to family' }, partner({ state: 'PR' })), false, 'a territory is another place');
+  assert.equal(partnerStateToSave('Oregon'), 'OR');
+  assert.equal(partnerStateToSave('oregon'), 'OR');
+  assert.equal(partnerStateToSave('pr'), 'PR');
+  assert.equal(partnerStateToSave('  '), '\u2014');
+  assert.equal(partnerStateToSave('Ontario'), 'ONTARIO', 'what we do not recognise is kept as typed');
 }
 
 // ─── (i) a cash cost not on file is unknown, never free ────────────────────

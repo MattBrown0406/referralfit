@@ -2,7 +2,7 @@ import { isIndividualProfessional, partnerEditFields, priceForForm, priceFromFor
 import { useRef, useState } from 'react';
 import { Alert, Share } from 'react-native';
 import { Partner } from '../../data';
-import { monthlyCostForPartner, networkCapabilitiesForPartner, typesForPartner } from '../../lib/matching';
+import { monthlyCostForPartner, networkCapabilitiesForPartner, partnerStateToSave, typesForPartner } from '../../lib/matching';
 import { describeError } from '../../lib/errors';
 import { fetchOrgDirectoryProfile, submitPartnerToDirectory, upsertOrgDirectoryProfile, type OrgDirectoryProfile } from '../../lib/directory';
 import { PRIVATE_PAY_ONLY } from '../../lib/directory-submission';
@@ -193,7 +193,7 @@ export function usePartnerActions(
       type: partnerForm.types[0],
       types: partnerForm.types,
       city: partnerForm.city.trim() || '—',
-      state: partnerForm.state.trim().toUpperCase() || '—',
+      state: partnerStateToSave(partnerForm.state),
       // A new partner serves where it is (its state); editing keeps what is on file.
       regions: existing?.regions || [],
       phone: partnerForm.phone.trim(),

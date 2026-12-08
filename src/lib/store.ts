@@ -1486,6 +1486,29 @@ export async function pendingWriteCount(expectedUserId: string): Promise<number>
   });
 }
 
+// Whether a change still on this device (queued, waiting, or set aside as
+// refused) writes or creates this referral. Removing a referral partner from
+// a case asks first (audit round 2, R3): the server cannot tell a replayed
+// attach from a new one, so a queued attach would bring a removed link back,
+// and a queued edit of a removed one would be set aside as "no longer on the
+// server". Unreadable entries cannot be read, so they are not counted.
+export async function pendingWritesForReferral(expectedUserId: string, referralId: string): Promise<boolean> {
+  const fence = await sessionFence(expectedUserId);
+  const key = rowKey('referrals', referralId);
+  if (!key) return false;
+  return withQueueLock(async () => {
+    await assertSessionFence(fence);
+    const queued = await readQueueUnlocked(fence.userId);
+    const rejected = await readRejectedUnlocked(fence.userId);
+    await assertSessionFence(fence);
+    const names = (op: QueueOp) => {
+      const rows = opRows(op);
+      return rows.writes.includes(key) || rows.creates.includes(key);
+    };
+    return queued.some(names) || rejected.some((entry) => entry.ops.some(names));
+  });
+}
+
 export type SyncStatus = {
   pending: number; // queued changes that will sync on the next flush ("N to sync")
   waiting: number; // changes waiting on a record that never reached the server (listWaitingWrites)
@@ -2937,8 +2960,12 @@ function inTouchWindow(occurredAt: string, windowStart: string): boolean {
 // follow-ups, so those load in full and are never count-limited. Completed
 // rows (done/skipped) are not loaded at all — nothing renders them, and the old
 // due_on-ordered read was what dropped the newest open items past 1,000 rows.
+//
+// Referral follow-ups of any status (audit round 2, R5): only which referrals
+// have one, so the case card keeps a referral a done check-in names, as
+// remove_case_referral does. Two columns, every status.
 async function fetchSnapshot(windowStart = touchWindowStart()): Promise<Snapshot> {
-  const [partnerRows, referralRows, matchRows, touchRows, balanceRows, followUpRows, scorecardRows] = await Promise.all([
+  const [partnerRows, referralRows, matchRows, touchRows, balanceRows, followUpRows, scorecardRows, referralFollowUpRows] = await Promise.all([
     fetchAllPages<PartnerRow>((from, to) => supabase.from('partners').select('*').order('created_at', { ascending: false }).order('id').range(from, to)),
     fetchAllPages<ReferralRow>((from, to) => supabase.from('referrals').select('*').order('referred_on', { ascending: false }).order('id').range(from, to)),
     fetchAllPages<MatchRow>((from, to) => supabase.from('match_profiles').select('*').order('created_at', { ascending: false }).order('id').range(from, to)),
@@ -2946,7 +2973,9 @@ async function fetchSnapshot(windowStart = touchWindowStart()): Promise<Snapshot
     fetchAllPages<BalanceRow>((from, to) => supabase.from('partner_balances').select('partner_id, inbound, outbound').order('partner_id').range(from, to), { keyOf: (row) => row.partner_id }),
     fetchAllPages<FollowUpRow>((from, to) => supabase.from('follow_ups').select('*').eq('status', 'open').order('created_at', { ascending: false }).order('id').range(from, to)),
     fetchAllPages<ScorecardRow>((from, to) => supabase.from('partner_scorecard').select('partner_id, referrals_sent, admits, non_admits, avg_family_experience, last_referral_on, completed, decided_placements, completion_rate, median_days_to_admit, still_enrolled').order('partner_id').range(from, to), { keyOf: (row) => row.partner_id }),
+    fetchAllPages<{ id: string; referral_id: string | null }>((from, to) => supabase.from('follow_ups').select('id, referral_id').not('referral_id', 'is', null).order('created_at', { ascending: false }).order('id').range(from, to)),
   ]);
+  const referralsWithFollowUps = new Set(referralFollowUpRows.map((row) => row.referral_id).filter((id): id is string => typeof id === 'string'));
 
   const balanceByPartner = new Map<string, BalanceRow>();
   for (const row of balanceRows) balanceByPartner.set(row.partner_id, row);
@@ -2974,7 +3003,7 @@ async function fetchSnapshot(windowStart = touchWindowStart()): Promise<Snapshot
 
   return {
     partners: partnerRows.map((row) => mapPartnerRow(row, balanceByPartner.get(row.id))),
-    referrals: referralRows.map(mapReferralRow),
+    referrals: referralRows.map((row) => (referralsWithFollowUps.has(row.id) ? { ...mapReferralRow(row), hasFollowUps: true } : mapReferralRow(row))),
     referralMatches: matchRows.sort((a, b) => b.updated_at.localeCompare(a.updated_at)).map(mapMatchRow),
     touches: touchRows.map(mapTouchRow),
     followUps: followUpRows.sort((a, b) => a.due_on.localeCompare(b.due_on)).map(mapFollowUpRow),

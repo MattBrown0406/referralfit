@@ -1,4 +1,4 @@
-import { partnerTypes, stateOptions } from '../data';
+import { partnerTypes } from '../data';
 import type {
   ClientPopulation,
   InsuranceNetworkPreference,
@@ -8,6 +8,7 @@ import type {
 } from '../data';
 import { bedAvailable, type BedFor, type ListingBeds } from './beds';
 import { isIndividualProfessional } from './directory-submission';
+import { stateCode } from './partner-import';
 
 // ─── Matching ───────────────────────────────────────────────────────────────
 // Pure ranking logic: no React, no Supabase, no side effects, so it runs in
@@ -261,13 +262,23 @@ export function stateIsSearchArea(profile: Pick<ReferralMatch, 'state' | 'locati
 }
 
 /**
- * The program's state as a two-letter code, or null when none is on file.
- * The partner form stores a blank state as '—' and accepts free text, so
- * anything that is not a US state code is unknown, never "another state".
+ * The program's state as a two-letter code, or null when none we recognise
+ * is on file. The partner form stores a blank state as '—' and, before 1.7,
+ * saved free text as typed: a state's name ("Oregon", "OREGON") reads as its
+ * code and Puerto Rico as PR (partner-import's stateCode). Anything else is
+ * unknown, never "another state".
  */
 export function knownPartnerState(partner: Pick<Partner, 'state'>): string | null {
-  const code = (partner.state || '').trim().toUpperCase();
-  return stateOptions.some((state) => state.code === code) ? code : null;
+  return stateCode(partner.state || '') || null;
+}
+
+/**
+ * What the partner form saves for the state typed: its two-letter code when
+ * we recognise it ("Oregon", "oregon", "or", "PR"), else what was typed in
+ * capitals (as before), '—' when blank.
+ */
+export function partnerStateToSave(typed: string): string {
+  return stateCode(typed) || typed.trim().toUpperCase() || '—';
 }
 
 /** In the state searched: its own state is that state; 'ANY' (All states) takes everyone. */

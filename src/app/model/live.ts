@@ -11,7 +11,7 @@ import {
   regionalInsuranceByState,
   stateOptions,
 } from '../../data';
-import { BedOptions, partnerInSearchState, typesForPartner } from '../../lib/matching';
+import { BedOptions, knownPartnerState, partnerInSearchState, typesForPartner } from '../../lib/matching';
 import { describeError } from '../../lib/errors';
 import { overlayOpen } from '../../lib/overlay';
 import { caseIdForMatch } from '../../lib/case-hub';
@@ -386,9 +386,8 @@ export function useLiveData(
   }, [insuranceOptions, matchState]);
 
   const partnerInsuranceOptions = useMemo(() => {
-    const stateCode = partnerForm.state.trim().toUpperCase();
-    const validState = stateOptions.some((state) => state.code === stateCode);
-    const plansForState = insuranceProvidersForState(validState ? stateCode : 'ANY').filter((plan) => plan !== 'Cash pay');
+    const formState = knownPartnerState({ state: partnerForm.state });
+    const plansForState = insuranceProvidersForState(formState || 'ANY').filter((plan) => plan !== 'Cash pay');
     return Array.from(new Set([...plansForState, ...partnerForm.insurance.filter((plan) => plan !== 'Cash pay')]));
   }, [partnerForm.state, partnerForm.insurance]);
 

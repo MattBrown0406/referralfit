@@ -115,6 +115,12 @@ export type Referral = {
   lastCheckInAt?: string; // ISO timestamptz, server-stamped by record_placement_outcome
   /** A fictional sample record seeded for a new workspace (docs/SAMPLE_WORKSPACE.md). Set by the server only; never written by the app. */
   isSample?: boolean;
+  /**
+   * A follow-up of any status (a check-in done or skipped too) names this
+   * referral, so the case card keeps it (caseReferralLock). Read with the
+   * snapshot (store.ts fetchSnapshot); never written to the server.
+   */
+  hasFollowUps?: boolean;
 };
 
 export type ReferralMatch = {
@@ -327,27 +333,67 @@ export const medicaidPlansByState: Record<string, string[]> = {
   WY: ['Wyoming Medicaid'],
 };
 
+// What may follow a state code for it to read as a place: the end, a
+// punctuation mark, a ZIP code, or a word that does not start in lower case
+// ("Portland, OR 97201", "Smith family, OR (mother)"). "OK to proceed" and
+// "OR for surgery" go on in lower case, so they are not places.
+const CODE_ENDS = '(?=\\s*(?:$|[.,;:!?)\\]\\u2014\\u2013-]|\\d)|\\s+[^a-z\\s])';
+// State codes that are also everyday words or clinical abbreviations.
+// They must also end where they stand (CODE_ENDS); any other code may go on
+// ("moved from TX last year").
+const AMBIGUOUS_CODES = new Set(['OK', 'ME', 'HI', 'IN', 'OR', 'ID', 'MD', 'DC', 'PA', 'MA', 'OH', 'DE', 'CO', 'MS', 'CA', 'SC', 'GA', 'AL', 'LA', 'NE']);
+
 /**
- * The state a piece of text names: a state code as a whole word in capitals
- * ("Henderson family, OR"), or a state's name where it reads as a place:
- * after "in", "from", "near", "to" or a comma, or at the very end ("family
- * in Oregon", "Portland, Oregon"). A name that is a family's or a person's
- * name ("Washington family", "Virginia Lopez") is not a state. The longest
- * name wins ("West Virginia", not "Virginia"). 'ANY' when it names none.
+ * The state a piece of text names, 'ANY' when it names none. Read only where
+ * it reads as a place, because case titles and notes are full of
+ * abbreviations that look like state codes ("DC from detox" is a discharge,
+ * "MD", "OK", "ID", "IN", "OR", "ME", "HI"):
+ *   - a code in capitals after a comma ("Henderson family, OR", "Portland,
+ *     OR") or after "in", "from" or "near" ("moved from TX"); a code that is
+ *     also a word or an abbreviation (AMBIGUOUS_CODES) only when it ends
+ *     there, and after a comma only after a capitalized word or "family";
+ *   - "D.C." anywhere, and "Washington D.C." or "Washington, DC" as DC, not
+ *     Washington state;
+ *   - a state's name after "in", "from", "near", "to" or a comma, or at the
+ *     very end ("family in Oregon", "Portland, Oregon"). A name that is a
+ *     family's or a person's name ("Washington family", "Virginia Lopez")
+ *     is not a state.
+ * The first place named wins; at the same spot the longer name ("West
+ * Virginia", not "Virginia").
  */
 export function stateCodeInText(text: string): string {
-  const byCode = stateOptions.find((state) => new RegExp(`\\b${state.code}\\b`).test(text));
-  if (byCode) return byCode.code;
-  const lower = text.toLowerCase();
-  const names = stateOptions.slice().sort((a, b) => b.name.length - a.name.length);
-  for (const state of names) {
-    const name = state.name.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    if (new RegExp(`(?:\\b(?:in|from|near|to)\\s+|,\\s*)${name}\\b|(?:^|\\s)${name}\\s*[.!]?\\s*$`).test(lower)) {
-      // "in West Virginia" must not also read as Virginia: the longer name is checked first.
-      return state.code;
+  const found: { at: number; length: number; code: string }[] = [];
+  const note = (at: number, length: number, code: string) => found.push({ at, length, code });
+  for (const match of text.matchAll(/(?:\bWashington,?\s+)?\bD\.\s?C\.?(?![A-Za-z])|\bWashington,?\s+DC\b/gi)) {
+    note(match.index ?? 0, match[0].length, 'DC');
+  }
+  for (const state of stateOptions) {
+    const ends = AMBIGUOUS_CODES.has(state.code) ? CODE_ENDS : '';
+    const pattern = new RegExp(`(?:([A-Za-z][\\w'.-]*),\\s*|,\\s*|\\b(?:in|from|near|In|From|Near)\\s+)${state.code}\\b${ends}`, 'g');
+    for (const match of text.matchAll(pattern)) {
+      // "Spoke with mom, OK." is an answer: a code that is also a common
+      // word or abbreviation follows a comma only after a place or a name
+      // (capitalized) or "family".
+      const before = match[1];
+      if (before !== undefined && AMBIGUOUS_CODES.has(state.code) && !/^[A-Z]/.test(before) && before.toLowerCase() !== 'family') continue;
+      note(match.index ?? 0, match[0].length, state.code);
     }
   }
-  return 'ANY';
+  const lower = text.toLowerCase();
+  for (const state of stateOptions) {
+    const name = state.name.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const pattern = new RegExp(`(?:\\b(?:in|from|near|to)\\s+|,\\s*)${name}\\b|(?:^|\\s)${name}\\s*[.!]?\\s*$`, 'g');
+    for (const match of lower.matchAll(pattern)) {
+      // "in Washington D.C." is DC (noted above), never Washington state.
+      const rest = text.slice((match.index ?? 0) + match[0].length);
+      if (state.code === 'WA' && /^,?\s*D\.?\s?C\b/i.test(rest)) continue;
+      // Where the name itself starts, so "in West Virginia" and its "Virginia" at the end compare fairly.
+      note((match.index ?? 0) + match[0].indexOf(name.replace(/\\/g, '')), name.length, state.code);
+    }
+  }
+  if (!found.length) return 'ANY';
+  found.sort((a, b) => a.at - b.at || b.length - a.length);
+  return found[0].code;
 }
 
 /**

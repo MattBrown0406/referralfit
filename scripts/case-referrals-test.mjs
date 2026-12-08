@@ -33,7 +33,7 @@ function transpileTo(relSrc, outName) {
 }
 
 transpileTo('src/data.ts', 'data.js');
-for (const name of ['beds', 'directory-submission', 'matching', 'integrity', 'errors', 'identifying-text', 'placement-requests', 'case-hub', 'case-referrals']) {
+for (const name of ['beds', 'directory-submission', 'partner-import', 'matching', 'integrity', 'errors', 'identifying-text', 'placement-requests', 'case-hub', 'case-referrals']) {
   transpileTo(`src/lib/${name}.ts`, `lib/${name}.js`);
 }
 const lib = require(path.join(tmpDir, 'lib', 'case-referrals.js'));
@@ -146,6 +146,47 @@ check('the placement record stays: match, packet, admit answer, follow-ups', () 
   assert.ok(lib.caseReferralLock(referral('r1', { admitted: true }), []));
   assert.ok(lib.caseReferralLock(referral('r1', { admitted: false }), []));
   assert.ok(lib.caseReferralLock(referral('r1'), [{ referralId: 'r1' }]));
+});
+
+// Audit round 2 (R1, D-2, R5, D-1).
+check('a Placed link stays: a program\'s discharge plan and handoff hang on it', () => {
+  const lock = lib.caseReferralLock(referral('r1', { direction: 'Outbound', outcome: 'Placed', admitted: null }), []);
+  assert.match(lock, /placement/);
+  assert.match(lock, /discharge/);
+  assert.equal(lib.caseReferralLock(referral('r1', { direction: 'Outbound', outcome: 'Consulted' }), []), null);
+});
+
+check('a follow-up of any status keeps it (done check-ins are flagged on the referral)', () => {
+  assert.match(lib.caseReferralLock(referral('r1', { hasFollowUps: true }), []), /follow-up/);
+  assert.equal(lib.caseReferralLock(referral('r1', { hasFollowUps: false }), []), null);
+});
+
+check('each lock says why, in plain words', () => {
+  assert.match(lib.caseReferralLock(referral('r1', { packetSentAt: '2026-12-01T00:00:00Z' }), []), /packet/);
+  assert.match(lib.caseReferralLock(referral('r1', { admitted: true }), []), /admit answer/);
+});
+
+check('"Referred by" never becomes "Referred to"; the other way is allowed', () => {
+  assert.ok(lib.caseReferralDirectionLock({ direction: 'Inbound' }));
+  assert.equal(lib.caseReferralDirectionLock({ direction: 'Outbound' }), null);
+});
+
+check('the snapshot flags referrals any follow-up names; the edit keeps an inbound direction', () => {
+  const storeText = read('src/lib/store.ts');
+  assert.match(storeText, /supabase\.from\('follow_ups'\)\.select\('id, referral_id'\)\.not\('referral_id', 'is', null\)/);
+  assert.match(storeText, /referralsWithFollowUps\.has\(row\.id\) \? \{ \.\.\.mapReferralRow\(row\), hasFollowUps: true \}/);
+  assert.doesNotMatch(storeText.slice(storeText.indexOf('function referralToRow'), storeText.indexOf('function matchToRow')), /hasFollowUps|has_follow_ups/, 'never written');
+  const modelText = read('src/app/model/caseReferrals.ts');
+  assert.match(modelText, /const direction = caseReferralDirectionLock\(existing\) \? existing\.direction : form\.direction;/);
+});
+
+check('remove waits while a change to the referral is still on the device (R3)', () => {
+  const modelText = read('src/app/model/caseReferrals.ts');
+  const confirm = modelText.slice(modelText.indexOf('async function confirmRemoveCaseReferral'), modelText.indexOf('function removeCaseReferralLink'));
+  assert.ok(confirm.indexOf('await flushWriteQueue(activeUserId)') > 0);
+  assert.ok(confirm.indexOf('pendingWritesForReferral(activeUserId, referral.id)') > confirm.indexOf('await flushWriteQueue(activeUserId)'));
+  assert.ok(confirm.indexOf("'Still syncing'") < confirm.indexOf("'Remove this referral?'"), 'asked before the confirm');
+  assert.match(confirm, /check it afterwards/, 'a "Referred by" removal says to look at the lead source');
 });
 
 check('the server refuses the same removals', () => {
