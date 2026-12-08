@@ -211,7 +211,7 @@ export function CaseDetailModal({ app }: { app: AppModel }) {
 
             {/* Placement: Find programs, the saved match, program answers, referrals and packets — in one place */}
             {CasePlacementSection(app, record)}
-            {!sampleCase && <PracticeCasePanel key={`${app.activeUserId}${record.id}${canSeeMoney ? ':money' : ''}`} caseId={record.id} canSeeMoney={canSeeMoney} program={app.partnerById.get(app.casePlacements.get(record.id)?.referral?.partnerId || app.casePlacements.get(record.id)?.match?.assignedPartnerId || '')?.organization || ''}/>}
+            {!sampleCase && <PracticeCasePanel key={`practice:${app.activeUserId}${record.id}${canSeeMoney ? ':money' : ''}`} caseId={record.id} canSeeMoney={canSeeMoney} program={app.partnerById.get(app.casePlacements.get(record.id)?.referral?.partnerId || app.casePlacements.get(record.id)?.match?.assignedPartnerId || '')?.organization || ''}/>}
 
             {/* Discharge and aftercare from the program the client was placed with (docs/DISCHARGE_HANDOFFS.md). Never for a sample case. */}
             {!sampleCase && (
@@ -227,7 +227,7 @@ export function CaseDetailModal({ app }: { app: AppModel }) {
             {/* Releases of information: who may receive what, until when; revocation is one way (docs/RELEASES.md). Not kept for a sample case. */}
             {!sampleCase && (
               <CaseReleasesSection
-                key={activeUserId + record.id}
+                key={'releases:' + activeUserId + record.id}
                 caseId={record.id}
                 contacts={caseContacts}
                 partners={realPartners.map((partner) => ({ id: partner.id, label: partner.organization || partner.name }))}
@@ -244,7 +244,7 @@ export function CaseDetailModal({ app }: { app: AppModel }) {
 
             {/* Case team: other practices on ReferralFit working this family, while the client's release covers it (docs/CASE_TEAMS.md). */}
             {!sampleCase && (
-              <CaseTeamSection key={activeUserId + record.id} caseId={record.id} contacts={caseContacts} onChanged={refreshAfterServerChange} />
+              <CaseTeamSection key={'case-team:' + activeUserId + record.id} caseId={record.id} contacts={caseContacts} onChanged={refreshAfterServerChange} />
             )}
             {/* Referral partners: who referred this family, and who they were referred to (docs/CASE_REFERRALS.md) */}
             {CaseReferralPartnersCard(app, record)}
