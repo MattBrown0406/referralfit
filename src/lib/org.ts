@@ -159,12 +159,17 @@ export async function fetchLeadSettings(): Promise<LeadSettings> {
   return mapLeadSettings(data);
 }
 
+// A server from before admins could edit the practice's profile changes no
+// row for an admin, without an error: say so instead of "saved".
+const NOT_SAVED_FOR_ROLE = 'Not saved. Only the practice owner can change this right now.';
+
 export async function updateLeadResponseTarget(orgId: string, minutes: number): Promise<void> {
   if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440) {
     throw new StoreError('Enter a target between 1 and 1440 minutes.', false);
   }
-  const { error } = await supabase.from('orgs').update({ lead_response_target_minutes: minutes }).eq('id', orgId);
+  const { data, error } = await supabase.from('orgs').update({ lead_response_target_minutes: minutes }).eq('id', orgId).select('id');
   if (error) fail(error, 'Could not save the first-call target.');
+  if (Array.isArray(data) && !data.length) throw new StoreError(NOT_SAVED_FOR_ROLE, false);
 }
 
 // "Make a new link": the old token stops working the moment this returns.
@@ -178,8 +183,9 @@ export async function rotateIntakeToken(): Promise<string> {
 export async function renameWorkspace(orgId: string, name: string): Promise<void> {
   const trimmed = name.trim();
   if (!trimmed) throw new StoreError('Workspace name is required.', false);
-  const { error } = await supabase.from('orgs').update({ name: trimmed }).eq('id', orgId);
+  const { data, error } = await supabase.from('orgs').update({ name: trimmed }).eq('id', orgId).select('id');
   if (error) fail(error, 'Could not rename the workspace.');
+  if (Array.isArray(data) && !data.length) throw new StoreError(NOT_SAVED_FOR_ROLE, false);
 }
 
 export async function createWorkspaceInvite(): Promise<{ code: string; expiresAt: string }> {

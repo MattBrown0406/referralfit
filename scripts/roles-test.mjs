@@ -226,4 +226,19 @@ check(() => assert.match(org, /function missingFunction\(error[^)]*\): boolean \
   check(() => assert.match(read('src/app/model/cases.ts'), /setCases\(casesForRole\(load\.list\.cases, load\.source, myRoleRef\.current\)\);/));
 }
 
+// Matt 2026-12-08: admins edit the practice's profile (directory listing,
+// name, intake link, first-call target). Billing, ownership and deleting the
+// practice stay the owner's.
+{
+  check(() => assert.deepEqual(['owner', 'admin', 'member'].map(roles.canEditPractice), [true, true, false]));
+  const screen = read('src/lib/WorkspaceScreen.tsx');
+  check(() => assert.match(screen, /const editsPractice = workspace \? canEditPractice\(workspace\.myRole\) : false;/));
+  check(() => assert.match(screen, /\{editsPractice \? \(\s*<TouchableOpacity accessibilityRole="button" onPress=\{\(\) => setEditingName/));
+  check(() => assert.match(screen, /\{editsPractice \? \(\s*<TouchableOpacity accessibilityRole="button" accessibilityLabel="Make a new intake link"/));
+  check(() => assert.match(screen, /disabled=\{!editsPractice\}/));
+  check(() => assert.match(read('src/lib/directory.ts'), /const canEdit = roleResult\.data === 'owner' \|\| roleResult\.data === 'admin';/));
+  const orgSource = read('src/lib/org.ts');
+  check(() => assert.equal((orgSource.match(/if \(Array\.isArray\(data\) && !data\.length\) throw new StoreError\(NOT_SAVED_FOR_ROLE, false\);/g) || []).length, 2, 'an older server that changes nothing says so'));
+}
+
 console.log(`roles: ${checks} checks passed`);

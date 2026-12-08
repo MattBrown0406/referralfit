@@ -38,6 +38,13 @@ export function canManageTeam(role: OrgRole): boolean {
   return role === 'owner' || role === 'admin';
 }
 
+// The practice's profile: its directory listing, its name, the intake link
+// and the first-call target (Matt, 2026-12-08: admins too). Billing,
+// ownership and deleting the practice stay the owner's.
+export function canEditPractice(role: OrgRole): boolean {
+  return role === 'owner' || role === 'admin';
+}
+
 // The member's own role in a loaded member list. Before the list loads (or
 // when it could not be read) the role is `whenUnknown`: the role last seen
 // for this account in this workspace on this device (roleWhenUnknown), and
