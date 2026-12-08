@@ -158,7 +158,7 @@ for (const rpc of ['get_case_team', 'list_case_team_posts', 'list_shared_cases',
 ok('the app never reads the team tables directly', !/from\('case_team/.test(api) && !/from\('case_teams'/.test(api));
 const push = read('src/lib/push.ts');
 ok('push: the kind and its preference column', push.includes("'case_team_post'") && push.includes("case_team_post: preferences.caseTeamPost"));
-ok('push: an older server without the column still saves the rest', /OPTIONAL_PREFERENCE_COLUMNS = \['case_team_post'/.test(push));
+ok('push: an older server without the column still saves the rest', /OPTIONAL_PREFERENCE_COLUMNS = \[[^\]]*'case_team_post'/.test(push));
 const notifications = read('src/lib/notifications.ts');
 ok('a tap opens the shared case', notifications.includes("case 'case_team_post':") && notifications.includes("target: 'shared_case'"));
 const live = read('src/app/model/live.ts');
