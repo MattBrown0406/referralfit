@@ -645,7 +645,7 @@ export function cancelReferralFitNotifications(): Promise<void> {
 // (see docs/NOTIFICATIONS.md) carry { kind, user_id, case_id, ... } and
 // nothing private: the app resolves the item after sign-in. Either way a tap
 // is honored only for the account the notification was addressed to.
-export type NotificationTarget = 'home' | 'directory' | 'case' | 'workspace' | 'placement' | 'day_review';
+export type NotificationTarget = 'home' | 'directory' | 'case' | 'workspace' | 'placement' | 'day_review' | 'shared_case';
 
 export type RemotePushData = {
   kind?: string;
@@ -677,6 +677,12 @@ export function remotePushTarget(data: RemotePushData): { target: NotificationTa
       // fresh); Today if the id is missing.
       return typeof data.placement_request_id === 'string' && PUSH_UUID_RE.test(data.placement_request_id)
         ? { target: 'placement', placementRequestId: data.placement_request_id.toLowerCase() }
+        : { target: 'home' };
+    case 'case_team_post':
+      // A shared case: the home practice's own case file, or for a team
+      // practice the shared case sheet (the app decides from its case list).
+      return typeof data.case_id === 'string' && PUSH_UUID_RE.test(data.case_id)
+        ? { target: 'shared_case', caseId: data.case_id.toLowerCase() }
         : { target: 'home' };
     default:
       return null;

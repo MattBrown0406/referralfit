@@ -211,7 +211,7 @@ export function useSnapshotSync(
   matchFormState: MatchFormStateModel,
   recordings: RecordingsModel,
 ) {
-  const { setTab, setMatchOrigin, setPendingNav } = shellState;
+  const { setTab, setMatchOrigin, setPendingNav, setSharedCaseId } = shellState;
   const {
     session, setOffline, setQueuedWrites, setPullRefreshing, setRefreshNotice, setRejectedWrites, setRejectedList, lastServerRefreshAtRef,
     refreshInFlightRef, catchUpTimerRef, catchUpTriesRef, refreshFromServerRef, setNotifPrePromptVisible, setWelcomeVisible,
@@ -449,6 +449,7 @@ export function useSnapshotSync(
     attachAfterNewCaseRef.current = null;
     compareReturnCaseRef.current = null;
     setPendingNav(null);
+    setSharedCaseId(null);
     setPacketSendConfirm(false);
     packetClosingRef.current = false;
     packetCloseTokenRef.current += 1;

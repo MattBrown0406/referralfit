@@ -12,6 +12,7 @@ import { AppIcon } from '../components/AppIcon';
 import { EmptyState } from '../components/EmptyState';
 import type { AppModel } from '../useAppModel';
 import { renderRefreshControl, renderHeader, renderRefreshNotice, renderSavedCopyNotice, ShowMoreButton } from './chrome';
+import { SharedWithMeSection } from '../sheets/SharedCaseSheet';
 
 // Case list row shared by the main list and search results. The primary
 // contact shown on the card comes from the workspace-wide contact list
@@ -53,6 +54,7 @@ export function CasesScreen({ app }: { app: AppModel }) {
   const {
     cases, caseListSource, showClosedCases, setShowClosedCases, closedCaseLimit, setClosedCaseLimit, caseSearch, setCaseSearch, caseSearchResults,
     caseSearching, setShowBusinessDashboard, entitlements, refreshBusiness, openCase, openNewCaseForm, sampleIdx, realCases, canSeeMoney,
+    sharedCaseId, setSharedCaseId,
   } = app;
   const openCases = cases.filter(isOpenCase).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   const closedCases = cases.filter((item) => !isOpenCase(item)).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
@@ -151,6 +153,8 @@ export function CasesScreen({ app }: { app: AppModel }) {
           ) : (
             <EmptyState icon="folder-open-outline" title="No cases yet" body="A case file keeps one family's contacts, notes, documents, and timeline in a single place. Start one from the first call." />
           )}
+          {/* Cases other practices shared with this one (docs/CASE_TEAMS.md). Nothing shows when there are none. */}
+          <SharedWithMeSection openCaseId={sharedCaseId} onOpen={setSharedCaseId} />
           {closedCases.length ? (
             <View style={{ marginTop: 18 }}>
               <TouchableOpacity accessibilityRole="button" accessibilityLabel={`${showClosedCases ? 'Collapse' : 'Expand'} closed cases`} accessibilityState={{ expanded: showClosedCases }} style={styles.closedToggle} onPress={() => setShowClosedCases((current) => !current)}>

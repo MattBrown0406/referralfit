@@ -44,6 +44,8 @@ import { ContactPickSheet } from './src/app/sheets/ContactPickSheet';
 import { TodayQuickNoteSheet } from './src/app/sheets/TodayQuickNoteSheet';
 import { RejectedWritesSheet } from './src/app/sheets/RejectedWritesSheet';
 import { AttachCaseSheet } from './src/app/sheets/AttachCaseSheet';
+import { SharedCaseSheet } from './src/app/sheets/SharedCaseSheet';
+import { canManageTeam } from './src/lib/roles';
 
 export default function App() {
   const app = useAppModel();
@@ -112,6 +114,7 @@ export default function App() {
       {OutcomeCaptureModal({ app })}
       {CaseDetailModal({ app })}
       {NewCaseModal({ app })}
+      <SharedCaseSheet caseId={app.sharedCaseId} canManage={canManageTeam(app.myRole)} onClose={() => app.setSharedCaseId(null)} />
       <NewLeadSheet
         visible={showNewLead}
         targetMinutes={leadSettings.leadResponseTargetMinutes}

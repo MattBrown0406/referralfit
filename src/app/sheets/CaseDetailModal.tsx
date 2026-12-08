@@ -39,6 +39,8 @@ import { renderSavedCopyNotice } from '../screens/chrome';
 import { OutreachSheetView } from './OutreachSheetView';
 import { CasePlacementSection } from './CasePlacementSection';
 import { CaseReleasesSection } from './CaseReleasesSection';
+import { CaseTeamSection, CaseTimelineWithTeam } from './CaseTeamSection';
+import { reloadCaseTeam } from '../../lib/case-team';
 import type { AppModel } from '../useAppModel';
 
 // ─── Case file modals ────────────────────────────────────────────────────
@@ -216,9 +218,14 @@ export function CaseDetailModal({ app }: { app: AppModel }) {
                   if (document) void viewCaseDocument(document);
                   else Alert.alert('Signed copy not here', 'The document is not on this case anymore. Pull to refresh.');
                 }}
-                onChanged={refreshAfterServerChange}
+                onChanged={() => { refreshAfterServerChange(); reloadCaseTeam(record.id); }}
                 nameFor={(userId) => (userId && userId === activeUserId.toLowerCase() ? 'you' : memberDisplayName(members, userId))}
               />
+            )}
+
+            {/* Case team: other practices on ReferralFit working this family, while the client's release covers it (docs/CASE_TEAMS.md). */}
+            {!sampleCase && (
+              <CaseTeamSection key={activeUserId + record.id} caseId={record.id} contacts={caseContacts} onChanged={refreshAfterServerChange} />
             )}
 
             <View style={styles.infoCard}>
@@ -540,22 +547,25 @@ export function CaseDetailModal({ app }: { app: AppModel }) {
                 </TouchableOpacity>
               </View>
             </View>
-            {timeline.length ? (
-              <View style={styles.followUpCard}>
-                {timeline.map((event, index) => {
-                  const contact = event.contactId ? caseContacts.find((item) => item.id === event.contactId) : undefined;
-                  return (
-                    <View key={event.id} style={[styles.followUpRow, index === timeline.length - 1 && { borderBottomWidth: 0 }]}>
-                      <View style={styles.touchLogIcon}><AppIcon name={caseEventIcon(event.kind)} size={14} color={COLORS.forest} /></View>
-                      <View style={{ flex: 1 }}>
-                        <Text style={styles.touchLogTitle}>{event.body || event.kind.replace('_', ' ')}</Text>
-                        <Text style={styles.touchLogNote}>{timelineMetaLine(event, contact?.name)}</Text>
-                      </View>
+            {/* The case's own entries and the case team posts (marked with the practice), newest first. */}
+            <CaseTimelineWithTeam
+              key={`timeline-${activeUserId}${record.id}`}
+              caseId={sampleCase ? '' : record.id}
+              events={timeline}
+              emptyText="Nothing on the timeline yet — notes, calls, status changes, payments, documents, and referrals all land here automatically."
+              renderEvent={(event, last) => {
+                const contact = event.contactId ? caseContacts.find((item) => item.id === event.contactId) : undefined;
+                return (
+                  <View style={[styles.followUpRow, last && { borderBottomWidth: 0 }]}>
+                    <View style={styles.touchLogIcon}><AppIcon name={caseEventIcon(event.kind)} size={14} color={COLORS.forest} /></View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.touchLogTitle}>{event.body || event.kind.replace('_', ' ')}</Text>
+                      <Text style={styles.touchLogNote}>{timelineMetaLine(event, contact?.name)}</Text>
                     </View>
-                  );
-                })}
-              </View>
-            ) : <Text style={styles.caseEmptyNote}>Nothing on the timeline yet — notes, calls, status changes, payments, documents, and referrals all land here automatically.</Text>}
+                  </View>
+                );
+              }}
+            />
 
             {/* Documents */}
             <View style={styles.caseSectionHeader}>

@@ -17,7 +17,7 @@ import { supabase } from './supabase';
 // Workspace screen calls when the member turns push on. Sign-in refreshes a
 // registration silently and never prompts.
 
-export type NotificationKind = 'new_lead' | 'assigned_to_me' | 'overdue_mine' | 'directory_decision' | 'directory_submission' | 'bed_opened' | 'placement_response';
+export type NotificationKind = 'new_lead' | 'assigned_to_me' | 'overdue_mine' | 'directory_decision' | 'directory_submission' | 'bed_opened' | 'placement_response' | 'case_team_post';
 
 export type NotificationPreferences = {
   pushEnabled: boolean;
@@ -28,6 +28,7 @@ export type NotificationPreferences = {
   directorySubmission: boolean; // platform admins only; ignored server-side for everyone else
   bedOpened: boolean; // opt-in: a program you favorited or added to your network opens a bed
   placementResponse: boolean; // a program answers a placement request you sent
+  caseTeamPost: boolean; // a practice on a shared case team posts (docs/CASE_TEAMS.md)
 };
 
 export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = {
@@ -39,6 +40,7 @@ export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = {
   directorySubmission: false,
   bedOpened: false,
   placementResponse: true,
+  caseTeamPost: true,
 };
 
 export const NOTIFICATION_KIND_ROWS: { key: NotificationKind; label: string; description: string; adminOnly?: boolean }[] = [
@@ -47,6 +49,7 @@ export const NOTIFICATION_KIND_ROWS: { key: NotificationKind; label: string; des
   { key: 'overdue_mine', label: 'My follow-ups are past due', description: 'One reminder a day, around 9 AM your time.' },
   { key: 'directory_decision', label: 'A directory decision', description: 'When ReferralFit reviews a listing your practice submitted.' },
   { key: 'placement_response', label: 'A program answers my placement request', description: 'Bed, fit and cost answers, as they come in. Several at once arrive as one heads-up.' },
+  { key: 'case_team_post', label: 'A case team post', description: 'Another practice on a shared case posts an update you can read.' },
   { key: 'bed_opened', label: 'A bed opens at a program I follow', description: 'When a program you favorited or added to your network goes from full or unknown to a bed open. Off until you turn it on.' },
   { key: 'directory_submission', label: 'A new directory submission', description: 'Platform admins only.', adminOnly: true },
 ];
@@ -59,6 +62,7 @@ const KIND_COLUMNS: Record<NotificationKind, keyof NotificationPreferences> = {
   directory_submission: 'directorySubmission',
   bed_opened: 'bedOpened',
   placement_response: 'placementResponse',
+  case_team_post: 'caseTeamPost',
 };
 
 export function preferenceFor(preferences: NotificationPreferences, kind: NotificationKind): boolean {
@@ -86,6 +90,8 @@ type PreferencesRow = {
   bed_opened?: boolean | null;
   // Added by 20261106120000_placement_response_push.sql; same.
   placement_response?: boolean | null;
+  // Added by 20261208130000_case_teams.sql; same (on by default there).
+  case_team_post?: boolean | null;
 };
 
 function mapPreferences(row: PreferencesRow | null): NotificationPreferences {
@@ -99,6 +105,8 @@ function mapPreferences(row: PreferencesRow | null): NotificationPreferences {
     directorySubmission: Boolean(row.directory_submission),
     bedOpened: Boolean(row.bed_opened),
     placementResponse: Boolean(row.placement_response),
+    // Missing on an older server: shown as on, the server's default.
+    caseTeamPost: row.case_team_post == null ? true : Boolean(row.case_team_post),
   };
 }
 
@@ -121,7 +129,7 @@ export function isMissingColumn(error: { code?: string } | null | undefined): bo
 }
 
 // The newer columns, newest first: an older server drops one at a time.
-const OPTIONAL_PREFERENCE_COLUMNS = ['placement_response', 'bed_opened'] as const;
+const OPTIONAL_PREFERENCE_COLUMNS = ['case_team_post', 'placement_response', 'bed_opened'] as const;
 
 export async function fetchNotificationPreferences(userId: string): Promise<PreferencesState> {
   let optional: readonly string[] = OPTIONAL_PREFERENCE_COLUMNS;
@@ -155,6 +163,7 @@ export async function saveNotificationPreferences(userId: string, preferences: N
     tz_offset_minutes: deviceTzOffsetMinutes(),
   };
   const optional: Record<(typeof OPTIONAL_PREFERENCE_COLUMNS)[number], boolean> = {
+    case_team_post: preferences.caseTeamPost,
     placement_response: preferences.placementResponse,
     bed_opened: preferences.bedOpened,
   };
