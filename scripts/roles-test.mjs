@@ -107,7 +107,7 @@ check(() => assert.match(migration.trim(), /COMMIT;$/, 'migration ends with COMM
 for (const name of [
   'current_org_is_manager', 'org_has_staff', 'case_payments_refresh', 'cases_payment_mirror', 'record_case_payment',
   'update_case_payment_with_event', 'set_org_member_role', 'transfer_org_ownership', 'set_per_person_view', 'team_work_by_person',
-  'practice_receipts_in', 'practice_coaching_due',
+  'practice_receipts_in', 'practice_coaching_due', 'save_case_payment', 'current_org_has_staff',
 ]) {
   check(() => assert.match(migration, new RegExp(`FUNCTION public\\.${name}\\(`), `defines ${name}`));
 }
@@ -117,6 +117,21 @@ check(() => assert.ok(!/ALTER PUBLICATION supabase_realtime ADD TABLE public\.ca
 // Old builds: the signatures they call stay as they are.
 check(() => assert.match(migration, /FUNCTION public\.record_case_payment\(\s*p_case_id uuid,\s*p_event_id uuid,\s*p_amount integer,\s*p_note text/));
 check(() => assert.match(migration, /FUNCTION public\.update_case_payment_with_event\(\s*p_case_id uuid,\s*p_event_id uuid,\s*p_patch jsonb/));
+// Older builds in a practice with Staff: their paid totals and statuses are
+// refused with words that say to update; the current app has its own path.
+const UPDATE_WORDS = 'Update ReferralFit to change payments.';
+const oldRpc = migration.slice(migration.indexOf('CREATE OR REPLACE FUNCTION public.update_case_payment_with_event('));
+const oldRpcBody = oldRpc.slice(0, oldRpc.indexOf('$$;'));
+check(() => assert.match(oldRpcBody, /current_org_has_staff\(\)/, 'the old RPC checks for Staff'));
+check(() => assert.match(oldRpcBody, /p_patch \? 'paid_amount' THEN\s*RAISE EXCEPTION 'Update ReferralFit to change payments\./, 'an old paid total is refused'));
+check(() => assert.match(oldRpcBody, /RETURN QUERY SELECT \* FROM public\.save_case_payment\(p_case_id, p_event_id, p_patch\);/, 'otherwise the old RPC is the new one'));
+const mirrorFn = migration.slice(migration.indexOf('CREATE OR REPLACE FUNCTION public.cases_payment_mirror()'));
+check(() => assert.match(mirrorFn.slice(0, mirrorFn.indexOf('$$;')), /IF v_staff AND v_uid IS NOT NULL[\s\S]{0,200}NEW\.paid_amount IS DISTINCT FROM OLD\.paid_amount[\s\S]{0,400}Update ReferralFit to change payments\./, 'a direct money write where Staff are is refused'));
+check(() => assert.ok(migration.split(UPDATE_WORDS).length - 1 >= 4, 'the same words everywhere'));
+const casesSource = read('src/lib/cases.ts');
+check(() => assert.match(casesSource, /supabase\.rpc\('save_case_payment', args\);\s*if \(error\?\.code === 'PGRST202' \|\| error\?\.code === '42883'\) \{\s*\(\{ data, error, status \} = await supabase\.rpc\('update_case_payment_with_event', args\)\);/, 'the app uses its own path, the old one only before the migration'));
+check(() => assert.ok(!/from\('cases'\)\.update\(\{[^}]*paid_amount/.test(casesSource), 'the app never writes paid_amount on cases directly'));
+
 check(() => assert.ok(!/DROP (TABLE|FUNCTION|COLUMN)[^;]*(payment_status|paid_amount|quoted_amount)/i.test(migration), 'no payment column dropped'));
 // Every new SECURITY DEFINER function pins its search_path.
 for (const match of migration.matchAll(/CREATE OR REPLACE FUNCTION public\.(\w+)\([\s\S]*?\$\$/g)) {

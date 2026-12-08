@@ -64,6 +64,17 @@ AS $$
 $$;
 REVOKE ALL ON FUNCTION public.org_has_staff(uuid) FROM PUBLIC, anon, authenticated;
 
+-- The same for the caller's own workspace (members can see the team anyway).
+CREATE OR REPLACE FUNCTION public.current_org_has_staff()
+RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT public.org_has_staff(public.current_org_id())
+$$;
+REVOKE ALL ON FUNCTION public.current_org_has_staff() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.current_org_has_staff() TO authenticated;
+
 -- The per-person work view: off until the owner turns it on.
 ALTER TABLE public.orgs ADD COLUMN per_person_view boolean NOT NULL DEFAULT false;
 
@@ -202,9 +213,14 @@ REVOKE ALL ON FUNCTION public.case_payments_refresh(uuid, uuid) FROM PUBLIC, ano
 --     case_payments.
 --   * A client or older RPC (sync off): a change to paid_amount or
 --     payment_status is applied to case_payments when the writer is the
---     owner, an admin, or the server itself (no signed-in user); from Staff
---     it changes nothing (the rest of the save goes through). A change of
---     quote re-derives the payment status, as it always has.
+--     owner, an admin, or the server itself (no signed-in user), in a
+--     workspace with no Staff. In a workspace with Staff a signed-in
+--     writer's change is refused (42501): the mirror there is blank, so an
+--     older build would overwrite the real total with what it shows. The
+--     current app writes payments through save_case_payment, which marks
+--     its own write (sync on). A save that leaves both columns as they are
+--     goes through. A change of quote re-derives the payment status, as it
+--     always has.
 -- Then the mirror is set: blank where the workspace has Staff.
 CREATE OR REPLACE FUNCTION public.cases_payment_mirror()
 RETURNS trigger
@@ -248,6 +264,15 @@ BEGIN
     v_manager := v_uid IS NULL OR EXISTS (
       SELECT 1 FROM public.org_members m
        WHERE m.user_id = v_uid AND m.org_id = NEW.org_id AND m.role IN ('owner', 'admin'));
+    IF v_staff AND v_uid IS NOT NULL
+       AND (NEW.paid_amount IS DISTINCT FROM OLD.paid_amount
+            OR NEW.payment_status IS DISTINCT FROM OLD.payment_status) THEN
+      IF v_manager THEN
+        RAISE EXCEPTION 'Update ReferralFit to change payments. This version of the app cannot change payments in a practice with Staff.'
+          USING ERRCODE = '42501';
+      END IF;
+      RAISE EXCEPTION 'Only the owner or an admin can record payments' USING ERRCODE = '42501';
+    END IF;
     IF v_has_p THEN
       v_paid := v_p.paid_amount;
       v_status := v_p.payment_status;
@@ -529,14 +554,17 @@ $$;
 REVOKE ALL ON FUNCTION public.record_case_payment(uuid, uuid, integer, text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.record_case_payment(uuid, uuid, integer, text) TO authenticated;
 
--- Same contract as 20260819120000, with roles:
+-- The 1.7 app's payment and quote changes. Same contract as
+-- update_case_payment_with_event (20260819120000), with roles:
 --   * Staff may change the quote only (quoted_amount, and a payment_status
 --     of 'quoted' or 'none' alongside it). Paid totals and any other status
 --     are refused (42501). Staff get the blank values back.
 --   * A change that only touches the quote is a 'system' timeline entry
 --     ("Fee quote: $5,000"), which everyone sees. A change to payments stays
 --     a 'payment' entry, which only the owner and admins see.
-CREATE OR REPLACE FUNCTION public.update_case_payment_with_event(
+-- Older builds never call it: they call update_case_payment_with_event
+-- below, which refuses their paid totals in a workspace with Staff.
+CREATE OR REPLACE FUNCTION public.save_case_payment(
   p_case_id uuid,
   p_event_id uuid,
   p_patch jsonb
@@ -720,6 +748,78 @@ BEGIN
   VALUES (p_event_id, v_owner_id, p_case_id, v_kind, v_body, v_occurred_at);
 
   RETURN QUERY SELECT v_paid, v_status, v_quote, v_occurred_at, v_body;
+END
+$$;
+REVOKE ALL ON FUNCTION public.save_case_payment(uuid, uuid, jsonb) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.save_case_payment(uuid, uuid, jsonb) TO authenticated;
+
+-- Older builds (1.5, 1.6): same signature and return shape as before.
+-- In a workspace with no Staff, and for Staff anywhere, it is
+-- save_case_payment. In a workspace with Staff an older build shows the
+-- blank mirror (paid 0), so an owner's or admin's paid total or payment
+-- status from it would overwrite the real record: refused (42501) with
+-- words that say to update the app. A quote change still goes through,
+-- including a status of 'quoted' or 'none' that matches what the quote
+-- gives anyway.
+CREATE OR REPLACE FUNCTION public.update_case_payment_with_event(
+  p_case_id uuid,
+  p_event_id uuid,
+  p_patch jsonb
+)
+RETURNS TABLE (
+  paid_amount integer,
+  payment_status text,
+  quoted_amount integer,
+  occurred_at timestamptz,
+  event_body text
+)
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = pg_catalog
+AS $$
+DECLARE
+  v_org_id uuid := public.current_org_id();
+  v_quote integer;
+  v_paid integer;
+  v_real text;
+  v_wanted text;
+BEGIN
+  IF v_org_id IS NOT NULL AND p_patch IS NOT NULL AND pg_catalog.jsonb_typeof(p_patch) = 'object'
+     AND public.current_org_is_manager() AND public.current_org_has_staff() THEN
+    IF p_patch ? 'paid_amount' THEN
+      RAISE EXCEPTION 'Update ReferralFit to change payments. This version of the app cannot change payments in a practice with Staff.'
+        USING ERRCODE = '42501';
+    END IF;
+    IF p_patch ? 'payment_status' THEN
+      v_wanted := p_patch ->> 'payment_status';
+      IF v_wanted IS NULL OR v_wanted NOT IN ('none', 'quoted') THEN
+        RAISE EXCEPTION 'Update ReferralFit to change payments. This version of the app cannot change payments in a practice with Staff.'
+          USING ERRCODE = '42501';
+      END IF;
+      SELECT c.quoted_amount INTO v_quote
+        FROM public.cases AS c
+       WHERE c.id = p_case_id AND c.org_id = v_org_id;
+      IF p_patch ? 'quoted_amount' THEN
+        IF p_patch -> 'quoted_amount' = 'null'::jsonb THEN
+          v_quote := NULL;
+        ELSIF pg_catalog.jsonb_typeof(p_patch -> 'quoted_amount') = 'number' THEN
+          v_quote := (p_patch ->> 'quoted_amount')::integer;
+        END IF;
+      END IF;
+      SELECT p.paid_amount, p.payment_status INTO v_paid, v_real
+        FROM public.case_payments AS p
+       WHERE p.case_id = p_case_id;
+      -- 'quoted' or 'none' only where that is what the case is anyway: no
+      -- payment on record (a refund included) and the status the quote gives.
+      IF coalesce(v_paid, 0) <> 0
+         OR coalesce(v_real, 'none') NOT IN ('none', 'quoted')
+         OR public.case_payment_derived_status(0, v_quote) <> v_wanted THEN
+        RAISE EXCEPTION 'Update ReferralFit to change payments. This version of the app cannot change payments in a practice with Staff.'
+          USING ERRCODE = '42501';
+      END IF;
+    END IF;
+  END IF;
+  RETURN QUERY SELECT * FROM public.save_case_payment(p_case_id, p_event_id, p_patch);
 END
 $$;
 REVOKE ALL ON FUNCTION public.update_case_payment_with_event(uuid, uuid, jsonb) FROM PUBLIC, anon;
