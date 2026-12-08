@@ -112,6 +112,10 @@ export function useSessionState(shellState: ShellStateModel) {
   const [queuedWrites, setQueuedWrites] = useState(0);
   // Pull-to-refresh on the Today, Cases, Directory and Referrals lists.
   const [pullRefreshing, setPullRefreshing] = useState(false);
+  // Counts the refreshes that read the case list again (pull to refresh, a
+  // push tap, the app back in front): lists kept outside the snapshot read
+  // again with it, such as Shared with me (audit round 3, C-2).
+  const [serverRefreshCount, setServerRefreshCount] = useState(0);
   const [refreshNotice, setRefreshNotice] = useState('');
   // Queued offline changes the server refused, set aside so everything else
   // keeps syncing; the user reviews them (retry or discard) from a banner.
@@ -194,7 +198,7 @@ export function useSessionState(shellState: ShellStateModel) {
 
   return {
     loaded, setLoaded, authResolved, setAuthResolved, session, setSession, passwordRecovery, setPasswordRecovery, offline, setOffline, queuedWrites,
-    setQueuedWrites, pullRefreshing, setPullRefreshing, refreshNotice, setRefreshNotice, rejectedWrites, setRejectedWrites, rejectedList,
+    setQueuedWrites, pullRefreshing, setPullRefreshing, serverRefreshCount, setServerRefreshCount, refreshNotice, setRefreshNotice, rejectedWrites, setRejectedWrites, rejectedList,
     setRejectedList, rejectedBusy, setRejectedBusy, lastServerRefreshAtRef, refreshInFlightRef, catchUpTimerRef, catchUpTriesRef,
     refreshFromServerRef, notifPrePromptVisible, setNotifPrePromptVisible, welcomeVisible, setWelcomeVisible, notificationPermissionState,
     setNotificationPermissionState, authGenerationRef, mutationActiveRef, members, setMembers, entitlements, setEntitlements, workspaceEpoch,
@@ -232,7 +236,7 @@ export function useSnapshotSync(
   const {
     partners, setPartners, referrals, setReferrals, referralMatches, setReferralMatches, touches, setTouches, setSelectedPartner, setShowAddPartner,
     setEditingPartnerId, setShowAddReferral, setActiveReferralMatchId, setTouchPartner, setTouchNote, setTouchPurpose, followUps, setFollowUps, scorecards,
-    setScorecards,
+    setScorecards, setHandoffReferralIds,
   } = networkState;
   const {
     cases, setCases, setActiveCaseId, setAllCaseContacts, setOutreach, setCaseEvents, setCaseDocuments, setCaseListSource, setCaseFileSource,
@@ -474,6 +478,7 @@ export function useSnapshotSync(
     businessLoadGenerationRef.current += 1;
     activeOrgIdRef.current = '';
     applySnapshot({ partners: [], referrals: [], referralMatches: [], touches: [], followUps: [], scorecards: {} });
+    setHandoffReferralIds(new Set());
     setEntitlements(NO_ENTITLEMENTS);
     setLeadSettings(DEFAULT_LEAD_SETTINGS);
     setCases([]);
@@ -1271,7 +1276,7 @@ export function useServerRefresh(
   snapshotSync: SnapshotSyncModel,
 ) {
   const {
-    session, pullRefreshing, setPullRefreshing, setRefreshNotice, setRejectedWrites, lastServerRefreshAtRef, refreshInFlightRef, catchUpTriesRef,
+    session, pullRefreshing, setPullRefreshing, setServerRefreshCount, setRefreshNotice, setRejectedWrites, lastServerRefreshAtRef, refreshInFlightRef, catchUpTriesRef,
     refreshFromServerRef, authGenerationRef, mutationActiveRef, setMembers, setEntitlements, setWorkspaceEpoch, activeUserIdRef, activeOrgIdRef,
     localChangeSerialRef, members, myRole, canSeeMoney, myRoleRef, ownRoleSerialRef,
   } = sessionState;
@@ -1353,6 +1358,7 @@ export function useServerRefresh(
       setCases(casesForRole(caseLoad.list.cases, caseLoad.source, myRoleRef.current));
       setAllCaseContacts(caseLoad.list.contacts);
       setCaseListSource({ userId, source: caseLoad.source, savedAt: caseLoad.savedAt, truncated: false });
+      setServerRefreshCount((count) => count + 1);
       try {
         const nextBusinessData = await fetchBusinessData();
         if (!stillCurrent()) return 'ok';

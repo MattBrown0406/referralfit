@@ -48,6 +48,17 @@ export function pendingCaseEdits(
 }
 
 /**
+ * The timeline kind of a confirmed payment save, from the entry the server
+ * wrote (save_case_payment): a quote alone is a shared "Fee quote: $..." or
+ * "Fee quote cleared" entry (system); anything that changed the payment
+ * record is a payment entry, which only the owner and admins see (audit
+ * round 3, C-3).
+ */
+export function paymentEventKind(body: string): 'system' | 'payment' {
+  return /^Fee quote(?: cleared$|: \$)/.test(body) ? 'system' : 'payment';
+}
+
+/**
  * The payment status a quote or a paid amount leaves the case in: nothing
  * paid is "none" or "quoted"; paid in full is "paid"; anything else "partial".
  */

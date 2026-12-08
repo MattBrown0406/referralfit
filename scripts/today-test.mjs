@@ -212,7 +212,7 @@ check('the saved case list falls back only when the server is unreachable',
 // to the foreground), not only when data changes: an app left open overnight
 // or reopened offline must move yesterday's "today" items to OVERDUE.
 check('Today re-sorts when the local day changes',
-  /\}, \[followUps, partners, cases, allCaseContacts, referrals, partnerSnoozes, leadSettings\.leadResponseTargetMinutes, todayStamp\]\);/.test(appSource)
+  /\}, \[followUps, handoffReferralIds, partners, cases, allCaseContacts, referrals, partnerSnoozes, leadSettings\.leadResponseTargetMinutes, todayStamp\]\);/.test(appSource)
   && /countTodayActions\(todayData\.todaySections\)/.test(appSource)
   && /AppState\.addEventListener\('change', \(state\) => \{\s*if \(state !== 'active'\) return;\s*sync\(\);\s*scheduleMidnight\(\);/.test(appSource)
   && /timer = setTimeout\(\(\) => \{ sync\(\); scheduleMidnight\(\); \}/.test(appSource));
@@ -315,7 +315,7 @@ console.log('\n── Closed and lost cases ──');
   const afterClose = [fu({ id: 'x-next', title: 'Follow up — alumni call', caseId: 'c-closed', kind: 'follow_up' }), ...closed];
   check('a step scheduled after the close shows on Today', today.buildTodaySections(afterClose, [], NOW, contextFor, []).today.some((c) => c.id === 'x-next'));
   check('App no longer filters Today by case status',
-    /buildTodaySections\(followUps, partnersDueToday\(partners, now, partnerSnoozes\), now, followUpContext, leads, needsNextStep\);/.test(appSource)
+    /buildTodaySections\(withoutCheckInsAfterHandoff\(followUps, handoffReferralIds\), partnersDueToday\(partners, now, partnerSnoozes\), now, followUpContext, leads, needsNextStep\);/.test(appSource)
     && !/inactiveCaseIds/.test(appSource));
   const statusBody = appSource.slice(appSource.indexOf('function changeCaseStatus('), appSource.indexOf('function selectCasePaymentStatus('));
   check('a status change to closed or lost skips the case’s steps on this device (and rolls back with it)',

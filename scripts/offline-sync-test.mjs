@@ -279,6 +279,9 @@ async function freshAccount() {
 await check('PostgREST plain-object errors are readable, never [object Object]', () => {
   const text = errors.describeError({ message: 'The assignee must be a member of this workspace', details: 'user 666 is not a member', hint: 'Pick a teammate', code: '22023' });
   assert.equal(text, 'The assignee must be a member of this workspace — user 666 is not a member — Hint: Pick a teammate (code 22023)');
+  // A one-word machine hint is not shown (audit round 3, B-5): the server's discharge refusal reads as its message.
+  assert.equal(errors.describeError({ message: 'A program sent discharge details for this referral, so its direction and outcome stay as they are.', hint: 'discharge', code: '22023' }),
+    'A program sent discharge details for this referral, so its direction and outcome stay as they are. (code 22023)');
   assert.equal(errors.describeError(new Error('boom')), 'boom');
   assert.equal(errors.describeError('plain'), 'plain');
   assert.equal(errors.describeError(null, 'fallback'), 'fallback');

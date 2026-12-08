@@ -119,10 +119,16 @@ export function useOutcomeActions(
       let patch: ReferralOutcomePatch;
       if (checkIn) {
         const completedProgram = outcomeStatus === 'completed' ? true : outcomeStatus === 'left' ? false : null;
+        // "Still enrolled" never clears a final answer already on the
+        // referral (one a discharge handoff filled in, B-4): only a new
+        // final answer replaces it.
+        const keepFinal = completedProgram === null && (current?.completed === true || current?.completed === false);
         patch = {
-          stillEnrolled: outcomeStatus === 'enrolled',
-          completed: completedProgram,
-          completedOn: completedProgram ? (current?.completedOn || localDateStamp()) : null,
+          ...(keepFinal ? {} : {
+            stillEnrolled: outcomeStatus === 'enrolled',
+            completed: completedProgram,
+            completedOn: completedProgram ? (current?.completedOn || localDateStamp()) : null,
+          }),
           familyExperience: stars,
           checkIn: true,
           ...(note ? { outcomeNote: current?.outcomeNote ? `${current.outcomeNote}\n${note}` : note } : {}),

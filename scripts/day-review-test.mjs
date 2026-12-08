@@ -386,7 +386,7 @@ check(() => {
 check(() => {
   const [row] = build(found({ kind: 'referral', summary: 'Harbor Light sent us a family.', organization: 'Harbor Light', direction: 'received' }));
   assert.equal(rules.referralWrite(row, TODAY).direction, 'Inbound');
-  assert.equal(rules.rowProblem(row), 'Add a client label (initials or a private label).', 'no case: the label is asked for');
+  assert.equal(rules.rowProblem(row), 'Add a client label (initials or a short label).', 'no case: the label is asked for');
 }, 'a referral received, no case');
 check(() => {
   const [row] = build(found({ kind: 'referral', summary: 'Talked about a referral with Cascade.', organization: 'Cascade Recovery Center', direction: '' }));

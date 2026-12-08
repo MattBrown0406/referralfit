@@ -187,24 +187,25 @@ function SharedCaseBody({ caseId, canManage, onClose }: { caseId: string; canMan
 
               {view.scopes.length ? (
                 <View style={[styles.infoCard, { marginTop: 12 }]}>
-                  <Text style={styles.fieldLabel}>POST TO THE CASE TEAM</Text>
+                  {/* A team practice's post goes to the home practice only (Matt, T-2; audit round 3, A-2). */}
+                  <Text style={styles.fieldLabel}>POST TO {view.homeName.toUpperCase()}</Text>
                   <View style={styles.cadenceRow}>
                     {TEAM_SCOPES.filter((item) => view.scopes.includes(item.key)).map((item) => (
                       <Pill key={item.key} label={item.label} active={scope === item.key} onPress={() => setScope(item.key)} />
                     ))}
                   </View>
                   <TextInput
-                    accessibilityLabel="Update for the case team"
+                    accessibilityLabel={`Update for ${view.homeName}`}
                     value={draft}
                     onChangeText={setDraft}
                     multiline
-                    placeholder="What the team should know"
+                    placeholder={`What ${view.homeName} should know`}
                     placeholderTextColor="#99A6A1"
                     style={[styles.formInput, { minHeight: 64, marginTop: 8 }]}
                   />
-                  <Text style={[styles.caseSectionHint, { maxWidth: undefined }]}>Only the kinds of update the client's release covers. Posts cannot be deleted; you can edit yours for 15 minutes.</Text>
+                  <Text style={[styles.caseSectionHint, { maxWidth: undefined }]}>Other practices on this team don't see your posts. Only the kinds of update the client's release covers. Posts cannot be deleted; you can edit yours for 15 minutes.</Text>
                   <TouchableOpacity accessibilityRole="button" disabled={busy || !draft.trim()} onPress={() => { void post(view.scopes); }} style={[styles.primaryButton, (busy || !draft.trim()) && { opacity: 0.6 }]}>
-                    {busy ? <ActivityIndicator color={COLORS.white} accessibilityLabel="Posting" /> : <Text style={styles.primaryButtonText}>Post to the team</Text>}
+                    {busy ? <ActivityIndicator color={COLORS.white} accessibilityLabel="Posting" /> : <Text style={styles.primaryButtonText}>Post to {view.homeName}</Text>}
                   </TouchableOpacity>
                 </View>
               ) : null}
@@ -227,11 +228,13 @@ function SharedCaseBody({ caseId, canManage, onClose }: { caseId: string; canMan
 // ─── "Shared with me" on the Cases screen ────────────────────────────────────
 
 /** Cases other practices shared with this one. Shows nothing when there are none. */
-export function SharedWithMeSection({ openCaseId, onOpen }: { openCaseId: string | null; onOpen: (caseId: string) => void }) {
+export function SharedWithMeSection({ openCaseId, onOpen, refreshKey = 0 }: { openCaseId: string | null; onOpen: (caseId: string) => void; refreshKey?: number }) {
   const [rows, setRows] = useState<SharedCase[] | null>(null);
   const [failed, setFailed] = useState('');
 
-  // Load on mount and again whenever a shared case closes (it may have been accepted, declined or left).
+  // Load on mount, again whenever a shared case closes (it may have been
+  // accepted, declined or left) and after each refresh from the server
+  // (refreshKey: pull to refresh, a push tap, the app back in front).
   useEffect(() => {
     if (openCaseId) return undefined;
     let live = true;
@@ -239,7 +242,7 @@ export function SharedWithMeSection({ openCaseId, onOpen }: { openCaseId: string
       .then((result) => { if (live) { setRows(result.cases); setFailed(''); } })
       .catch((error: unknown) => { if (live) setFailed(failureText(error)); });
     return () => { live = false; };
-  }, [openCaseId]);
+  }, [openCaseId, refreshKey]);
 
   if (!rows || (!rows.length && !failed)) return failed ? <Text style={styles.caseSearchHint}>Shared cases could not be loaded. {failed}</Text> : null;
   return (

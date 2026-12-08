@@ -14,6 +14,7 @@ import {
   dischargeDay,
   fetchCaseDischarges,
   handoffHeadline,
+  handoffsIn,
   localDay,
   nextCareLine,
   plannedWhen,
@@ -36,22 +37,43 @@ type Props = {
   caseId: string;
   /** "you" for the signed-in member, else the teammate's name. */
   nameFor: (userId: string | null) => string;
+  /** The referrals with a handoff, each time the card reads them. */
+  onHandoffs?: (referralIds: string[]) => void;
+  /**
+   * A handoff not marked received yet, seen once while the card is up: the
+   * handoff changed the case, the referral and its steps on the server, so
+   * the app reads them again (audit round 3, B-4).
+   */
+  onUnreceivedHandoff?: () => void;
 };
 
 function failureText(error: unknown): string {
   return error instanceof OfflineError ? 'You are offline. Try again when you have a connection.' : (error as Error).message;
 }
 
-export default function DischargeCard({ caseId, nameFor }: Props) {
+export default function DischargeCard({ caseId, nameFor, onHandoffs, onUnreceivedHandoff }: Props) {
   const [rows, setRows] = useState<CaseDischarge[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const liveCase = useRef(caseId);
   liveCase.current = caseId;
+  const callbacks = useRef({ onHandoffs, onUnreceivedHandoff });
+  callbacks.current = { onHandoffs, onUnreceivedHandoff };
+  const askedRefresh = useRef(false);
 
   const load = useCallback(() => {
     const forCase = caseId;
     fetchCaseDischarges(forCase)
-      .then((result) => { if (liveCase.current === forCase) setRows(result.available ? result.discharges : []); })
+      .then((result) => {
+        if (liveCase.current !== forCase) return;
+        const discharges = result.available ? result.discharges : [];
+        setRows(discharges);
+        const seen = handoffsIn(discharges);
+        if (seen.referralIds.length) callbacks.current.onHandoffs?.(seen.referralIds);
+        if (seen.unreceived && !askedRefresh.current) {
+          askedRefresh.current = true;
+          callbacks.current.onUnreceivedHandoff?.();
+        }
+      })
       .catch(() => { /* Offline or a server error: the card stays hidden. */ });
   }, [caseId]);
 

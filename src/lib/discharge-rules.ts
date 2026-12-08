@@ -214,3 +214,30 @@ export function nextCareLine(handoff: Pick<DischargeHandoff, 'nextLevelOfCare' |
 export function handoffHeadline(handoff: Pick<DischargeHandoff, 'dischargeType' | 'dischargedOn'>): string {
   return `${dischargeTypeLabel(handoff.dischargeType)} · ${dischargeDay(handoff.dischargedOn)}`;
 }
+
+/**
+ * The referrals a program sent a discharge handoff for, from the Discharge
+ * card's rows, and whether any handoff is not marked received yet.
+ */
+export function handoffsIn(rows: readonly Pick<CaseDischarge, 'referralId' | 'handoff'>[]): { referralIds: string[]; unreceived: boolean } {
+  const withHandoff = rows.filter((row) => row.handoff);
+  return {
+    referralIds: withHandoff.map((row) => row.referralId),
+    unreceived: withHandoff.some((row) => !row.handoff?.receivedAt),
+  };
+}
+
+/**
+ * Open follow-ups without the 7 / 30 / 90 day check-ins of a placement the
+ * program sent the discharge for (audit round 3, B-4): the handoff answers
+ * them, and the server cancels them (a check-in answered anyway must not
+ * undo the outcome the handoff filled in). The same list when there is
+ * nothing to hide.
+ */
+export function withoutCheckInsAfterHandoff<T extends { kind?: string; status?: string; referralId?: string }>(
+  followUps: T[],
+  handoffReferralIds: ReadonlySet<string>,
+): T[] {
+  if (!handoffReferralIds.size) return followUps;
+  return followUps.filter((item) => !(item.kind === 'check_in' && item.status === 'open' && item.referralId && handoffReferralIds.has(item.referralId)));
+}

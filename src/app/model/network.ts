@@ -22,6 +22,9 @@ export function useNetworkState() {
   const [touchNote, setTouchNote] = useState('');
   const [followUps, setFollowUps] = useState<FollowUp[]>([]);
   const [scorecards, setScorecards] = useState<Record<string, PartnerScorecard>>({});
+  // Referrals a program sent the discharge handoff for, as the Discharge card
+  // read them: their open check-ins are not offered (audit round 3, B-4).
+  const [handoffReferralIds, setHandoffReferralIds] = useState<ReadonlySet<string>>(() => new Set());
   // Latest state for work that runs after an await or a retry timer (the
   // first follow-up of a newly added partner), where the render closure is stale.
   const latestSnapshotRef = useRef<Snapshot | null>(null);
@@ -36,7 +39,7 @@ export function useNetworkState() {
   return {
     partners, setPartners, referrals, setReferrals, referralMatches, setReferralMatches, touches, setTouches, selectedPartner, setSelectedPartner,
     showAddPartner, setShowAddPartner, editingPartnerId, setEditingPartnerId, showAddReferral, setShowAddReferral, activeReferralMatchId,
-    setActiveReferralMatchId, touchPurpose, setTouchPurpose, touchPartner, setTouchPartner, touchKind, setTouchKind, touchNote, setTouchNote, followUps, setFollowUps, scorecards,
+    setActiveReferralMatchId, touchPurpose, setTouchPurpose, touchPartner, setTouchPartner, touchKind, setTouchKind, touchNote, setTouchNote, followUps, setFollowUps, scorecards, handoffReferralIds, setHandoffReferralIds,
     setScorecards, latestSnapshotRef, openTouchLogger,
   };
 }

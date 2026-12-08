@@ -254,4 +254,33 @@ const today = '2026-12-08';
       .every((name) => ['discharge_plans', 'discharge_handoffs', 'discharge_handoff_notes', 'notification_preferences', 'notification_outbox'].includes(name)));
 }
 
+// ─── Audit round 3 (B-4): a handoff refreshes the app and retires the check-ins ──
+{
+  const handoff = { id: 'h1', receivedAt: null };
+  check('the referrals with a handoff, and one not received',
+    app.handoffsIn([{ referralId: 'r1', handoff }, { referralId: 'r2', handoff: null }, { referralId: 'r3', handoff: { id: 'h3', receivedAt: '2026-12-08T10:00:00Z' } }]),
+    { referralIds: ['r1', 'r3'], unreceived: true });
+  check('all received', app.handoffsIn([{ referralId: 'r3', handoff: { id: 'h3', receivedAt: '2026-12-08T10:00:00Z' } }]), { referralIds: ['r3'], unreceived: false });
+  const followUps = [
+    { id: 'f1', kind: 'check_in', status: 'open', referralId: 'r1' },
+    { id: 'f2', kind: 'check_in', status: 'open', referralId: 'r2' },
+    { id: 'f3', kind: 'follow_up', status: 'open', referralId: 'r1' },
+    { id: 'f4', kind: 'check_in', status: 'done', referralId: 'r1' },
+  ];
+  check('open check-ins of a discharged placement are not offered',
+    app.withoutCheckInsAfterHandoff(followUps, new Set(['r1'])).map((item) => item.id), ['f2', 'f3', 'f4']);
+  ok('nothing to hide: the same list', app.withoutCheckInsAfterHandoff(followUps, new Set()) === followUps);
+  const card = read('src/lib/DischargeCard.tsx');
+  ok('the card reports handoffs and asks once for a refresh', card.includes('if (seen.referralIds.length) callbacks.current.onHandoffs?.(seen.referralIds);')
+    && card.includes('if (seen.unreceived && !askedRefresh.current) {'));
+  const caseFile = read('src/app/sheets/CaseDetailModal.tsx');
+  ok('the case file refreshes for an unreceived handoff and hides its check-ins', caseFile.includes('onUnreceivedHandoff={refreshAfterServerChange}')
+    && caseFile.includes('const linkedFollowUps = withoutCheckInsAfterHandoff(followUps, handoffReferralIds)'));
+  ok('Today hides them too', read('src/app/model/today.ts').includes('buildTodaySections(withoutCheckInsAfterHandoff(followUps, handoffReferralIds),'));
+  ok('a discharge push tap reads everything again', read('src/lib/notifications.ts').includes("{ target: 'case', caseId: data.case_id.toLowerCase(), refresh: true }")
+    && read('src/app/model/live.ts').includes("if (refresh || (target === 'case' && caseId && !latestCasesRef.current.some((item) => item.id === caseId))) {"));
+  ok('"Still enrolled" never clears a final answer', read('src/app/model/referrals.ts').includes('const keepFinal = completedProgram === null && (current?.completed === true || current?.completed === false);'));
+  ok('the list is cleared with the account', read('src/app/model/session.ts').includes('setHandoffReferralIds(new Set());'));
+}
+
 console.log(`discharge handoffs: ${checks} checks ok`);

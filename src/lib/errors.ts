@@ -277,7 +277,9 @@ export function describeError(error: unknown, fallback = 'Unknown error'): strin
   const details = text(value.details);
   if (details && details !== message && !looksLikeStack(details) && !looksLikeHtml(details)) parts.push(withoutStack(details));
   const hint = text(value.hint);
-  if (hint && hint !== message && hint !== details && !looksLikeStack(hint) && !looksLikeHtml(hint)) parts.push(`Hint: ${withoutStack(hint)}`);
+  // A one-word machine hint ("discharge", "placement_record") is for the app
+  // to read, not for people: the message already says why.
+  if (hint && !/^[a-z][a-z_]*$/.test(hint) && hint !== message && hint !== details && !looksLikeStack(hint) && !looksLikeHtml(hint)) parts.push(`Hint: ${withoutStack(hint)}`);
   let result = parts.filter(Boolean).join(' — ');
   const code = text(value.code);
   if (code) result = result ? `${result} (code ${code})` : `Error code ${code}`;

@@ -68,7 +68,7 @@ const rpc = [
   {
     partner_id: 'p1', partner_name: 'Cedar House', global_partner_id: 'g1', practice_name: 'Rivera Interventions',
     sent: 11, admitted: 10, still_in_care: 1, completed: 3, stepped_down: 2, left_early: 2, unknown_outcome: 2,
-    program_reported: 6, last_referred_on: '2026-12-08',
+    program_reported: 6, last_referred_on: '2026-12-08', program_sends_discharges: true,
   },
   {
     partner_id: 'p2', partner_name: '  ', global_partner_id: null, practice_name: 'Rivera Interventions',
@@ -88,7 +88,7 @@ check('malformed rows are dropped', rows.map((row) => row.partnerId), ['p1', 'p2
 check('a full row', rows[0], {
   partnerId: 'p1', partnerName: 'Cedar House', listingId: 'g1', practiceName: 'Rivera Interventions',
   sent: 11, admitted: 10, stillInCare: 1, completed: 3, steppedDown: 2, leftEarly: 2, unknown: 2,
-  programReported: 6, lastReferredOn: '2026-12-08',
+  programReported: 6, sendsDischarges: true, lastReferredOn: '2026-12-08',
 });
 check('a blank name reads Program; no listing is null; numeric strings count', [rows[1].partnerName, rows[1].listingId, rows[1].sent], ['Program', null, 5]);
 check('negative and junk counts are zero; a bad day is null', [rows[2].admitted, rows[2].stillInCare, rows[2].lastReferredOn], [0, 0, null]);
@@ -187,6 +187,17 @@ check('source: linked, nothing from the program', rules.outcomeSourceLine({ list
   'From your check-ins. Nothing reported by the program\'s discharge handoff yet.');
 check('source: linked, some from the program', rules.outcomeSourceLine({ listingId: 'g1', programReported: 2 }),
   '2 reported by the program\'s discharge handoff; the rest from your check-ins.');
+// Audit round 3 (B-6): program_sends_discharges.
+check('source: the program cannot send discharges', rules.outcomeSourceLine({ listingId: 'g1', programReported: 0, sendsDischarges: false }),
+  'This program does not send discharges in ReferralFit yet: from your check-ins only.');
+check('source: the program can send them', rules.outcomeSourceLine({ listingId: 'g1', programReported: 0, sendsDischarges: true }),
+  'From your check-ins. Nothing reported by the program\'s discharge handoff yet.');
+check('source: an older server (unknown) keeps the line', rules.outcomeSourceLine({ listingId: 'g1', programReported: 0, sendsDischarges: null }),
+  'From your check-ins. Nothing reported by the program\'s discharge handoff yet.');
+check('source: reported earlier still counts', rules.outcomeSourceLine({ listingId: 'g1', programReported: 1, sendsDischarges: false }),
+  '1 reported by the program\'s discharge handoff; the rest from your check-ins.');
+check('mapped from the column', rules.outcomeRowsFromRpc([{ partner_id: 'p1', program_sends_discharges: false }])[0].sendsDischarges, false);
+check('missing column: unknown', rules.outcomeRowsFromRpc([{ partner_id: 'p1' }])[0].sendsDischarges, null);
 ok('the sheet keeps rows with their period', sheet.includes('setLoaded({ period: which, rows: result.rows })') && sheet.includes('const rows = rowsForPeriod(loaded, period);'));
 const card = read('src/lib/PlacementOutcomesCard.tsx');
 ok('the card keeps its row with its period, and Share needs one', card.includes('const row = rowsForPeriod(loaded, period);') && card.includes("{row && row !== 'none' ? ("));
