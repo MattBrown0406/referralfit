@@ -18,8 +18,14 @@ import { renderRefreshControl, renderHeader, renderRefreshNotice, renderSavedCop
 // loaded with the cases, so it shows without opening the file. A case with
 // placement work shows it on one line: "Matching" or "Referred to <program>"
 // (src/lib/case-hub.ts).
+// Staff see the quoted fee only, never what has been paid (docs/PRACTICE_ROLES.md).
+function caseMoneyChip(record: CaseRecord, canSeeMoney: boolean): string {
+  if (!canSeeMoney) return record.quotedAmount != null ? `${formatMoney(record.quotedAmount)} quoted` : 'no quote';
+  return record.paidAmount > 0 ? `${formatMoney(record.paidAmount)} paid` : record.paymentStatus === 'none' ? 'no payment' : record.paymentStatus;
+}
+
 export function CaseRow(app: AppModel, { record, lastInGroup }: { record: CaseRecord; lastInGroup?: boolean }) {
-  const { primaryContactByCase, casePlacements, openCase, sampleIdx } = app;
+  const { primaryContactByCase, casePlacements, openCase, sampleIdx, canSeeMoney } = app;
   const placement = casePlacements.get(record.id);
   const colors = CASE_STATUS_COLORS[record.status];
   const primary = primaryContactByCase.get(record.id);
@@ -31,7 +37,7 @@ export function CaseRow(app: AppModel, { record, lastInGroup }: { record: CaseRe
         <SampleBadge sample={caseIsSample(record, sampleIdx)} style={styles.sampleBadgeBelow} />
         <View style={styles.caseRowMetaLine}>
           <View style={[styles.caseChip, { backgroundColor: colors.bg }]}><Text style={[styles.caseChipText, { color: colors.fg }]}>{record.status}</Text></View>
-          <View style={[styles.caseChip, { backgroundColor: COLORS.mintPale }]}><Text style={[styles.caseChipText, { color: COLORS.forest }]}>{record.paidAmount > 0 ? `${formatMoney(record.paidAmount)} paid` : record.paymentStatus === 'none' ? 'no payment' : record.paymentStatus}</Text></View>
+          <View style={[styles.caseChip, { backgroundColor: COLORS.mintPale }]}><Text style={[styles.caseChipText, { color: COLORS.forest }]}>{caseMoneyChip(record, canSeeMoney)}</Text></View>
         </View>
         <Text numberOfLines={1} style={styles.caseRowMeta}>
           {primary ? `${primary.name}${primary.phone ? ` · ${primary.phone}` : ''} · ` : ''}active {relativeActivity(record.updatedAt)}
@@ -46,7 +52,7 @@ export function CaseRow(app: AppModel, { record, lastInGroup }: { record: CaseRe
 export function CasesScreen({ app }: { app: AppModel }) {
   const {
     cases, caseListSource, showClosedCases, setShowClosedCases, closedCaseLimit, setClosedCaseLimit, caseSearch, setCaseSearch, caseSearchResults,
-    caseSearching, setShowBusinessDashboard, entitlements, refreshBusiness, openCase, openNewCaseForm, sampleIdx, realCases,
+    caseSearching, setShowBusinessDashboard, entitlements, refreshBusiness, openCase, openNewCaseForm, sampleIdx, realCases, canSeeMoney,
   } = app;
   const openCases = cases.filter(isOpenCase).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   const closedCases = cases.filter((item) => !isOpenCase(item)).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
@@ -66,6 +72,7 @@ export function CasesScreen({ app }: { app: AppModel }) {
       <View style={styles.directoryTitleRow}>
         <View style={styles.directoryTitleCopy}><Text style={styles.screenTitle}>Case files</Text><Text style={styles.screenSubtitle}>One family, one place — contacts, notes, documents, and the timeline.</Text></View>
         <View style={styles.caseHeaderActions}>
+          {canSeeMoney ? (
           <TouchableOpacity
             accessibilityRole="button"
             accessibilityLabel="Open business dashboard"
@@ -87,9 +94,11 @@ export function CasesScreen({ app }: { app: AppModel }) {
             <AppIcon name="bar-chart-outline" size={18} color={COLORS.forest} />
             <Text style={styles.businessButtonText}>Business</Text>
           </TouchableOpacity>
+          ) : null}
           <TouchableOpacity accessibilityRole="button" accessibilityLabel="New case" style={styles.addButton} onPress={openNewCaseForm}><AppIcon name="add" size={22} color={COLORS.white} /><Text style={styles.addButtonText}>New case</Text></TouchableOpacity>
         </View>
       </View>
+      {canSeeMoney ? (
       <View style={styles.caseRevenueCard}>
         <View style={styles.caseRevenueMetric}>
           <Text style={styles.caseRevenueLabel}>TOTAL PAID REVENUE</Text>
@@ -101,6 +110,7 @@ export function CasesScreen({ app }: { app: AppModel }) {
           <Text style={styles.caseRevenueValue}>{formatMoney(openBalance)}</Text>
         </View>
       </View>
+      ) : null}
       <View style={styles.searchBox}>
         <AppIcon name="search" size={19} color={COLORS.gray} />
         <TextInput
