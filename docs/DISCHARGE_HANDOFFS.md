@@ -328,9 +328,12 @@ DB fixer's change in 20261208180000.
   a handoff (`onHandoffs`, kept per account in `handoffReferralIds`); their
   open 7 / 30 / 90 day check-ins are not offered on Today or the case file
   (`withoutCheckInsAfterHandoff`), and a Done card already up says no
-  check-in is needed. A check-in answered "Still enrolled" never sends
-  completed: null over a final answer already on the referral (only a new
-  final answer replaces it).
+  check-in is needed. On a referral with such a handoff, a check-in
+  answered "Still enrolled" never sends completed: null over the final
+  answer the handoff filled in (only a new final answer replaces it).
+  Without a handoff a check-in answer may change the final answer either
+  way, so "Still enrolled" can correct a mistaken "Completed"
+  (`checkInKeepsFinalAnswer`, audit round 4, A4-2).
 - **Server side.** The database guards (20261208190000) close the rest: open
   check-ins are skipped when a handoff where the client left care is delivered,
   and a check-in answer never clears a completed value a handoff set.

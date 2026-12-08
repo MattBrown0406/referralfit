@@ -246,3 +246,20 @@ export function withoutCheckInsAfterHandoff<T extends { kind?: string; status?: 
   if (!handoffReferralIds.size) return followUps;
   return followUps.filter((item) => !(item.kind === 'check_in' && item.status === 'open' && item.referralId && handoffReferralIds.has(item.referralId)));
 }
+
+/**
+ * Whether a 7 / 30 / 90 day check-in answer leaves the referral's final
+ * answer (completed or left) as it is (audit round 4, A4-2). Only "Still
+ * enrolled" on a referral the program sent a discharge for keeps it: the
+ * handoff filled the answer in, and the server guards it the same way.
+ * Without a handoff a check-in answer may change it either way, so "Still
+ * enrolled" can correct a mistaken "Completed".
+ */
+export function checkInKeepsFinalAnswer(
+  completedProgram: boolean | null,
+  current: { id?: string; completed?: boolean | null } | undefined,
+  handoffReferralIds: ReadonlySet<string>,
+): boolean {
+  if (completedProgram !== null || !current?.id || !handoffReferralIds.has(current.id)) return false;
+  return current.completed === true || current.completed === false;
+}

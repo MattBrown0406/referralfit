@@ -282,7 +282,17 @@ const today = '2026-12-08';
   ok('Today hides them too', read('src/app/model/today.ts').includes('buildTodaySections(withoutCheckInsAfterHandoff(followUps, handoffReferralIds),'));
   ok('a discharge push tap reads everything again', read('src/lib/notifications.ts').includes("{ target: 'case', caseId: data.case_id.toLowerCase(), refresh: true }")
     && read('src/app/model/live.ts').includes("if (refresh || (target === 'case' && caseId && !latestCasesRef.current.some((item) => item.id === caseId))) {"));
-  ok('"Still enrolled" never clears a final answer', read('src/app/model/referrals.ts').includes('const keepFinal = completedProgram === null && (current?.completed === true || current?.completed === false);'));
+  ok('the check-in answer goes through the handoff rule', read('src/app/model/referrals.ts').includes('const keepFinal = checkInKeepsFinalAnswer(completedProgram, current, handoffReferralIds);'));
+  // Audit round 4 (A4-2): only a referral with a discharge handoff keeps its final answer.
+  const handoffs = new Set(['r1']);
+  ok('"Still enrolled" keeps a final answer a handoff filled in',
+    app.checkInKeepsFinalAnswer(null, { id: 'r1', completed: true }, handoffs) && app.checkInKeepsFinalAnswer(null, { id: 'r1', completed: false }, handoffs));
+  ok('"Still enrolled" corrects a mistaken "Completed" when there is no handoff',
+    !app.checkInKeepsFinalAnswer(null, { id: 'r2', completed: true }, handoffs) && !app.checkInKeepsFinalAnswer(null, { id: 'r2', completed: false }, new Set()));
+  ok('a new final answer always replaces the old one',
+    !app.checkInKeepsFinalAnswer(true, { id: 'r1', completed: false }, handoffs) && !app.checkInKeepsFinalAnswer(false, { id: 'r1', completed: true }, handoffs));
+  ok('nothing to keep: no final answer yet, or no referral',
+    !app.checkInKeepsFinalAnswer(null, { id: 'r1', completed: null }, handoffs) && !app.checkInKeepsFinalAnswer(null, undefined, handoffs));
   ok('the list is cleared with the account', read('src/app/model/session.ts').includes('setHandoffReferralIds(new Set());'));
 }
 
