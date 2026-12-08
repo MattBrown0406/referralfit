@@ -59,13 +59,14 @@ export function CaseDetailModal({ app }: { app: AppModel }) {
     contactAction, addTimelineEntry, pickCaseDocument, viewCaseDocument, removeCaseDocument, startMatchForCase, teamWorkspace, pickCaseAssignee,
     pickFollowUpAssignee, followUpAssigneeLabel, timelineMetaLine, openCaseNextStep, sampleIdx, partnerById, realPartners,
   } = app;
+  const { canSeeMoney } = app;
   if (!activeCase) return null;
   // iOS cannot reliably present a second sibling React Native <Modal> while
   // the case pageSheet is already on screen. Keep one native modal mounted
   // and swap its contents for every case-specific editor/sheet.
   if (caseEditForm) return EditCaseModal({ app });
   if (caseBusinessForm) return CaseBusinessDetailsModal({ app });
-  if (casePaymentForm) return AddCasePaymentModal({ app });
+  if (casePaymentForm && canSeeMoney) return AddCasePaymentModal({ app });
   if (caseNextStepCaseId === activeCase.id) return CaseNextStepModal(app, activeCase);
   if (caseContactForm) return CaseContactModal({ app });
   if (quickNoteContact) return QuickNoteModal({ app });
@@ -200,7 +201,7 @@ export function CaseDetailModal({ app }: { app: AppModel }) {
 
             {/* Placement: Find programs, the saved match, program answers, referrals and packets — in one place */}
             {CasePlacementSection(app, record)}
-            {!sampleCase && <PracticeCasePanel key={app.activeUserId + record.id} caseId={record.id} program={app.partnerById.get(app.casePlacements.get(record.id)?.referral?.partnerId || app.casePlacements.get(record.id)?.match?.assignedPartnerId || '')?.organization || ''}/>}
+            {!sampleCase && <PracticeCasePanel key={app.activeUserId + record.id} caseId={record.id} canSeeMoney={canSeeMoney} program={app.partnerById.get(app.casePlacements.get(record.id)?.referral?.partnerId || app.casePlacements.get(record.id)?.match?.assignedPartnerId || '')?.organization || ''}/>}
 
             {/* Releases of information: who may receive what, until when; revocation is one way (docs/RELEASES.md). Not kept for a sample case. */}
             {!sampleCase && (
@@ -250,7 +251,8 @@ export function CaseDetailModal({ app }: { app: AppModel }) {
 
             <View style={styles.infoCard}>
               <View style={styles.caseSectionHeader}>
-                <Text style={styles.infoTitle}>Payments</Text>
+                <Text style={styles.infoTitle}>{canSeeMoney ? 'Payments' : 'Fee quote'}</Text>
+                {canSeeMoney ? (
                 <TouchableOpacity
                   accessibilityRole="button"
                   accessibilityLabel="Add another payment"
@@ -259,8 +261,10 @@ export function CaseDetailModal({ app }: { app: AppModel }) {
                 >
                   <AppIcon name="add" size={15} color={COLORS.forest} /><Text style={styles.caseSectionActionText}>Add payment</Text>
                 </TouchableOpacity>
+                ) : null}
               </View>
               <View style={styles.casePaymentRow}>
+                {canSeeMoney ? (
                 <View style={{ flex: 1 }}>
                   <Text style={styles.infoLabel}>Status</Text>
                   <TouchableOpacity
@@ -271,6 +275,7 @@ export function CaseDetailModal({ app }: { app: AppModel }) {
                     <AppIcon name="chevron-down" size={14} color={COLORS.gray} />
                   </TouchableOpacity>
                 </View>
+                ) : null}
                 <View style={{ flex: 1 }}>
                   <Text style={styles.infoLabel}>Quoted</Text>
                   <TextInput
@@ -285,6 +290,7 @@ export function CaseDetailModal({ app }: { app: AppModel }) {
                     style={styles.caseAmountInput}
                   />
                 </View>
+                {canSeeMoney ? (
                 <View style={{ flex: 1 }}>
                   <Text style={styles.infoLabel}>Paid</Text>
                   <TextInput
@@ -299,7 +305,10 @@ export function CaseDetailModal({ app }: { app: AppModel }) {
                     style={styles.caseAmountInput}
                   />
                 </View>
+                ) : null}
               </View>
+              {canSeeMoney ? (
+              <>
               <TouchableOpacity
                 accessibilityRole="button"
                 style={styles.caseAddPaymentButton}
@@ -309,6 +318,10 @@ export function CaseDetailModal({ app }: { app: AppModel }) {
                 <Text style={styles.caseAddPaymentButtonText}>Record another payment</Text>
               </TouchableOpacity>
               <Text style={styles.casePaymentHint}>Enter a quote to mark the case quoted automatically. Use “Record another payment” for each coaching session or installment. Every change lands on the timeline.</Text>
+              </>
+              ) : (
+                <Text style={styles.casePaymentHint}>The fee quoted to this family. Payments are kept by the owner and admins.</Text>
+              )}
             </View>
 
             {/* Level of care: the current assessment, chosen level, and "Find programs" at it */}
@@ -438,7 +451,7 @@ export function CaseDetailModal({ app }: { app: AppModel }) {
             })()}
 
             {/* Contract and payment links: never for a sample case (the reason shows in their place). */}
-            {sampleCase
+            {!canSeeMoney ? null : sampleCase
               ? <SampleGuardNotice message={sampleSendBlock('contract', { case: record }, sampleIdx)} style={styles.sampleNotice} />
               : <CaseIntegrationPanel record={record} integrations={businessData.integrations} onChanged={refreshBusiness} />}
 

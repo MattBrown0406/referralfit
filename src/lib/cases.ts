@@ -6,6 +6,7 @@ import { LeadTakenError, OfflineError, StoreError, asOfflineError, describeError
 import { currentAuthSessionIdentity, type AuthSessionIdentity } from './auth-session';
 import { fetchAllPages } from './paging';
 import { phoneSearchSuffix } from './phone';
+import { casePayment, type CasePaymentRow } from './roles';
 import { supabase } from './supabase';
 import {
   PLAN_COST_COLUMNS,
@@ -424,15 +425,41 @@ async function withStableCaseAccount<T>(operation: (userId: string, orgId: strin
 // mid-fetch cannot shift a case across a page boundary.
 export async function fetchCaseList(): Promise<CaseList> {
   return withStableCaseAccount(async (_userId, orgId) => {
-    const [caseRows, contactRows] = await Promise.all([
+    const [caseRows, contactRows, payments] = await Promise.all([
       fetchAllPages<CaseRow>((from, to) => supabase.from('cases').select('*').eq('org_id', orgId).order('created_at', { ascending: false }).order('id').range(from, to)),
       fetchAllPages<CaseContactRow>((from, to) => supabase.from('case_contacts').select('*').eq('org_id', orgId).order('created_at', { ascending: true }).order('id').range(from, to)),
+      fetchCasePayments(orgId),
     ]);
     return {
-      cases: caseRows.sort((a, b) => b.updated_at.localeCompare(a.updated_at)).map(mapCaseRow),
+      cases: caseRows.sort((a, b) => b.updated_at.localeCompare(a.updated_at)).map((row) => withCasePayment(mapCaseRow(row), payments)),
       contacts: contactRows.map(mapContactRow),
     };
   });
+}
+
+// Payments live in case_payments (docs/PRACTICE_ROLES.md): the owner and
+// admins read every row; Staff read none, so a case shows its quote and
+// nothing paid. The paid_amount / payment_status columns on cases are a
+// mirror for older builds, blank in a workspace with Staff, so they are
+// never trusted when case_payments can be read. null: the server has no
+// case_payments yet, and the cases columns are the real values.
+async function fetchCasePayments(orgId: string): Promise<Map<string, CasePaymentRow> | null> {
+  try {
+    const keyOf = (row: CasePaymentRow) => row.case_id;
+    const rows = await fetchAllPages<CasePaymentRow>((from, to) => supabase.from('case_payments').select('case_id, payment_status, paid_amount').eq('org_id', orgId).order('case_id').range(from, to), { keyOf });
+    return new Map(rows.map((row) => [String(row.case_id).toLowerCase(), row]));
+  } catch (error) {
+    const code = (error as { code?: unknown } | null)?.code;
+    if (code === '42P01' || code === 'PGRST205') return null;
+    throw error;
+  }
+}
+
+function withCasePayment(record: CaseRecord, payments: Map<string, CasePaymentRow> | null): CaseRecord {
+  const payment = casePayment({ ...record, id: record.id.toLowerCase() }, payments);
+  return payment.paidAmount === record.paidAmount && payment.paymentStatus === record.paymentStatus
+    ? record
+    : { ...record, paidAmount: payment.paidAmount, paymentStatus: payment.paymentStatus };
 }
 
 // The open case file's timeline and documents, for one case only. The

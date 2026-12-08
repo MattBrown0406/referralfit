@@ -71,7 +71,7 @@ assert.match(source, /updateCaseDetailsWithEvent\(activeCase\.id, event\.id, det
 assert.match(source, /accessibilityLabel="Edit case name and summary"/, 'case detail must expose an obvious edit action');
 assert.match(
   source,
-  /function CaseDetailModal\(\{ app \}: \{ app: AppModel \}\) \{\s*const \{[^}]*\} = app;[\s\S]{0,700}if \(caseEditForm\) return EditCaseModal\(\{ app \}\);[\s\S]{0,160}if \(casePaymentForm\) return AddCasePaymentModal\(\{ app \}\);[\s\S]{0,160}if \(caseContactForm\) return CaseContactModal\(\{ app \}\);/,
+  /function CaseDetailModal\(\{ app \}: \{ app: AppModel \}\) \{\s*const \{[^}]*\} = app;[\s\S]{0,700}if \(caseEditForm\) return EditCaseModal\(\{ app \}\);[\s\S]{0,160}if \(casePaymentForm && canSeeMoney\) return AddCasePaymentModal\(\{ app \}\);[\s\S]{0,160}if \(caseContactForm\) return CaseContactModal\(\{ app \}\);/,
   'case editors must replace the open case sheet instead of attempting to present a second sibling iOS modal',
 );
 assert.doesNotMatch(

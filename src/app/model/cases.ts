@@ -399,7 +399,8 @@ export function useCaseFile(
       const body = edit.field === 'quoted'
         ? `Quoted ${edit.quotedAmount != null ? formatMoney(edit.quotedAmount) : '—'}`
         : `Paid ${formatMoney(edit.paidAmount)}`;
-      const event: CaseEvent = { id: makeId('e'), caseId: record.id, kind: 'payment', body, occurredAt: stamp };
+      // A quote alone is a 'system' entry so Staff (who quote but never see payments) see it too.
+      const event: CaseEvent = { id: makeId('e'), caseId: record.id, kind: edit.field === 'quoted' ? 'system' : 'payment', body, occurredAt: stamp };
       steps.push({ after, event, write: () => updateCasePaymentWithEvent(record.id, event.id, patch) });
       working = after;
     }
@@ -502,7 +503,8 @@ export function useCaseFile(
     if (patch.paidAmount !== undefined && patch.paidAmount !== record.paidAmount) bits.push(`Paid ${formatMoney(patch.paidAmount)}`);
     const body = bits.join(' · ') || 'Payment updated';
     const eventId = makeId('e');
-    const event: CaseEvent = { id: eventId, caseId: record.id, kind: 'payment', body, occurredAt: updated.updatedAt };
+    const quoteOnly = patch.paidAmount === undefined && (patch.paymentStatus === undefined || patch.paymentStatus === 'none' || patch.paymentStatus === 'quoted');
+    const event: CaseEvent = { id: eventId, caseId: record.id, kind: quoteOnly ? 'system' : 'payment', body, occurredAt: updated.updatedAt };
     let confirmedPayment: Awaited<ReturnType<typeof updateCasePaymentWithEvent>> | null = null;
     applyCaseEvent(event);
     void settleOptimisticWrite(

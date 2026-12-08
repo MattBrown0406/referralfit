@@ -77,8 +77,10 @@ member on every insert and cannot be set or changed by a client (error
 42501 on change). `follow_ups.completed_by` is stamped when a follow-up
 leaves `open` and cleared when it is reopened. Both are backfilled from
 `owner_id`. The timeline shows "by Mikayla" on rows and "Done by Mikayla,
-2:14 PM" on completions. There are no counts per person anywhere, and none
-are planned: this is a record, not a scoreboard.
+2:14 PM" on completions. Counts per person are off by default: this is a
+record, not a scoreboard. Since 1.7 the owner can turn on a per-person view
+for the owner and admins (docs/PRACTICE_ROLES.md); it stays off unless the
+owner chooses it.
 
 **Push.** See `NOTIFICATIONS.md`.
 

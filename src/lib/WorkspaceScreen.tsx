@@ -21,12 +21,28 @@ import {
   acceptWorkspaceInvite,
   createWorkspaceInvite,
   fetchWorkspace,
+  fetchPersonWork,
   removeWorkspaceMember,
   renameWorkspace,
   rotateIntakeToken,
+  setPerPersonView,
+  setWorkspaceMemberRole,
+  transferWorkspaceOwnership,
   updateLeadResponseTarget,
   type Workspace,
 } from './org';
+import {
+  canManageTeam,
+  memberActionLabel,
+  memberActions,
+  PERSON_VIEW_PERIODS,
+  personWorkLine,
+  roleDescription,
+  roleLabel,
+  type MemberAction,
+  type PersonWork,
+  type PersonViewPeriod,
+} from './roles';
 import { INTAKE_LINK_ENABLED, intakeLinkUrl, intakeShareMessage } from './intake-link';
 import { openPrivacyPolicy, openTermsOfUse } from './privacy';
 import { SUPABASE_URL, supabase } from './supabase';
@@ -175,6 +191,9 @@ export default function WorkspaceScreen({ visible, userId, entitlements, onClose
   const [emailPrefs, setEmailPrefs] = useState<EmailPreferencesState | null>(null);
   const [emailPrefsError, setEmailPrefsError] = useState('');
   // "Lock with Face ID" on this phone (null: no lock here, e.g. the web).
+  const [personDays, setPersonDays] = useState<PersonViewPeriod>(30);
+  const [personWork, setPersonWork] = useState<PersonWork[] | null>(null);
+  const [personError, setPersonError] = useState('');
   const [lock, setLock] = useState<AppLockStatus | null>(() => appLockStatus());
   const [lockBusy, setLockBusy] = useState(false);
   const [lockNote, setLockNote] = useState<string | null>(null);
@@ -262,6 +281,20 @@ export default function WorkspaceScreen({ visible, userId, entitlements, onClose
 
   const isOwner = workspace?.myRole === 'owner';
   const soloOwner = isOwner && (workspace?.members.length ?? 0) <= 1;
+  // Owner and admins run the team (docs/PRACTICE_ROLES.md).
+  const managesTeam = workspace ? canManageTeam(workspace.myRole) : false;
+  const personViewOn = Boolean(workspace?.perPersonView) && managesTeam && (workspace?.members.length ?? 0) > 1;
+
+  // The per-person view: work per member, read when it is on and shown.
+  useEffect(() => {
+    if (!visible || !personViewOn) { setPersonWork(null); setPersonError(''); return undefined; }
+    let live = true;
+    setPersonError('');
+    fetchPersonWork(personDays)
+      .then((rows) => { if (live) setPersonWork(rows); })
+      .catch((error) => { if (live) { setPersonWork(null); setPersonError((error as Error).message); } });
+    return () => { live = false; };
+  }, [visible, personViewOn, personDays, workspace?.orgId, workspace?.members.length]);
 
   async function run(action: () => Promise<void>, failureTitle: string) {
     if (busy) return;
@@ -304,7 +337,7 @@ export default function WorkspaceScreen({ visible, userId, entitlements, onClose
     if (isOwner && otherMembers > 0) {
       Alert.alert(
         'Remove your team first',
-        `Your workspace still has ${otherMembers} other member${otherMembers === 1 ? '' : 's'}. Remove them above (each keeps a workspace of their own), or contact ReferralFit to transfer ownership. Then you can delete your account.`,
+        `Your workspace still has ${otherMembers} other member${otherMembers === 1 ? '' : 's'}. Make one of them the owner (tap their name above), or remove them (each keeps a workspace of their own). Then you can delete your account.`,
       );
       return;
     }
@@ -526,6 +559,67 @@ export default function WorkspaceScreen({ visible, userId, entitlements, onClose
     );
   }
 
+  // The menu for one member: role changes, ownership, removal. Each one the
+  // server checks again.
+  function openMemberMenu(member: Workspace['members'][number]) {
+    if (!workspace) return;
+    const actions = memberActions(workspace.myRole, userId, member);
+    if (!actions.length) return;
+    const isMe = member.userId === userId.toLowerCase();
+    Alert.alert(
+      isMe ? 'Your role' : member.displayName,
+      `${roleLabel(member.role)}: ${roleDescription(member.role)}.`,
+      [
+        ...actions.map((action) => ({
+          text: memberActionLabel(action),
+          style: action === 'remove' ? ('destructive' as const) : ('default' as const),
+          onPress: () => runMemberAction(action, member, isMe),
+        })),
+        { text: 'Cancel', style: 'cancel' as const },
+      ],
+    );
+  }
+
+  function runMemberAction(action: MemberAction, member: Workspace['members'][number], isMe: boolean) {
+    if (action === 'remove') { confirmRemove(member.userId, member.displayName); return; }
+    if (action === 'make_owner') {
+      Alert.alert(
+        `Make ${member.displayName} the owner?`,
+        'They get billing, ownership and the per-person switch. You become an admin. Only the new owner can give it back.',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Make owner', style: 'destructive', onPress: () => void run(async () => {
+            await transferWorkspaceOwnership(member.userId);
+            await load();
+            onWorkspaceChanged();
+          }, 'Could not transfer ownership') },
+        ],
+      );
+      return;
+    }
+    const role = action === 'make_admin' ? 'admin' : 'member';
+    const change = () => void run(async () => {
+      await setWorkspaceMemberRole(member.userId, role);
+      await load();
+      if (isMe) onWorkspaceChanged();
+    }, 'Could not change the role');
+    if (isMe) {
+      Alert.alert('Make yourself staff?', 'You will no longer see payments or manage the team. Only the owner or an admin can change it back.', [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Make me staff', style: 'destructive', onPress: change },
+      ]);
+      return;
+    }
+    change();
+  }
+
+  function togglePersonView(on: boolean) {
+    void run(async () => {
+      await setPerPersonView(on);
+      await load();
+    }, 'Could not change the per-person view');
+  }
+
   function confirmRemove(memberId: string, name: string) {
     Alert.alert(
       `Remove ${name}?`,
@@ -684,22 +778,78 @@ export default function WorkspaceScreen({ visible, userId, entitlements, onClose
                       {member.displayName}
                       {member.userId === userId.toLowerCase() ? ' (you)' : ''}
                     </Text>
-                    <Text style={styles.memberRole}>{member.role === 'owner' ? 'Owner' : 'Member'}</Text>
+                    <Text style={styles.memberRole}>{roleLabel(member.role)} · {roleDescription(member.role)}</Text>
                   </View>
-                  {isOwner && member.userId !== userId.toLowerCase() ? (
+                  {memberActions(workspace.myRole, userId, member).length ? (
                     <TouchableOpacity
                       accessibilityRole="button"
+                      accessibilityLabel={`Change ${member.displayName}`}
                       accessibilityState={{ disabled: busy, busy }}
                       disabled={busy}
-                      onPress={() => confirmRemove(member.userId, member.displayName)}
-                      style={styles.removeButton}
+                      onPress={() => openMemberMenu(member)}
+                      style={styles.smallButtonGhost}
                     >
-                      <Text style={styles.removeText}>Remove</Text>
+                      <Text style={styles.smallButtonGhostText}>Change</Text>
                     </TouchableOpacity>
                   ) : null}
                 </View>
               ))}
+              {workspace.members.length > 1 ? (
+                <Text style={styles.helpText}>
+                  New people join as Staff. Staff work leads and cases and can quote a fee; only the owner and admins see payments.
+                </Text>
+              ) : null}
             </View>
+
+            {isOwner && workspace.members.length > 1 && workspace.perPersonView !== null ? (
+              <View style={styles.card}>
+                <Text style={styles.cardLabel}>Per-person view</Text>
+                <View style={styles.memberRow}>
+                  <View style={styles.memberInfo}>
+                    <Text style={styles.memberName}>Show work by person</Text>
+                    <Text style={styles.memberRole}>Open cases, leads, follow-ups and placements for each member. Only you and admins see it.</Text>
+                  </View>
+                  <Switch
+                    accessibilityLabel="Show work by person"
+                    value={workspace.perPersonView}
+                    disabled={busy}
+                    onValueChange={togglePersonView}
+                    trackColor={{ true: COLORS.blue }}
+                  />
+                </View>
+              </View>
+            ) : null}
+
+            {personViewOn ? (
+              <View style={styles.card}>
+                <Text style={styles.cardLabel}>Work by person</Text>
+                <View style={styles.choiceRow} accessibilityRole="radiogroup">
+                  {PERSON_VIEW_PERIODS.map((days) => {
+                    const selected = personDays === days;
+                    return (
+                      <TouchableOpacity
+                        key={days}
+                        accessibilityRole="radio"
+                        accessibilityState={{ selected }}
+                        onPress={() => setPersonDays(days)}
+                        style={[styles.choice, selected && styles.choiceSelected]}
+                      >
+                        <Text style={[styles.choiceText, selected && styles.choiceTextSelected]}>Last {days} days</Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+                {personError ? <Text style={styles.errorText}>{personError}</Text>
+                  : !personWork ? <ActivityIndicator />
+                  : personWork.map((work) => (
+                    <View key={work.userId} style={styles.memberInfo}>
+                      <Text style={styles.memberName}>{work.displayName}{work.userId === userId.toLowerCase() ? ' (you)' : ''}</Text>
+                      <Text style={styles.memberRole}>{personWorkLine(work)}</Text>
+                    </View>
+                  ))}
+                <Text style={styles.helpText}>Open cases are counted now; the rest over the period. The owner can turn this off at any time.</Text>
+              </View>
+            ) : null}
 
             <View style={styles.card}>
               <Text style={styles.cardLabel}>Notify me about...</Text>
@@ -990,7 +1140,7 @@ export default function WorkspaceScreen({ visible, userId, entitlements, onClose
 
             <AiDraftsCard userId={userId} visible={visible} />
 
-            {isOwner && entitlements.entitlements.pro ? (
+            {managesTeam && entitlements.entitlements.pro ? (
               <View style={styles.card}>
                 <Text style={styles.cardLabel}>Invite a teammate</Text>
                 <Text style={styles.helpText}>
@@ -1007,7 +1157,7 @@ export default function WorkspaceScreen({ visible, userId, entitlements, onClose
                   {busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryButtonText}>Create invite code</Text>}
                 </TouchableOpacity>
               </View>
-            ) : isOwner ? (
+            ) : managesTeam ? (
               <View style={styles.card}>
                 <Text style={styles.cardLabel}>Invite a teammate</Text>
                 <Text style={styles.helpText}>

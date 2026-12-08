@@ -218,6 +218,7 @@ for (const [rel, out] of [
   ['src/lib/paging.ts', 'paging.js'],
   ['src/lib/case-cache.ts', 'case-cache.js'],
   ['src/lib/org.ts', 'org.js'],
+  ['src/lib/roles.ts', 'roles.js'],
   ['src/lib/directory-submission.ts', 'directory-submission.js'],
 ]) transpile(rel, out);
 
@@ -1930,7 +1931,7 @@ await check('the snapshot a refresh just saved is not written again by persistCa
   transpile('src/lib/cases.ts', 'cases.js', casesDir);
   transpile('src/lib/phone.ts', 'phone.js', casesDir);
   transpile('src/lib/insurance.ts', 'insurance.js', casesDir);
-  for (const name of ['errors', 'auth-session', 'paging', 'supabase']) writeFileSync(path.join(casesDir, `${name}.js`), `module.exports = require('../${name}.js');`);
+  for (const name of ['errors', 'auth-session', 'paging', 'supabase', 'roles']) writeFileSync(path.join(casesDir, `${name}.js`), `module.exports = require('../${name}.js');`);
   writeFileSync(path.join(casesDir, 'stub-expo-crypto.js'), "exports.randomUUID = () => require('node:crypto').randomUUID();");
   writeFileSync(path.join(casesDir, 'stub-expo-file-system.js'), "exports.readAsStringAsync = async () => '';");
   stubs.set('expo-crypto', path.join(casesDir, 'stub-expo-crypto.js'));

@@ -31,6 +31,7 @@ import {
   readAuthFlowStarts,
 } from '../../lib/auth-link-guard';
 import { DEFAULT_LEAD_SETTINGS, fetchCurrentOrgId, fetchLeadSettings, fetchWorkspaceMembers, type OrgMember } from '../../lib/org';
+import { canSeeMoney as canSeeMoneyFor, myRoleIn, parseRole, type OrgRole } from '../../lib/roles';
 import { refreshPushRegistration } from '../../lib/push';
 import { countUse, setUsageAccount } from '../../lib/usage';
 import { fetchEntitlements, NO_ENTITLEMENTS, type EntitlementState } from '../../lib/entitlements';
@@ -145,6 +146,13 @@ export function useSessionState(shellState: ShellStateModel) {
   // it: it skips applying what it read, and the next refresh catches up.
   const localChangeSerialRef = useRef(0);
   activeUserIdRef.current = activeUserId;
+  // Practice roles (docs/PRACTICE_ROLES.md): the signed-in member's role, and
+  // whether the money (payments, revenue, Business) is theirs to see. The
+  // server enforces both; this only decides what is on screen.
+  const myRole: OrgRole = myRoleIn(members, activeUserId);
+  const canSeeMoney = canSeeMoneyFor(myRole);
+  const myRoleRef = useRef(myRole);
+  myRoleRef.current = myRole;
 
   // iOS shows one sheet at a time from a screen: presenting the next while the
   // last is still animating away fails silently, and React Native then thinks
@@ -180,7 +188,7 @@ export function useSessionState(shellState: ShellStateModel) {
     setRejectedList, rejectedBusy, setRejectedBusy, lastServerRefreshAtRef, refreshInFlightRef, catchUpTimerRef, catchUpTriesRef,
     refreshFromServerRef, notifPrePromptVisible, setNotifPrePromptVisible, welcomeVisible, setWelcomeVisible, notificationPermissionState,
     setNotificationPermissionState, authGenerationRef, mutationActiveRef, members, setMembers, entitlements, setEntitlements, workspaceEpoch,
-    setWorkspaceEpoch, activeUserId, activeUserIdRef, activeOrgIdRef, localChangeSerialRef, afterSheetCloses,
+    setWorkspaceEpoch, activeUserId, activeUserIdRef, activeOrgIdRef, localChangeSerialRef, afterSheetCloses, myRole, canSeeMoney, myRoleRef,
   };
 }
 
@@ -619,7 +627,7 @@ export function useAuthSession(
     setLoaded, authResolved, setAuthResolved, session, setSession, setPasswordRecovery, setOffline, setQueuedWrites, setRefreshNotice,
     setRejectedWrites, lastServerRefreshAtRef, setNotifPrePromptVisible, setWelcomeVisible, setNotificationPermissionState, authGenerationRef,
     mutationActiveRef, setMembers, setEntitlements, workspaceEpoch, setWorkspaceEpoch, activeUserIdRef, activeOrgIdRef, localChangeSerialRef,
-    afterSheetCloses,
+    afterSheetCloses, myRoleRef,
   } = sessionState;
   const { latestSnapshotRef } = networkState;
   const { setCases, setAllCaseContacts, setCaseListSource, latestCasesRef } = caseState;
@@ -1175,9 +1183,17 @@ export function useAuthSession(
         schema: 'public',
         table: 'org_members',
         filter: `user_id=eq.${userId}`,
-      }, () => {
+      }, (payload) => {
+        // A new role in the same workspace (docs/PRACTICE_ROLES.md): what this
+        // member may see changes (payments, Business, the team tools), so the
+        // workspace is read again from the server.
+        const nextRole = parseRole((payload?.new as { role?: unknown } | undefined)?.role);
         void fetchCurrentOrgId().then(async (orgId) => {
-          if (!active || activeUserIdRef.current !== userId || orgId === activeOrgIdRef.current) return;
+          if (!active || activeUserIdRef.current !== userId) return;
+          if (orgId === activeOrgIdRef.current) {
+            if (nextRole !== myRoleRef.current) setWorkspaceEpoch((epoch) => epoch + 1);
+            return;
+          }
           await bindLocalWorkspace(userId, orgId);
           if (!active || activeUserIdRef.current !== userId) return;
           activeOrgIdRef.current = orgId;

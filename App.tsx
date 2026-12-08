@@ -122,7 +122,7 @@ export default function App() {
         onSave={saveNewLead}
       />
       <BusinessDashboard
-        visible={showBusinessDashboard}
+        visible={showBusinessDashboard && app.canSeeMoney}
         cases={cases}
         referrals={referrals}
         data={businessData}
