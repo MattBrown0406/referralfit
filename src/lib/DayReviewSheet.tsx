@@ -1683,8 +1683,8 @@ export default function DayReviewSheet({
         {edit && row.kind === 'referral' ? (
           <View style={styles.choices}>
             <Text style={styles.label}>CLIENT LABEL</Text>
-            <TextInput value={row.clientLabel} onChangeText={(value) => patch(row.key, { clientLabel: value })} placeholder="Initials or a private label" placeholderTextColor={COLORS.gray} accessibilityLabel="Client label, initials or a private label" maxLength={120} style={styles.input} />
-            <Text style={styles.hint}>The referral history stays de-identified: use initials or a private label, not a name.</Text>
+            <TextInput value={row.clientLabel} onChangeText={(value) => patch(row.key, { clientLabel: value })} placeholder="Initials or a short label" placeholderTextColor={COLORS.gray} accessibilityLabel="Client label, initials or a short label" maxLength={120} style={styles.input} />
+            <Text style={styles.hint}>Keep it de-identified: initials or a short label, not a name. Programs you place with see initials only.</Text>
           </View>
         ) : null}
 

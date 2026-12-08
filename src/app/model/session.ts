@@ -31,7 +31,7 @@ import {
   readAuthFlowStarts,
 } from '../../lib/auth-link-guard';
 import { DEFAULT_LEAD_SETTINGS, fetchCurrentOrgId, fetchLeadSettings, fetchWorkspaceMembers, type OrgMember } from '../../lib/org';
-import { canSeeMoney as canSeeMoneyFor, caseWithoutMoney, myRoleIn, parseRole, roleWhenUnknown, type OrgRole, type SavedRole } from '../../lib/roles';
+import { canSeeMoney as canSeeMoneyFor, casesForRole, caseWithoutMoney, myRoleIn, parseRole, roleWhenUnknown, type OrgRole, type SavedRole } from '../../lib/roles';
 import { refreshPushRegistration } from '../../lib/push';
 import { countUse, setUsageAccount } from '../../lib/usage';
 import { fetchEntitlements, NO_ENTITLEMENTS, type EntitlementState } from '../../lib/entitlements';
@@ -158,6 +158,11 @@ export function useSessionState(shellState: ShellStateModel) {
   const canSeeMoney = canSeeMoneyFor(myRole);
   const myRoleRef = useRef(myRole);
   myRoleRef.current = myRole;
+  // Bumped when this account's own role changes in place (applyOwnRoleChange).
+  // A refresh that started before it read the old role's members (and, for a
+  // step down, the money): it stops without applying anything, and the role
+  // change reads again (audit round 2, G-2).
+  const ownRoleSerialRef = useRef(0);
 
   // iOS shows one sheet at a time from a screen: presenting the next while the
   // last is still animating away fails silently, and React Native then thinks
@@ -194,7 +199,7 @@ export function useSessionState(shellState: ShellStateModel) {
     refreshFromServerRef, notifPrePromptVisible, setNotifPrePromptVisible, welcomeVisible, setWelcomeVisible, notificationPermissionState,
     setNotificationPermissionState, authGenerationRef, mutationActiveRef, members, setMembers, entitlements, setEntitlements, workspaceEpoch,
     setWorkspaceEpoch, activeUserId, activeUserIdRef, activeOrgIdRef, localChangeSerialRef, afterSheetCloses, myRole, canSeeMoney, myRoleRef,
-    savedRole, setSavedRole,
+    savedRole, setSavedRole, ownRoleSerialRef,
   };
 }
 
@@ -636,7 +641,7 @@ export function useAuthSession(
     setLoaded, authResolved, setAuthResolved, session, setSession, setPasswordRecovery, setOffline, setQueuedWrites, setRefreshNotice,
     setRejectedWrites, lastServerRefreshAtRef, setNotifPrePromptVisible, setWelcomeVisible, setNotificationPermissionState, authGenerationRef,
     mutationActiveRef, setMembers, setEntitlements, workspaceEpoch, setWorkspaceEpoch, activeUserIdRef, activeOrgIdRef, localChangeSerialRef,
-    afterSheetCloses, myRoleRef, setSavedRole, refreshFromServerRef,
+    afterSheetCloses, myRoleRef, setSavedRole, refreshFromServerRef, refreshInFlightRef, ownRoleSerialRef,
   } = sessionState;
   const { latestSnapshotRef } = networkState;
   const { setCases, setAllCaseContacts, setCaseListSource, latestCasesRef } = caseState;
@@ -1088,8 +1093,10 @@ export function useAuthSession(
           skippedServerCopy = true;
         }
         if (!changedMeanwhile() && (caseListLoad || !showingSaved)) {
-          // A failed read leaves the saved case list on screen.
-          setCases(activeCaseList);
+          // A failed read leaves the saved case list on screen. A saved copy
+          // (offline) shows money only to a role that sees it (G-3).
+          const listRole = launchMembers && launchMembers.length ? myRoleIn(launchMembers, userId, roleWhenUnknown(savedRole)) : roleWhenUnknown(savedRole);
+          setCases(caseListLoad ? casesForRole(activeCaseList, caseListLoad.source, listRole) : activeCaseList);
           setAllCaseContacts(activeContacts);
           setCaseListSource(caseListLoad);
         }
@@ -1191,11 +1198,21 @@ export function useAuthSession(
   // change made from this device: ownership given away, stepping down):
   // shown at once, then everything is read again in place, never by the
   // account reset a workspace change runs (audit C1).
+  // A refresh already in flight read the members (and the money) under the
+  // old role: it is told to stop (ownRoleSerialRef), and once it has, the
+  // workspace is read again under the new one, like refreshAfterServerChange.
   const applyOwnRoleChange = useCallback((userId: string, nextRole: OrgRole) => {
     if (activeUserIdRef.current !== userId) return;
+    ownRoleSerialRef.current += 1;
     setMembers((current) => current.map((member) => (member.userId === userId.toLowerCase() ? { ...member, role: nextRole } : member)));
     setSavedRole((current) => (current ? { ...current, role: nextRole } : current));
-    void refreshFromServerRef.current?.('pull').catch(() => undefined);
+    const again = () => { void refreshFromServerRef.current?.('pull').catch(() => undefined); };
+    const running = refreshInFlightRef.current;
+    if (running) {
+      void running.then(again, again);
+      return;
+    }
+    again();
   }, []);
 
   // Membership changes can happen from another owner's device. Realtime is the
@@ -1256,7 +1273,7 @@ export function useServerRefresh(
   const {
     session, pullRefreshing, setPullRefreshing, setRefreshNotice, setRejectedWrites, lastServerRefreshAtRef, refreshInFlightRef, catchUpTriesRef,
     refreshFromServerRef, authGenerationRef, mutationActiveRef, setMembers, setEntitlements, setWorkspaceEpoch, activeUserIdRef, activeOrgIdRef,
-    localChangeSerialRef, members, myRole, canSeeMoney,
+    localChangeSerialRef, members, myRole, canSeeMoney, myRoleRef, ownRoleSerialRef,
   } = sessionState;
   const {
     cases, setCases, activeCaseId, activeCaseIdRef, allCaseContacts, setAllCaseContacts, caseEvents, setCaseEvents, caseDocuments, setCaseDocuments,
@@ -1286,7 +1303,10 @@ export function useServerRefresh(
     if (trigger === 'foreground' && Date.now() - lastServerRefreshAtRef.current < FOREGROUND_REFRESH_MIN_INTERVAL_MS) return 'ok';
     if (refreshInFlightRef.current) return refreshInFlightRef.current;
     const generation = authGenerationRef.current;
-    const stillCurrent = () => generation === authGenerationRef.current && activeUserIdRef.current === userId;
+    const roleSerial = ownRoleSerialRef.current;
+    // A role change meanwhile (applyOwnRoleChange) reads again itself.
+    const stillCurrent = () => generation === authGenerationRef.current && activeUserIdRef.current === userId
+      && roleSerial === ownRoleSerialRef.current;
     const run = (async (): Promise<'ok' | 'offline'> => {
       // Taken before the flush: a change saved any time after this point means
       // what this refresh reads may be older than the screen.
@@ -1330,7 +1350,7 @@ export function useServerRefresh(
         scheduleCatchUpRefresh();
         return 'ok';
       }
-      setCases(caseLoad.list.cases);
+      setCases(casesForRole(caseLoad.list.cases, caseLoad.source, myRoleRef.current));
       setAllCaseContacts(caseLoad.list.contacts);
       setCaseListSource({ userId, source: caseLoad.source, savedAt: caseLoad.savedAt, truncated: false });
       try {

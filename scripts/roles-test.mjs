@@ -209,4 +209,21 @@ check(() => assert.match(workspaceScreen, /accessibilityLabel=\{`Cancel invite c
 check(() => assert.match(org, /supabase\.rpc\('team_work_by_person', \{ p_days: days, p_today: today \}\);\s*if \(error && missingFunction\(error\)\) \(\{ data, error \} = await supabase\.rpc\('team_work_by_person', \{ p_days: days \}\)\);/));
 check(() => assert.match(org, /function missingFunction\(error[^)]*\): boolean \{\s*return error\?\.code === 'PGRST202' \|\| error\?\.code === '42883';/));
 
+// Audit round 2 (G-2, G-3): a role change in place never comes back through
+// a refresh that read before it; an offline case list shows money only to a
+// role that sees it.
+{
+  const own = { paymentStatus: 'paid', paidAmount: 500, quotedAmount: 500 };
+  check(() => assert.equal(roles.casesForRole([own], 'cache', 'member')[0].paidAmount, 0, 'saved copy, Staff: no money'));
+  check(() => assert.equal(roles.casesForRole([own], 'cache', 'admin')[0], own, 'saved copy, Admin: as saved'));
+  check(() => assert.equal(roles.casesForRole([own], 'remote', 'member')[0], own, 'the server already strips it'));
+  const sessionSource = read('src/app/model/session.ts');
+  const change = sessionSource.slice(sessionSource.indexOf('const applyOwnRoleChange'), sessionSource.indexOf('// Membership changes can happen'));
+  check(() => assert.ok(change.indexOf('ownRoleSerialRef.current += 1;') > 0 && change.includes('void running.then(again, again);'), 'waits for the running refresh, then reads again'));
+  check(() => assert.match(sessionSource, /const stillCurrent = \(\) => generation === authGenerationRef\.current && activeUserIdRef\.current === userId\s*&& roleSerial === ownRoleSerialRef\.current;/));
+  check(() => assert.match(sessionSource, /setCases\(casesForRole\(caseLoad\.list\.cases, caseLoad\.source, myRoleRef\.current\)\);/));
+  check(() => assert.match(sessionSource, /setCases\(caseListLoad \? casesForRole\(activeCaseList, caseListLoad\.source, listRole\) : activeCaseList\);/));
+  check(() => assert.match(read('src/app/model/cases.ts'), /setCases\(casesForRole\(load\.list\.cases, load\.source, myRoleRef\.current\)\);/));
+}
+
 console.log(`roles: ${checks} checks passed`);

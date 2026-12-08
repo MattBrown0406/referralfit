@@ -78,6 +78,14 @@ export function caseWithoutMoney<T extends { paymentStatus: string; paidAmount: 
   return record.paidAmount === 0 && record.paymentStatus === paymentStatus ? record : { ...record, paidAmount: 0, paymentStatus } as T;
 }
 
+// A case list read from this device's saved copy (offline) was saved under
+// the role then: when the role now cannot see money, the copy shows none
+// either (audit round 2, G-3). A server copy is already stripped by the
+// server for that role.
+export function casesForRole<T extends { paymentStatus: string; paidAmount: number; quotedAmount: number | null }>(cases: T[], source: string, role: OrgRole): T[] {
+  return source === 'cache' && !canSeeMoney(role) ? cases.map(caseWithoutMoney) : cases;
+}
+
 export type MemberAction = 'make_admin' | 'make_staff' | 'make_owner' | 'remove';
 
 // What the signed-in member can do to one member of the team, in menu order.

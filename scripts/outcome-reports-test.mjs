@@ -177,6 +177,21 @@ ok('the sheet is a centered page on the web and two columns when wide',
   sheet.includes('...WEB_PAGE') && sheet.includes('width >= 700'));
 ok('no money on the screens', ![sheet, read('src/lib/PlacementOutcomesCard.tsx')].some((source) => /formatMoney|paid_amount|quoted|canSeeMoney/.test(source)));
 
+// Audit round 2 (D-5, D-6): rows belong to the period they were loaded for,
+// and the source line is true whether or not the program can send discharges.
+check('rows show only under their own period', rules.rowsForPeriod({ period: 90, rows: ['a'] }, 90), ['a']);
+check('a new period shows nothing of the old one while it loads', rules.rowsForPeriod({ period: 90, rows: ['a'] }, 30), null);
+check('nothing loaded yet', rules.rowsForPeriod(null, 'all'), null);
+check('source: not linked', rules.outcomeSourceLine({ listingId: null, programReported: 0 }), 'Not linked to a Directory listing: from your check-ins only.');
+check('source: linked, nothing from the program', rules.outcomeSourceLine({ listingId: 'g1', programReported: 0 }),
+  'From your check-ins. Nothing reported by the program\'s discharge handoff yet.');
+check('source: linked, some from the program', rules.outcomeSourceLine({ listingId: 'g1', programReported: 2 }),
+  '2 reported by the program\'s discharge handoff; the rest from your check-ins.');
+ok('the sheet keeps rows with their period', sheet.includes('setLoaded({ period: which, rows: result.rows })') && sheet.includes('const rows = rowsForPeriod(loaded, period);'));
+const card = read('src/lib/PlacementOutcomesCard.tsx');
+ok('the card keeps its row with its period, and Share needs one', card.includes('const row = rowsForPeriod(loaded, period);') && card.includes("{row && row !== 'none' ? ("));
+ok('both say where the figures come from', sheet.includes('outcomeSourceLine(row)') && card.includes('outcomeSourceLine(row)'));
+
 // ─── (f) the migration ───────────────────────────────────────────────────────
 
 ok('ASCII only', !/[^\x00-\x7F]/.test(migration));

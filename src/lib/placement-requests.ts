@@ -798,7 +798,10 @@ export function waitingLine(channel: PlacementChannel, status: RecipientStatus, 
   if (requestStatus === 'closed') return 'No answer before the request closed. You can still log one if they call back.';
   if (status === 'expired') return 'No answer by the deadline. You can still log one if they call back.';
   if (channel === 'portal') return status === 'viewed' ? 'They opened it and have not answered yet.' : 'Not opened yet.';
-  return status === 'viewed' ? 'They opened your link and have not answered yet.' : 'Waiting for their reply.';
+  // Manual: by phone, text or link. A recipient moved to manual (its portal
+  // staff left) may have been "viewed" in the portal, not through a link, so
+  // the line never says which (audit round 2, G-6).
+  return status === 'viewed' ? 'Seen, no answer yet. Log their answer if they reply by phone or text.' : 'Waiting for their reply.';
 }
 
 /** A view with one program's row replaced (after a logged answer); the order never moves. */

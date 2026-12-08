@@ -168,8 +168,8 @@ export function MatchScreen({ app }: { app: AppModel }) {
             {matchChangedElsewhere ? <Text style={styles.matchEditedNote}>This match was changed elsewhere since you opened it. Saving asks which one to keep.</Text> : null}
           </View>
         ) : null}
-        <FormField inputRef={matchClientLabelRef} label="CLIENT / FAMILY LABEL *" value={matchClientLabel} onChangeText={setMatchClientLabel} placeholder="Use initials or a private label" />
-        <Text style={styles.privacyHint}><AppIcon name="lock-closed" size={13} color={COLORS.gray} /> Keep this de-identified; avoid protected health information.</Text>
+        <FormField inputRef={matchClientLabelRef} label="CLIENT / FAMILY LABEL *" value={matchClientLabel} onChangeText={setMatchClientLabel} placeholder="Use initials or a short label" />
+        <Text style={styles.privacyHint}><AppIcon name="lock-closed" size={13} color={COLORS.gray} /> Keep this de-identified; avoid protected health information. Programs you place with see initials only.</Text>
 
         <DropdownField
           label="LEVEL OF CARE / PROVIDER"

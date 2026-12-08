@@ -6,13 +6,15 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 
-import { anyBelowFloor, fetchOutcomeReport, PERCENT_FLOOR_NOTE, type OutcomePeriod, type ProgramOutcomeRow } from './outcome-reports';
+import { anyBelowFloor, fetchOutcomeReport, outcomeSourceLine, PERCENT_FLOOR_NOTE, rowsForPeriod, type OutcomesFor, type OutcomePeriod, type ProgramOutcomeRow } from './outcome-reports';
 import { OUTCOME_COLORS, OutcomeFigures, PeriodPicker, shareProgramOutcomes } from './OutcomesByProgramSheet';
 
 export default function PlacementOutcomesCard({ partnerId }: { partnerId: string }) {
   const [period, setPeriod] = useState<OutcomePeriod>('all');
-  // undefined: loading; null: nothing to show (no server support, or failed).
-  const [row, setRow] = useState<ProgramOutcomeRow | 'none' | null | undefined>(undefined);
+  // undefined: loading the first time; null: nothing to show (no server
+  // support, or failed). Otherwise the answer with the period it was loaded
+  // for (rowsForPeriod): a new period never shows, or shares, the old counts.
+  const [loaded, setLoaded] = useState<OutcomesFor<ProgramOutcomeRow | 'none'> | null | undefined>(undefined);
   const request = useRef(0);
 
   useEffect(() => {
@@ -20,22 +22,24 @@ export default function PlacementOutcomesCard({ partnerId }: { partnerId: string
     fetchOutcomeReport(period, partnerId)
       .then((result) => {
         if (request.current !== id) return;
-        setRow(!result.available ? null : result.rows.find((item) => item.partnerId === partnerId) ?? 'none');
+        setLoaded(!result.available ? null : { period, rows: result.rows.find((item) => item.partnerId === partnerId) ?? 'none' });
       })
-      .catch(() => { if (request.current === id) setRow(null); });
+      .catch(() => { if (request.current === id) setLoaded(null); });
   }, [partnerId, period]);
 
   // Hidden until the first answer, and for good on a server without the
   // feature or when the load failed.
-  if (row === undefined || row === null) return null;
+  if (loaded === undefined || loaded === null) return null;
   // All time and nothing sent: this is not a program the practice refers to.
-  if (row === 'none' && period === 'all') return null;
+  if (loaded.rows === 'none' && loaded.period === 'all') return null;
+  // null while the period just picked loads.
+  const row = rowsForPeriod(loaded, period);
 
   return (
     <View style={styles.card} accessibilityLabel="Placement outcomes">
       <View style={styles.top}>
         <Text style={styles.title}>Placement outcomes</Text>
-        {row !== 'none' ? (
+        {row && row !== 'none' ? (
           <TouchableOpacity
             accessibilityRole="button"
             accessibilityLabel={`Share these counts with ${row.partnerName}`}
@@ -47,12 +51,15 @@ export default function PlacementOutcomesCard({ partnerId }: { partnerId: string
         ) : null}
       </View>
       <PeriodPicker value={period} onChange={setPeriod} compact />
-      {row === 'none' ? (
+      {row === null ? (
+        <Text style={styles.note}>Loading…</Text>
+      ) : row === 'none' ? (
         <Text style={styles.note}>No referrals to this program in this period.</Text>
       ) : (
         <>
           <OutcomeFigures row={row} />
           {anyBelowFloor([row]) ? <Text style={styles.note}>{PERCENT_FLOOR_NOTE}</Text> : null}
+          <Text style={styles.note}>{outcomeSourceLine(row)}</Text>
           <Text style={styles.note}>Your outbound referrals, by referral date. Share sends the program these counts only, no client names.</Text>
         </>
       )}

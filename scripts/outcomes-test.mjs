@@ -58,6 +58,10 @@ assert.deepEqual(checkInSchedule('2026-12-25', '2027-01-02').map((item) => item.
 assert.deepEqual(checkInSchedule('2026-12-28', '2026-12-28').map((item) => item.dueOn), ['2027-01-04', '2027-01-27', '2027-03-28']);
 assert.deepEqual(checkInSchedule('', '2026-10-01'), []);
 assert.deepEqual(checkInSchedule('not a date', '2026-10-01'), []);
+// Audit round 2 (G-4): the cutoff is the server's day (UTC), not the device's.
+assert.equal(o.utcDateStamp(new Date('2026-12-08T05:30:00Z')), '2026-12-08');
+assert.equal(o.utcDateStamp(new Date('2026-12-07T23:59:59Z')), '2026-12-07');
+assert.match(readFileSync(path.join(repoRoot, 'src/app/sheets/OutcomeCaptureModal.tsx'), 'utf8'), /checkInSchedule\(outcomeAdmittedOn \|\| localDateStamp\(\), utcDateStamp\(\)\)/);
 
 // ─── (b) the scorecard math ─────────────────────────────────────────────────
 // Mirrors outcomes_loop_test.sql section E: three admits (3, 10 and 5 days;
