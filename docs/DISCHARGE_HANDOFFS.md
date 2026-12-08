@@ -74,15 +74,21 @@ have RLS on and no client grants at all).
      status-change entry ("placed -> aftercare (discharged from Cedar
      House)"). Not for a step-down or transfer (still in care), and not while
      another placement on the case, admitted on or after this one, has no
-     handoff yet (D-3). Another referral on the case to the same listing (a
-     twin) does not count (A-3). Any other status is left alone.
+     handoff yet (D-3). Another referral on the case to the same listing
+     admitted on or before this one (a twin) does not count (A-3); one there
+     admitted strictly later (a readmission) does (D4-2). Any other status
+     is left alone.
    - when the client left care (successful completion, AMA, administrative)
      the placement's open 7, 30 and 90 day check-ins on that referral are
      marked `skipped` (B-4). Every build loads open follow-ups only, so they
      simply disappear; an old build that still has one and answers it marks
      it done without an error. Check-ins continue after a step-down or
      transfer (still in care), so the practice can record the eventual
-     completion.
+     completion. After a handoff where the client left care, a later admit
+     answer "admitted" creates no new check-ins either (D4-1:
+     `schedule_placement_check_ins` returns 0, checked through the
+     owner-rights helper `referral_left_care`); `record_placement_outcome`
+     still saves the answer and returns 0, on every build.
    - the referral's own outcome is filled in (Matt 2026-12-08: yes), only
      when `completed` is still empty (a final answer is never overwritten; a
      "still enrolled" answer is replaced), never the outcome or direction:
@@ -95,7 +101,12 @@ have RLS on and no client grants at all).
      answer sends `completed: null`) keeps `completed`, `completed_on` and
      `still_enrolled` as they were, silently (trigger
      `referrals_keep_discharge_outcome`); the rest of that write (note,
-     stars, check-in time) is saved. A yes can still change to a no.
+     stars, check-in time) is saved. A yes can still change to a no. After
+     a handoff where the client left care, a write that keeps `completed` as
+     it is (a stale "Completed" answer with its own date, or a write of
+     `completed_on` alone) keeps `completed_on` too (D4-3; the trigger also
+     runs on `UPDATE OF completed_on`). After a step-down or transfer the
+     practice entered the completion date itself, so it can still correct it.
    - a follow-up "Call the family about the aftercare plan", due the practice
      owner's next local day, unassigned, so it belongs to the case's assignee
      under the Today "Mine" rule (and the existing assigned-to-me push does not
@@ -232,9 +243,11 @@ SELECT relrowsecurity FROM pg_class
   rule, the 365-day window, the aftercare move (D-3), the referral locks and
   removals, a handoff still readable after the partner is unlinked, and the
   rest of audit round 2.
-- `supabase/tests/audit_round3_fixes_test.sql` (pgTAP, 49): check-ins
+- `supabase/tests/audit_round3_fixes_test.sql` (pgTAP, 65): check-ins
   skipped by a completed discharge and kept open after a step-down, a "Still enrolled" answer keeping the discharge's
-  completed answer, twins, the admitted lock, the list keeping referrals with
+  completed answer, a stale "Completed" answer keeping the discharge date
+  (D4-3), no new check-ins from an admit answer after the client left care
+  (D4-1), twins and a readmission at the same program (D4-2), the admitted lock, the list keeping referrals with
   discharge details, delete refusals and the workspace deletion, the
   remove_case_referral HINT, one email per removed manager.
 - `scripts/discharge-test.mjs` (in `npm test`): the app and portal rules, the
@@ -247,7 +260,8 @@ SELECT relrowsecurity FROM pg_class
 - Discharge type labels in Matt's words (2026-12-08).
 - Programs see initials only (audit round 2, D-1).
 - Check-ins continue after a step-down or transfer; a completed, AMA or
-  administrative discharge skips the open ones (audit round 3, B-4).
+  administrative discharge skips the open ones (audit round 3, B-4) and a
+  later admit answer creates none (audit round 4, D4-1).
 
 ## Open questions for Matt
 
@@ -311,6 +325,29 @@ DB fixer's change in 20261208180000.
   copy; deleting a case or an account never deletes a referral (the links are
   set to null). No build deletes a referral or a partner directly.
 - Deploy: the migration applies on merge; nothing else to deploy.
+
+## Audit round 4: the database side (same file, 20261208190000)
+
+The migration had not shipped, so the fixes went into the same file.
+
+- D4-1: after a handoff where the client left care, the admit answer
+  "admitted" creates no 7 / 30 / 90 day check-ins. The guard is in
+  `schedule_placement_check_ins` (so a direct call is covered too), through
+  `referral_left_care(uuid)`: SECURITY DEFINER, true only for a referral of
+  the caller's workspace (`current_org_id()`, signed in) with a handoff of
+  type completed, AMA or administrative; EXECUTE revoked from PUBLIC and
+  anon, granted to authenticated. `record_placement_outcome` is unchanged:
+  same signature and return, no new error; it returns 0 here.
+- D4-2: `discharge_deliver`'s twin rule. Another placement to the same
+  listing admitted on or before the discharged one is ignored (a twin); one
+  admitted strictly later (a readmission) keeps the case in placed.
+  Placements at other listings keep the "admitted on or after" rule.
+- D4-3: `referrals_keep_discharge_outcome` keeps `completed_on` when a
+  handoff where the client left care exists and the write leaves `completed`
+  as it was. Scoped to left-care handoffs (the audit's fix named any
+  handoff): after a step-down or transfer the date is the practice's own
+  entry, not the program's, and stays correctable. The trigger now runs on
+  `UPDATE OF completed, completed_on`.
 
 ## Audit round 3: the app side (2026-12-08)
 
