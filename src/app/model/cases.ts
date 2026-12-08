@@ -9,6 +9,7 @@ import { parseWholeDollars, WHOLE_DOLLARS_HINT } from '../../lib/business';
 import { openCallOrText, outcomeSuffix, untilAppInFront } from '../../lib/phone-actions';
 import { IS_WEB } from '../../lib/web-layout';
 import { FollowUp, isServerUnreachable, loadCaseFile, loadCaseList, logContactActivity } from '../../lib/store';
+import { casesForRole } from '../../lib/roles';
 import { countUse } from '../../lib/usage';
 import { blockedForSample } from '../../lib/SampleGuardNotice';
 import { openStepCount, skipFollowUpsOnCaseClose } from '../../lib/today';
@@ -176,7 +177,7 @@ export function useCaseFile(
   matchFormState: MatchFormStateModel,
   snapshotSync: SnapshotSyncModel,
 ) {
-  const { activeUserId, activeUserIdRef, localChangeSerialRef, afterSheetCloses, mutationActiveRef } = sessionState;
+  const { activeUserId, activeUserIdRef, localChangeSerialRef, afterSheetCloses, mutationActiveRef, myRoleRef } = sessionState;
   const { partners, referrals, referralMatches, touches, followUps, scorecards } = networkState;
   const {
     cases, setCases, activeCaseId, setActiveCaseId, activeCaseIdRef, pendingCaseFieldsRef, deferredCaseFieldsRef, caseFileScrollRef, setAllCaseContacts, setCaseEvents, setCaseDocuments,
@@ -232,7 +233,7 @@ export function useCaseFile(
     loadCaseList(userId)
       .then((load) => {
         if (!stillCurrent()) return;
-        setCases(load.list.cases);
+        setCases(casesForRole(load.list.cases, load.source, myRoleRef.current));
         setAllCaseContacts(load.list.contacts);
         setCaseListSource({ userId, source: load.source, savedAt: load.savedAt, truncated: false });
       })

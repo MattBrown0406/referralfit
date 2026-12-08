@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, KeyboardAvoidingView, Modal, Platform, SafeAreaView, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import {
   PAUSED_TEXT,
@@ -6,6 +6,7 @@ import {
   fetchSharedCases,
   leaveCaseTeam,
   peopleByPractice,
+  postAttemptFor,
   postToCaseTeam,
   releaseLine,
   reloadCaseTeam,
@@ -13,6 +14,7 @@ import {
   scopesText,
   useCaseTeam,
   validatePost,
+  type PostAttempt,
   type SharedCase,
   type TeamScope,
 } from '../../lib/case-team';
@@ -63,6 +65,7 @@ function SharedCaseBody({ caseId, canManage, onClose }: { caseId: string; canMan
   const { data, error, loading, reload } = useCaseTeam(caseId);
   const [scope, setScope] = useState<TeamScope | null>(null);
   const [draft, setDraft] = useState('');
+  const postAttempt = useRef<PostAttempt | null>(null);
   const [busy, setBusy] = useState(false);
   const view = data?.view ?? null;
   const posts = data?.posts ?? [];
@@ -96,9 +99,13 @@ function SharedCaseBody({ caseId, canManage, onClose }: { caseId: string; canMan
     if (busy) return;
     const checked = validatePost(scope, draft, allowed);
     if ('error' in checked) { Alert.alert('Not posted', checked.error); return; }
+    // The same id for the same draft until it goes through (postAttemptFor).
+    const attempt = postAttemptFor(postAttempt.current, caseId, checked.scope, checked.body, () => makeId('post'));
+    postAttempt.current = attempt;
     setBusy(true);
     try {
-      await postToCaseTeam(makeId('post'), caseId, checked.scope, checked.body);
+      await postToCaseTeam(attempt.id, caseId, checked.scope, checked.body);
+      postAttempt.current = null;
       setDraft('');
       setScope(null);
       reloadCaseTeam(caseId);
@@ -125,7 +132,10 @@ function SharedCaseBody({ caseId, canManage, onClose }: { caseId: string; canMan
         </TouchableOpacity>
       ) : null}
       {data && !data.available ? <Text style={styles.caseEmptyNote}>Shared cases need the latest ReferralFit update on the server.</Text> : null}
-      {data && data.available && (!view || view.role !== 'team') ? (
+      {data && data.available && view?.role === 'home' ? (
+        <Text style={styles.caseEmptyNote}>This is your practice's own case. Open it from Cases to see its file and the team's posts.</Text>
+      ) : null}
+      {data && data.available && !view ? (
         <Text style={styles.caseEmptyNote}>This case is no longer shared with your practice.</Text>
       ) : null}
 

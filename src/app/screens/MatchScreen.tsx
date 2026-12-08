@@ -168,8 +168,8 @@ export function MatchScreen({ app }: { app: AppModel }) {
             {matchChangedElsewhere ? <Text style={styles.matchEditedNote}>This match was changed elsewhere since you opened it. Saving asks which one to keep.</Text> : null}
           </View>
         ) : null}
-        <FormField inputRef={matchClientLabelRef} label="CLIENT / FAMILY LABEL *" value={matchClientLabel} onChangeText={setMatchClientLabel} placeholder="Use initials or a private label" />
-        <Text style={styles.privacyHint}><AppIcon name="lock-closed" size={13} color={COLORS.gray} /> Keep this de-identified; avoid protected health information.</Text>
+        <FormField inputRef={matchClientLabelRef} label="CLIENT / FAMILY LABEL *" value={matchClientLabel} onChangeText={setMatchClientLabel} placeholder="Use initials or a short label" />
+        <Text style={styles.privacyHint}><AppIcon name="lock-closed" size={13} color={COLORS.gray} /> Keep this de-identified; avoid protected health information. Programs you place with see initials only.</Text>
 
         <DropdownField
           label="LEVEL OF CARE / PROVIDER"
@@ -305,7 +305,7 @@ export function MatchScreen({ app }: { app: AppModel }) {
           <Text style={styles.sectionTitle}>Recommended matches</Text>
           <Text style={styles.resultsCount}>{matches.length} eligible {matches.length === 1 ? 'option' : 'options'}</Text>
           {noStateHidden > 0 ? (
-            <Text style={styles.resultsCount}>{noStateHidden === 1 ? '1 partner has' : `${noStateHidden} partners have`} no state on file and {noStateHidden === 1 ? 'is' : 'are'} hidden. Add {noStateHidden === 1 ? 'its' : 'their'} state in Directory to include {noStateHidden === 1 ? 'it' : 'them'}.</Text>
+            <Text style={styles.resultsCount}>{noStateHidden === 1 ? '1 partner has' : `${noStateHidden} partners have`} no state we recognise and {noStateHidden === 1 ? 'is' : 'are'} hidden. Add {noStateHidden === 1 ? 'its' : 'their'} state in Directory (for example OR or Oregon) to include {noStateHidden === 1 ? 'it' : 'them'}.</Text>
           ) : null}
         </View>
         <View style={styles.rankBadge}><AppIcon name="shield-checkmark" size={14} color={COLORS.forest} /><Text style={styles.rankBadgeText}>Fit ranked</Text></View>

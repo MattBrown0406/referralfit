@@ -33,6 +33,7 @@ import {
   type Workspace,
 } from './org';
 import {
+  canEditPractice,
   canManageTeam,
   memberActionLabel,
   memberActions,
@@ -288,6 +289,8 @@ export default function WorkspaceScreen({ visible, userId, entitlements, onClose
   }, [visible]);
 
   const isOwner = workspace?.myRole === 'owner';
+  // The practice's name, intake link and first-call target: the owner or an admin.
+  const editsPractice = workspace ? canEditPractice(workspace.myRole) : false;
   const soloOwner = isOwner && (workspace?.members.length ?? 0) <= 1;
   // Owner and admins run the team (docs/PRACTICE_ROLES.md).
   const managesTeam = workspace ? canManageTeam(workspace.myRole) : false;
@@ -712,7 +715,7 @@ export default function WorkspaceScreen({ visible, userId, entitlements, onClose
               ) : (
                 <View style={styles.nameRow}>
                   <Text style={styles.orgName}>{workspace.name}</Text>
-                  {isOwner ? (
+                  {editsPractice ? (
                     <TouchableOpacity accessibilityRole="button" onPress={() => setEditingName(workspace.name)} style={styles.smallButtonGhost}>
                       <Text style={styles.smallButtonGhostText}>Rename</Text>
                     </TouchableOpacity>
@@ -740,7 +743,7 @@ export default function WorkspaceScreen({ visible, userId, entitlements, onClose
                     <TouchableOpacity accessibilityRole="button" accessibilityLabel="Share intake link" accessibilityState={{ disabled: busy }} disabled={busy} onPress={shareIntakeLink} style={styles.smallButton}>
                       <Text style={styles.smallButtonText}>Share</Text>
                     </TouchableOpacity>
-                    {isOwner ? (
+                    {editsPractice ? (
                       <TouchableOpacity accessibilityRole="button" accessibilityLabel="Make a new intake link" accessibilityState={{ disabled: busy }} disabled={busy} onPress={confirmRotateIntakeLink} style={styles.smallButtonGhost}>
                         <Text style={styles.smallButtonGhostText}>Make a new link</Text>
                       </TouchableOpacity>
@@ -780,11 +783,11 @@ export default function WorkspaceScreen({ visible, userId, entitlements, onClose
                   <TouchableOpacity
                     accessibilityRole="button"
                     accessibilityLabel={`First-call target ${workspace.leadSettings.leadResponseTargetMinutes} minutes`}
-                    disabled={!isOwner}
+                    disabled={!editsPractice}
                     onPress={() => setEditingTarget(String(workspace.leadSettings.leadResponseTargetMinutes))}
                     style={styles.planBadgeActive}
                   >
-                    <Text style={styles.planBadgeActiveText}>{workspace.leadSettings.leadResponseTargetMinutes} min{isOwner ? ' · Edit' : ''}</Text>
+                    <Text style={styles.planBadgeActiveText}>{workspace.leadSettings.leadResponseTargetMinutes} min{editsPractice ? ' · Edit' : ''}</Text>
                   </TouchableOpacity>
                 )}
               </View>
@@ -1043,7 +1046,7 @@ export default function WorkspaceScreen({ visible, userId, entitlements, onClose
                       <Text style={styles.primaryButtonText}>Build your verified profile</Text>
                     </TouchableOpacity>
                   ) : (
-                    <Text style={[styles.helpText, styles.helpTextSpaced]}>The workspace owner can build the profile from this screen.</Text>
+                    <Text style={[styles.helpText, styles.helpTextSpaced]}>The owner or an admin can build the profile from this screen.</Text>
                   )}
                 </>
               ) : (

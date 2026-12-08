@@ -460,3 +460,9 @@ After `20261106120000_placement_response_push.sql` (production has it):
 - The "new answers" marker is per phone (AsyncStorage), not synced across
   devices.
 - Answers are not cached for offline use.
+
+## Manual recipients (audit round 2, 2026-12-08)
+
+When a request was moved to manual, the waiting line no longer says "They
+opened your link". A manual request that was seen reads "Seen, no answer
+yet. Log their answer if they reply by phone or text."

@@ -4,7 +4,7 @@ Approved by Matt on 2026-12-08 for build 1.7. Branch `feat/1.7-outcomes`.
 
 For a practice (interventionist, family coach, therapist): for each program
 it refers to, how its referrals turned out over a period. Referrals sent,
-admitted, still in care, completed the program, stepped down or
+admitted, still in care, successful completion, stepped down or
 transferred, left early, not known. An honest picture of which programs
 place well, from the practice's own records and the programs' discharge
 handoffs.
@@ -57,7 +57,7 @@ First match wins:
 
 1. **The program's discharge handoff** (docs/DISCHARGE_HANDOFFS.md):
    `completed` is **completed**; `stepped_down` and `transferred` are
-   **stepped down or transferred**; `ama` (left against advice) and
+   **stepped down or transferred**; `ama` (AMA, left against medical advice) and
    `administrative` are **left early**.
 2. **The practice's own check-in** (docs/OUTCOMES.md): completed = yes is
    **completed**; completed = no ("left before completing") is **left
@@ -117,9 +117,9 @@ the partner from the listing.
   Referrals sent: 11
   Admitted: 10
   Still in care: 1
-  Completed the program: 3
+  Successful completion: 3
   Stepped down or transferred: 2
-  Left early (against advice or administrative): 2
+  Left early (AMA or administrative discharge): 2
   Not known: 2
 
   Counts only. No client names or details are included.
@@ -158,7 +158,7 @@ Expected: `members_ok = true`, `anon_ok = false`.
 
 * `supabase/tests/placement_outcome_reports_test.sql` (22): grants; every
   bucket including each discharge type (completed, stepped down,
-  transferred, against advice, administrative); check-in completion and
+  transferred, AMA, administrative); check-in completion and
   "left before completing"; the handoff winning over a check-in; still in
   care from a recent check-in and from a linked program awaiting the
   discharge; not known for an admission before 2026-12-08, a legacy
@@ -196,3 +196,18 @@ name and period. The percentage floor is as built.
   as 100%.
 * **Share includes the practice's name** (from the workspace) and the
   period, and no percentages. The program sees only its own counts.
+
+## Audit round 2 (2026-12-08): app side
+
+- **Source line (D-5).** `outcomeSourceLine(row)` says where the counts come
+  from and is true in every case: not linked to the directory; linked with
+  nothing reported yet ("From your check-ins. Nothing reported by the
+  program's discharge handoff yet."); linked with N reported. The footnote
+  says rule 3 only applies to programs that can send discharges in
+  ReferralFit, for a client on one of your cases admitted in the last 120
+  days (the server side of D-5 is in 20261208180000).
+- **Period (D-6).** Both the sheet and the card keep rows with the period
+  they were loaded for (`rowsForPeriod`); while a new period loads they show
+  Loading and Share is hidden, so old counts never go out under a new label.
+- **Labels.** "Successful completion" and "Left early (AMA or administrative
+  discharge)" (see docs/DISCHARGE_HANDOFFS.md, Labels).

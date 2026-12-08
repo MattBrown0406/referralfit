@@ -29,10 +29,13 @@ import {
   OUTCOME_PERIODS,
   OUTCOME_SORTS,
   outcomeShareText,
+  outcomeSourceLine,
   PERCENT_FLOOR_NOTE,
   periodLine,
+  rowsForPeriod,
   sortOutcomeRows,
   totalOutcomes,
+  type OutcomesFor,
   type OutcomePeriod,
   type OutcomeSort,
   type ProgramOutcomeRow,
@@ -103,7 +106,9 @@ type Props = { visible: boolean; onClose: () => void };
 export default function OutcomesByProgramSheet({ visible, onClose }: Props) {
   const [period, setPeriod] = useState<OutcomePeriod>(90);
   const [sort, setSort] = useState<OutcomeSort>('most');
-  const [rows, setRows] = useState<ProgramOutcomeRow[] | null>(null);
+  // Tied to the period they were loaded for (rowsForPeriod): a new period
+  // never shows, or shares, the old one's counts.
+  const [loaded, setLoaded] = useState<OutcomesFor<ProgramOutcomeRow[]> | null>(null);
   const [available, setAvailable] = useState(true);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -119,7 +124,7 @@ export default function OutcomesByProgramSheet({ visible, onClose }: Props) {
       .then((result) => {
         if (request.current !== id) return;
         setAvailable(result.available);
-        setRows(result.rows);
+        setLoaded({ period: which, rows: result.rows });
       })
       .catch((failure) => { if (request.current === id) setError(outcomeLoadFailure(failure)); })
       .finally(() => { if (request.current === id) setLoading(false); });
@@ -129,6 +134,7 @@ export default function OutcomesByProgramSheet({ visible, onClose }: Props) {
     if (visible) load(period);
   }, [visible, period, load]);
 
+  const rows = rowsForPeriod(loaded, period);
   const sorted = rows ? sortOutcomeRows(rows, sort) : [];
   const total = totalOutcomes(sorted);
 
@@ -202,11 +208,7 @@ export default function OutcomesByProgramSheet({ visible, onClose }: Props) {
                       </TouchableOpacity>
                     </View>
                     <OutcomeFigures row={row} />
-                    <Text style={styles.source}>
-                      {row.listingId
-                        ? `${row.programReported} reported by the program's discharge handoff; the rest from your check-ins.`
-                        : 'Not linked to a Directory listing: from your check-ins only.'}
-                    </Text>
+                    <Text style={styles.source}>{outcomeSourceLine(row)}</Text>
                   </View>
                 ))}
               </View>
@@ -215,8 +217,8 @@ export default function OutcomesByProgramSheet({ visible, onClose }: Props) {
               <Text style={styles.footnote}>
                 Admitted: recorded as admitted (or Placed). Each admitted client counts once: the program's discharge handoff first, then your
                 latest check-in. Still in care: a check-in said so in the last 120 days, or the program has not sent the discharge yet
-                (Directory-linked programs, admitted in the last 120 days). Not known: nothing recorded, including admissions before
-                programs could send discharges.
+                (programs that can send discharges in ReferralFit, for a client on one of your cases admitted in the last 120 days).
+                Not known: nothing recorded, including admissions before programs could send discharges.
               </Text>
               <Text style={styles.footnote}>Share sends the program its own counts. No client names or details.</Text>
             </>

@@ -22,12 +22,19 @@ function addDays(stamp: string, days: number): string {
   return `${date.getFullYear()}-${mm}-${dd}`;
 }
 
+/** The server's day (UTC, as CURRENT_DATE reads it) as YYYY-MM-DD. */
+export function utcDateStamp(now: Date = new Date()): string {
+  return now.toISOString().slice(0, 10);
+}
+
 /**
  * The check-ins a placement would schedule from an admission date: one per
  * offset whose due date is yesterday or later. Identical to the server rule
  * (schedule_placement_check_ins keeps due_on >= CURRENT_DATE - 1, a day of
  * slack for time zones), so the outcome sheet tells the user exactly what
- * will land on Today, a check-in due yesterday included.
+ * will land on Today, a check-in due yesterday included. `today` is the
+ * server's day: pass utcDateStamp(), not the device's own date (audit round
+ * 2, G-4), or an evening in the Americas drops a check-in the server keeps.
  */
 export function checkInSchedule(admittedOn: string, today: string): { days: CheckInOffset; dueOn: string }[] {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(admittedOn)) return [];

@@ -126,3 +126,29 @@ the card back with the usual error.
 - That trigger logs inbound referrals as Pending; this sheet starts
   "Referred by" at Introduced. Pick one if they should match.
 - Whether locked (placement) referrals should be unlinkable from a case.
+
+## Audit round 2 (2026-12-08): app side
+
+- **Locks (R1, D-2, R5).** `caseReferralLock` (src/lib/case-referrals.ts)
+  returns a reason, shown on the row, for: a placement (outcome Placed or any
+  admit answer, which covers every referral with a discharge handoff or
+  plan); a packet or match tied to it; any follow-up of any status naming it.
+  The last one is new: `fetchSnapshot` reads `follow_ups.referral_id` (one
+  extra paged read per refresh) and sets `Referral.hasFollowUps` (read only,
+  never written).
+- **Direction.** `caseReferralDirectionLock`: an inbound ("Referred by") row
+  keeps its direction; the sheet shows it as text with a hint to add the
+  outbound link as its own row. Matches the server refusing inbound to
+  outbound.
+- **Remove vs the offline queue (R3).** Before the confirm,
+  `confirmRemoveCaseReferral` flushes the write queue, then refuses with
+  "Still syncing, try again in a moment" while any queued or set-aside op
+  writes or creates that referral (`pendingWritesForReferral` in store.ts).
+  The server cannot tell a replayed attach from a new one, so this stays in
+  the app.
+- **Lead source (R4).** Removing an inbound row says: "If this partner set
+  the case's lead source, check it afterwards." Nothing is restored
+  automatically.
+- **Older server.** The app's locks are the same or stricter than the old
+  server's, so nothing new is refused there. On the fixed server any new
+  refusal shows as the normal error.

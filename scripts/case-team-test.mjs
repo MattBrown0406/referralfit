@@ -164,6 +164,21 @@ ok('a tap opens the shared case', notifications.includes("case 'case_team_post':
 const live = read('src/app/model/live.ts');
 ok('the practice\'s own case opens its file; another practice\'s opens the shared sheet',
   live.includes("target === 'shared_case'") && live.includes('setSharedCaseId(caseId)'));
+ok('a post push not on the case list reads again, then asks the server whose case it is (T-6)',
+  live.includes("await refreshFromServer('pull').catch(() => undefined);") && live.includes("if (team?.view?.role === 'home') {")
+  && live.indexOf("fetchCaseTeam(caseId)") < live.indexOf("setSharedCaseId(caseId)", live.indexOf("fetchCaseTeam(caseId)")));
+{
+  const attempt = rules.postAttemptFor(null, 'c1', 'progress', 'Doing well', () => 'post-1');
+  check('a retried draft keeps its post id (T-3)', rules.postAttemptFor(attempt, 'c1', 'progress', 'Doing well', () => 'post-2').id, 'post-1');
+  check('a changed draft gets a new one', rules.postAttemptFor(attempt, 'c1', 'progress', 'Doing well today', () => 'post-2').id, 'post-2');
+  check('another case gets a new one', rules.postAttemptFor(attempt, 'c2', 'progress', 'Doing well', () => 'post-3').id, 'post-3');
+  for (const rel of ['src/app/sheets/CaseTeamSection.tsx', 'src/app/sheets/SharedCaseSheet.tsx']) {
+    const source = read(rel);
+    ok(`${rel} sends the draft's id and drops it after success`, source.includes("postAttemptFor(postAttempt.current, caseId, checked.scope, checked.body, () => makeId('post'))")
+      && source.includes('await postToCaseTeam(attempt.id, caseId, checked.scope, checked.body);\n      postAttempt.current = null;')
+      && !source.includes("postToCaseTeam(makeId('post')"));
+  }
+}
 const caseFile = read('src/app/sheets/CaseDetailModal.tsx');
 ok('the case file shows the Case team card, not for a sample case', /\{!sampleCase && \(\s*<CaseTeamSection/.test(caseFile));
 ok('the case timeline carries the team posts', caseFile.includes('<CaseTimelineWithTeam'));

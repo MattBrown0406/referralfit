@@ -800,7 +800,7 @@ function topLevelStatements(sql) {
   check('and what a program that has not answered is doing', [
     rules.waitingLine('portal', 'sent'), rules.waitingLine('portal', 'viewed'), rules.waitingLine('manual', 'sent'),
     rules.waitingLine('manual', 'viewed'), rules.waitingLine('manual', 'expired'), rules.waitingLine('portal', 'expired'),
-  ], ['Not opened yet.', 'They opened it and have not answered yet.', 'Waiting for their reply.', 'They opened your link and have not answered yet.',
+  ], ['Not opened yet.', 'They opened it and have not answered yet.', 'Waiting for their reply.', 'Seen, no answer yet. Log their answer if they reply by phone or text.',
       'No answer by the deadline. You can still log one if they call back.', 'No answer by the deadline. You can still log one if they call back.']);
   // Audit D9: a closed or cancelled request no longer says it is waiting.
   check('a closed or cancelled request waits for nobody', [

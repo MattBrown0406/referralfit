@@ -6,7 +6,7 @@
 // ReferralFit keeps track of releases. The signed document is the legal
 // record: nothing here says a release is valid or compliant.
 
-export type ReleaseStatus = 'active' | 'expiring' | 'expired' | 'revoked';
+export type ReleaseStatus = 'not_yet' | 'active' | 'expiring' | 'expired' | 'revoked';
 export type ReleaseRecipientKind = 'partner' | 'listing' | 'practice' | 'other';
 export type ReleaseSignedHow = 'paper' | 'e_signature';
 export type ReleaseScopeKey = 'attendance' | 'progress' | 'assessment' | 'treatment_plan' | 'discharge';
@@ -114,13 +114,26 @@ export function localDay(now: Date = new Date()): string {
 }
 
 /**
+ * The server's day (UTC, as CURRENT_DATE reads it) as YYYY-MM-DD. Whether a
+ * release is in force for sharing (case_releases_in_force) turns over at UTC
+ * midnight, so the status the card shows is told by this day, not the
+ * member's own (audit round 2, T-5).
+ */
+export function serverDay(now: Date = new Date()): string {
+  return now.toISOString().slice(0, 10);
+}
+
+/**
  * Same rule as the server's case_release_status: revoked, else expired after
  * its last day, else expiring when the last day is within 30 days (today
  * included), else active. A release that ends on an event only has no day to
- * pass and stays active.
+ * pass and stays active. Signed on a later day than `today` (typed ahead, or
+ * the server's day is behind the member's): not yet in force, as
+ * case_releases_in_force reads it (signed_on <= current_date).
  */
-export function releaseStatus(release: { revokedAt: string | null; expiresOn: string | null }, today: string): ReleaseStatus {
+export function releaseStatus(release: { revokedAt: string | null; expiresOn: string | null; signedOn?: string }, today: string): ReleaseStatus {
   if (release.revokedAt) return 'revoked';
+  if (release.signedOn && isDay(release.signedOn) && release.signedOn > today) return 'not_yet';
   if (release.expiresOn) {
     if (release.expiresOn < today) return 'expired';
     if (release.expiresOn <= addDays(today, EXPIRING_WITHIN_DAYS)) return 'expiring';
@@ -147,14 +160,18 @@ export function releaseDay(day: string): string {
   return `${MONTHS[m - 1]} ${d}, ${y}`;
 }
 
-/** The status chip: label and tone. */
-export function statusChip(release: { revokedAt: string | null; expiresOn: string | null }, today: string): { label: string; tone: 'good' | 'warn' | 'off' } {
+/**
+ * The status chip: label and tone. `today` is the server's day (serverDay):
+ * the last day ends at UTC midnight, so it says so.
+ */
+export function statusChip(release: { revokedAt: string | null; expiresOn: string | null; signedOn?: string }, today: string): { label: string; tone: 'good' | 'warn' | 'off' } {
   const status = releaseStatus(release, today);
   if (status === 'revoked') return { label: 'Revoked', tone: 'off' };
   if (status === 'expired') return { label: 'Expired', tone: 'off' };
+  if (status === 'not_yet') return { label: 'Not yet in force', tone: 'warn' };
   if (status === 'expiring') {
     const left = daysLeft(release.expiresOn, today);
-    if (left === 0) return { label: 'Expires today', tone: 'warn' };
+    if (left === 0) return { label: 'Ends today (UTC)', tone: 'warn' };
     if (left === 1) return { label: 'Expires tomorrow', tone: 'warn' };
     return { label: `Expires in ${left} days`, tone: 'warn' };
   }
@@ -205,7 +222,7 @@ export function contactIsClient(relationship: string): boolean {
 
 /** In force first (soonest expiry first), then expired, then revoked; newest signed first within each. */
 export function sortReleases(releases: CaseRelease[], today: string): CaseRelease[] {
-  const rank: Record<ReleaseStatus, number> = { expiring: 0, active: 0, expired: 1, revoked: 2 };
+  const rank: Record<ReleaseStatus, number> = { expiring: 0, active: 0, not_yet: 0, expired: 1, revoked: 2 };
   return releases.slice().sort((a, b) => {
     const byStatus = rank[releaseStatus(a, today)] - rank[releaseStatus(b, today)];
     if (byStatus) return byStatus;
@@ -300,12 +317,26 @@ export function emptyReleaseForm(id: string, today: string): ReleaseForm {
   };
 }
 
+/**
+ * Edit is offered on a release that is not revoked and not expired: an
+ * expired release is renewed with a new signed release, never by moving its
+ * date (audit round 2, T-4; the server refuses that too). `today` is the
+ * server's day (serverDay).
+ */
+export function canEditRelease(release: { revokedAt: string | null; expiresOn: string | null; signedOn?: string }, today: string): boolean {
+  const status = releaseStatus(release, today);
+  return status !== 'revoked' && status !== 'expired';
+}
+
 /** The form for editing a saved release. */
 export function formFromRelease(release: CaseRelease): ReleaseForm {
-  // A practice is picked as its Directory listing; with its listing gone,
-  // it can only be named.
+  // Editing never changes who the release names (audit round 2, T-1). A
+  // practice is picked as its Directory listing. A partner release whose
+  // partner is gone (deleted, or a merge that left it unset) but whose
+  // listing is known stays that listing, not "someone else" (which would
+  // pause a team practice). With neither, it can only be named.
   const kind: ReleaseForm['recipientKind'] = release.recipientKind === 'partner' && release.recipientPartnerId ? 'partner'
-    : (release.recipientKind === 'listing' || release.recipientKind === 'practice') && release.recipientListingId ? 'listing'
+    : (release.recipientKind === 'listing' || release.recipientKind === 'practice' || release.recipientKind === 'partner') && release.recipientListingId ? 'listing'
     : 'other';
   return {
     id: release.id,

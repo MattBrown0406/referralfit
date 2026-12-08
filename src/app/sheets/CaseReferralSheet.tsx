@@ -6,6 +6,7 @@ import {
   caseReferralChoiceHint,
   caseReferralChoiceLabel,
   caseReferralDirectionLabel,
+  caseReferralDirectionLock,
   caseReferralLock,
   leadSourceAfterReferredBy,
   partnerLabel,
@@ -42,6 +43,7 @@ export function CaseReferralSheet(app: AppModel, record: CaseRecord) {
   const pickable = partnersForMatch(partners, sampleCase);
   const editing = form.referralId ? referrals.find((item) => item.id === form.referralId) ?? null : null;
   const lock = editing ? caseReferralLock(editing, followUps) : null;
+  const directionLock = editing ? caseReferralDirectionLock(editing) : null;
   const partner = partners.find((item) => item.id === form.partnerId) ?? null;
   const shown = partnersForPick(pickable, form.search, form.partnerId);
   const today = localDateStamp();
@@ -125,6 +127,12 @@ export function CaseReferralSheet(app: AppModel, record: CaseRecord) {
             ) : (
               <>
                 <Text style={styles.fieldLabel}>THIS PARTNER</Text>
+                {directionLock ? (
+                  <>
+                    <Text style={styles.contactPickName}>{caseReferralChoiceLabel(editing!.direction)}</Text>
+                    <Text style={[styles.attachCaseHint, { marginBottom: 6 }]}>{directionLock}</Text>
+                  </>
+                ) : (
                 <View accessibilityRole="radiogroup" accessibilityLabel="Referred by or referred to">
                   {(['Inbound', 'Outbound'] as ReferralDirection[]).map((direction) => {
                     const selected = form.direction === direction;
@@ -147,6 +155,7 @@ export function CaseReferralSheet(app: AppModel, record: CaseRecord) {
                     );
                   })}
                 </View>
+                )}
                 {sourceNote ? <Text style={styles.attachCaseHint}>{sourceNote}</Text> : null}
 
                 <View style={{ height: 12 }} />

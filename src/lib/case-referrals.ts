@@ -107,18 +107,46 @@ export function caseReferralsFor(referrals: readonly Referral[], caseId: string)
 export type CaseReferralFollowUpRef = { referralId?: string };
 
 /**
- * Why a link cannot be changed or removed from the card: it is part of the
- * placement record (sent with a packet, assigned from a match, an admit
- * answer, a check-in or any other follow-up on it). null: it was attached by
- * hand and may be edited and removed. The server refuses the same removals
- * (remove_case_referral).
+ * Why a link cannot be changed or removed from the card, in plain words; null
+ * when it was attached by hand and may be edited and removed. It is part of
+ * the placement record when:
+ *   - it is Placed or has an admit answer: a program's discharge plan and
+ *     handoff hang on it (every discharge row is on such a referral:
+ *     discharge_placements), so removing or re-pointing it would lose them;
+ *   - it was sent with a packet or assigned from a match;
+ *   - any follow-up names it, done or open (a check-in, a consult): the
+ *     open ones are in `followUps`, the rest are flagged on the referral
+ *     itself by the snapshot (hasFollowUps).
+ * The server refuses the same removals (remove_case_referral) and, from
+ * 1.7's second audit round, edits to a referral with discharge rows or an
+ * admit answer; anything it refuses comes back as an ordinary error.
  */
 export function caseReferralLock(referral: Referral, followUps: readonly CaseReferralFollowUpRef[]): string | null {
   const admitAnswer = referral.admitted === true || referral.admitted === false;
-  if (referral.matchProfileId || referral.packetSentAt || admitAnswer || followUps.some((item) => item.referralId === referral.id)) {
-    return 'Part of the placement record (a packet, an assignment or an admit check), so it stays on this case. Its admit answer is recorded from Today.';
+  if (referral.outcome === 'Placed' || admitAnswer) {
+    return 'This is a placement, so it stays on this case as it is: the program\'s discharge plan is tied to it. Its admit answer is recorded from Today. You can still add a note.';
+  }
+  if (referral.matchProfileId || referral.packetSentAt) {
+    return 'Sent with a packet or assigned from a match, so it stays on this case as it is. You can still add a note.';
+  }
+  if (referral.hasFollowUps || followUps.some((item) => item.referralId === referral.id)) {
+    return 'A follow-up or check-in is tied to it, so it stays on this case as it is. You can still add a note.';
   }
   return null;
+}
+
+/**
+ * Why "Referred by" cannot be switched to "Referred to" on an unlocked link;
+ * null when it can. A partner who referred the family to the practice stays
+ * a referral in: rows logged when a program referred the family through
+ * ReferralFit look like this too, and turning one into an outbound
+ * placement would send its label to that program. The server refuses the
+ * same change. A referral out can still be switched to a referral in.
+ */
+export function caseReferralDirectionLock(referral: Pick<Referral, 'direction'>): string | null {
+  return referral.direction === 'Inbound'
+    ? 'Stays "Referred by". If you also referred the family to this partner, add that as its own referral partner.'
+    : null;
 }
 
 /** A YYYY-MM-DD day that exists. */

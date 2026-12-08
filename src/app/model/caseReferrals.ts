@@ -6,6 +6,7 @@ import {
   caseReferralClientLabel,
   caseReferralDateProblem,
   caseReferralDirectionLabel,
+  caseReferralDirectionLock,
   caseReferralEventBody,
   caseReferralLock,
   caseReferralRemovedBody,
@@ -15,7 +16,7 @@ import {
   partnerLabel,
 } from '../../lib/case-referrals';
 import { StoreError } from '../../lib/errors';
-import { attachCaseReferral, updateCaseReferral } from '../../lib/store';
+import { attachCaseReferral, flushWriteQueue, pendingWritesForReferral, updateCaseReferral } from '../../lib/store';
 import { countUse } from '../../lib/usage';
 import { makeEmptyPartnerForm } from '../helpers/forms';
 import { localDateStamp } from '../helpers/dates';
@@ -209,7 +210,9 @@ export function useCaseReferrals(
         Alert.alert('Check the date', dateProblem);
         return;
       }
-      updated = { ...existing, direction: form.direction, date: form.date.trim(), outcome: form.outcome, note };
+      // "Referred by" stays (caseReferralDirectionLock); the server refuses the switch too.
+      const direction = caseReferralDirectionLock(existing) ? existing.direction : form.direction;
+      updated = { ...existing, direction, date: form.date.trim(), outcome: form.outcome, note };
     }
     if (updated.direction === existing.direction && updated.date === existing.date && updated.outcome === existing.outcome && updated.note === existing.note) {
       setCaseReferralForm(null);
@@ -242,16 +245,34 @@ export function useCaseReferrals(
   // Remove asks first. It deletes the referral itself (from the Referrals
   // screen and the partner's counts too), so it is offered only for a link
   // attached by hand; a referral that is part of the placement record stays.
-  function confirmRemoveCaseReferral(record: CaseRecord, referral: Referral) {
+  async function confirmRemoveCaseReferral(record: CaseRecord, referral: Referral) {
     const lock = caseReferralLock(referral, followUps);
     if (lock) {
       Alert.alert('This referral stays', lock);
       return;
     }
+    // A change to this referral still on the device would bring it back (a
+    // queued attach is replayed after the removal: the server cannot tell it
+    // from a new one) or be set aside (a queued edit). Send what is queued
+    // first; if anything still names it, wait (audit round 2, R3).
+    let unsent: boolean;
+    try {
+      await flushWriteQueue(activeUserId).catch(() => undefined);
+      unsent = await pendingWritesForReferral(activeUserId, referral.id);
+    } catch {
+      unsent = true;
+    }
+    if (unsent) {
+      Alert.alert('Still syncing', 'A change to this referral has not reached the server yet. Try again in a moment. If it was set aside, review it from the sync notice first.');
+      return;
+    }
     const name = partnerLabel(partners.find((item) => item.id === referral.partnerId));
+    // A "Referred by" link may have set the case's lead source. Whether the
+    // server puts it back depends on its version, so the copy only says to look.
+    const sourceNote = referral.direction === 'Inbound' ? ' If this partner set the case\'s lead source, check it afterwards.' : '';
     Alert.alert(
       'Remove this referral?',
-      `${caseReferralDirectionLabel(referral.direction)} ${name}. The referral is deleted from your referral history too (the Referrals screen and the partner's counts). The timeline keeps a note that it was removed.`,
+      `${caseReferralDirectionLabel(referral.direction)} ${name}. The referral is deleted from your referral history too (the Referrals screen and the partner's counts). The timeline keeps a note that it was removed.${sourceNote}`,
       [
         { text: 'Cancel', style: 'cancel' },
         { text: 'Remove', style: 'destructive', onPress: () => removeCaseReferralLink(record, referral, name) },

@@ -323,3 +323,16 @@ select column_default from information_schema.columns
   only by pgTAP, the node tests and typecheck.
 - No offline copy: shared cases and team posts show online only.
 - No read receipts or unread counts on shared cases.
+
+## Audit round 2 (2026-12-08): app side
+
+- **Retry (T-3).** A post keeps one id per draft (`postAttemptFor`,
+  src/lib/case-team-rules.ts) until it succeeds or the text changes, so a
+  retry after a timeout returns the same row instead of posting twice.
+- **Push on a cold start (T-6).** A post push for a case not yet in the list
+  refreshes, checks again, then asks `get_case_team`: for the home practice
+  it opens the case file; otherwise the shared sheet. If the sheet still
+  opens for the home practice it says "This is your practice's own case.
+  Open it from Cases to see its file and the team's posts."
+- T-2 (which posts a team practice sees), T-7 and T-8 are for Matt / the
+  server, not the app.

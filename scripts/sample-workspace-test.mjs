@@ -35,7 +35,7 @@ const stub = (out, body) => {
 // (+ outcomes, insurance, paging), notifications. Stubs: the store's queue,
 // Supabase, the session, and the two native modules notifications.ts names.
 transpile('src/data.ts', 'data.js');
-for (const name of ['errors', 'sample-data', 'matching', 'directory-submission', 'beds', 'business', 'outcomes', 'insurance', 'paging', 'notifications', 'pending-leads']) {
+for (const name of ['errors', 'sample-data', 'matching', 'directory-submission', 'partner-import', 'beds', 'business', 'outcomes', 'insurance', 'paging', 'notifications', 'pending-leads']) {
   transpile(`src/lib/${name}.ts`, `lib/${name}.js`);
 }
 const fake = { pending: [0], flushed: 0, flush: async () => 0, rpc: async () => ({ data: null, error: null, status: 200 }), rpcCalls: [] };

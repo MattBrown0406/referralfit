@@ -46,9 +46,9 @@ export type OutcomeBucket = 'stillInCare' | 'completed' | 'steppedDown' | 'leftE
 /** The five places an admitted client can be, in the order shown. */
 export const OUTCOME_BUCKETS: { key: OutcomeBucket; label: string }[] = [
   { key: 'stillInCare', label: 'Still in care' },
-  { key: 'completed', label: 'Completed the program' },
+  { key: 'completed', label: 'Successful completion' },
   { key: 'steppedDown', label: 'Stepped down or transferred' },
-  { key: 'leftEarly', label: 'Left early (against advice or administrative)' },
+  { key: 'leftEarly', label: 'Left early (AMA or administrative discharge)' },
   { key: 'unknown', label: 'Not known' },
 ];
 
@@ -201,4 +201,29 @@ export function outcomeShareText(row: ProgramOutcomeRow, period: OutcomePeriod, 
     'Counts only. No client names or details are included.',
   ];
   return lines.join('\n');
+}
+
+/**
+ * Rows as loaded, with the period they were loaded for. The screens show
+ * (and Share sends) rows only under the period they belong to: while a new
+ * period loads, nothing of the old one is left under the new label.
+ */
+export type OutcomesFor<T> = { period: OutcomePeriod; rows: T };
+
+/** The rows for the period on screen, or null while that period is still loading. */
+export function rowsForPeriod<T>(loaded: OutcomesFor<T> | null | undefined, period: OutcomePeriod): T | null {
+  return loaded && loaded.period === period ? loaded.rows : null;
+}
+
+/**
+ * Where a program's figures come from, true whether or not the program can
+ * send discharges in ReferralFit (it needs staff on the program portal and a
+ * referral on a case): the server counts a discharge handoff first, then the
+ * practice's check-ins, and counts "still in care" while a discharge can
+ * still come.
+ */
+export function outcomeSourceLine(row: Pick<ProgramOutcomeRow, 'listingId' | 'programReported'>): string {
+  if (!row.listingId) return 'Not linked to a Directory listing: from your check-ins only.';
+  if (!row.programReported) return 'From your check-ins. Nothing reported by the program\'s discharge handoff yet.';
+  return `${row.programReported} reported by the program's discharge handoff; the rest from your check-ins.`;
 }

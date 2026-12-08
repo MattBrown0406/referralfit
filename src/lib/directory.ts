@@ -591,7 +591,8 @@ export async function fetchOrgDirectoryProfile(): Promise<OrgDirectoryProfileSta
     throw new StoreError(orgResult.error?.message || 'The active workspace could not be verified.', false);
   }
   const orgId = orgResult.data;
-  const canEdit = roleResult.data === 'owner';
+  // The owner or an admin (Matt, 2026-12-08); an older server may still refuse an admin's save, and says why.
+  const canEdit = roleResult.data === 'owner' || roleResult.data === 'admin';
 
   const [listingResult, claimResult] = await Promise.all([
     supabase

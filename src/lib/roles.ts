@@ -38,6 +38,13 @@ export function canManageTeam(role: OrgRole): boolean {
   return role === 'owner' || role === 'admin';
 }
 
+// The practice's profile: its directory listing, its name, the intake link
+// and the first-call target (Matt, 2026-12-08: admins too). Billing,
+// ownership and deleting the practice stay the owner's.
+export function canEditPractice(role: OrgRole): boolean {
+  return role === 'owner' || role === 'admin';
+}
+
 // The member's own role in a loaded member list. Before the list loads (or
 // when it could not be read) the role is `whenUnknown`: the role last seen
 // for this account in this workspace on this device (roleWhenUnknown), and
@@ -76,6 +83,14 @@ export function parseSavedRole(value: unknown): SavedRole | null {
 export function caseWithoutMoney<T extends { paymentStatus: string; paidAmount: number; quotedAmount: number | null }>(record: T): T {
   const paymentStatus = effectivePaymentStatus(null, record.quotedAmount);
   return record.paidAmount === 0 && record.paymentStatus === paymentStatus ? record : { ...record, paidAmount: 0, paymentStatus } as T;
+}
+
+// A case list read from this device's saved copy (offline) was saved under
+// the role then: when the role now cannot see money, the copy shows none
+// either (audit round 2, G-3). A server copy is already stripped by the
+// server for that role.
+export function casesForRole<T extends { paymentStatus: string; paidAmount: number; quotedAmount: number | null }>(cases: T[], source: string, role: OrgRole): T[] {
+  return source === 'cache' && !canSeeMoney(role) ? cases.map(caseWithoutMoney) : cases;
 }
 
 export type MemberAction = 'make_admin' | 'make_staff' | 'make_owner' | 'remove';
