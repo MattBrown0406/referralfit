@@ -33,16 +33,36 @@ A program that fails any one of these is not shown. It is never shown lower.
 
 | Requirement | How it is read |
 | --- | --- |
-| Level of care | The profile's level of care is `Any type` or one of the partner's types. |
+| Level of care | The profile's level of care is one of the partner's types. `Any type` means any treatment program: a partner whose types are all individual professionals (`Interventionist`, `Therapist`: `isIndividualProfessional`) is not ranked under it, since its fee is not a monthly program cost. It ranks when its own type is chosen. |
 | Population | `Men`: never a women-only or adolescent-only program. `Women`: never men-only or adolescent-only. `Adolescent`: only programs that serve adolescents. `Any`: no filter. Men-only / women-only come from the partner's `Men only` / `Women only` need or a single-gender `populations` list; adolescent from the `Adolescent` need or `Adolescent` / `Adolescents` / `Teens` in `populations`. A partner with no populations recorded is read as adults, unless it lists `Adolescent` as a need (then adolescent-only, the safer reading for an adult client). Older profiles that carry `Men only`, `Women only`, or `Adolescent` as a selected need are read the same way. |
 | A way to pay | Cash pay: monthly cost within the budget (no budget = any cost). A monthly cost of 0 (or blank, with no legacy range) is a cost never entered: unknown, not free, so it is not hidden (the budget cannot be checked either way); it scores neutral and sorts after known costs (step 2, step 3). Insurance: in-network, or out-of-network when the clinician allowed it, using the existing `insurance_networks` logic. |
-| Location | Depends on the location preference (`stateIsSearchArea`). `No preference` and `Close to family`: the GEOGRAPHY state is the search area, so the profile has no state, or the partner is in that state, or the partner serves `Nationwide`. `Away from home`: the GEOGRAPHY state is the family's home state, not a filter; nothing is hidden for where it is, and the location score (step 2) puts out-of-state programs first. Before this, the state still filtered under `Away from home`, which hid every out-of-state program except nationwide ones and left the home-state programs it scores 0. |
+| Location | Depends on the location preference (`stateIsSearchArea`). `No preference` and `Close to family`: the Match screen's SEARCH IN state is the one state searched. A program shows only when its own state (`knownPartnerState`) is that state. A `Nationwide` region no longer brings an out-of-state program in (Dec 2026: an Oregon sober living stays in the national directory but comes up only when Oregon is searched), and a partner with no state on file is hidden; the screen says how many (`noStateHiddenCount`, counted only when nothing else hides them) so the state gets added. `All states` (`ANY`) shows everything, no-state partners included, ranked as before. `Away from home`: the field reads FAMILY'S HOME STATE; all states are searched, nothing is hidden for where it is, and the location score (step 2) puts out-of-state programs first. |
 | Must-have needs | Every need the clinician marked must-have is offered. `MAT` is must-have by default when selected (`MUST_HAVE_BY_DEFAULT`). The three population needs (`Men only`, `Women only`, `Adolescent`) are always requirements. |
 | A bed (optional) | Only when the clinician turns on "Has a bed for" (Men / Women / Anyone; the client's population pre-selects it). A partner whose linked directory listing confirms 0 for that requirement within the last seven days is hidden. A partner with no linked listing, a count never set, or a count older than seven days is NOT hidden: it stays, and among equal fit it sorts below a confirmed open bed (a tie-break between the score and family cost; the score itself never moves). See `BED_AVAILABILITY.md`. |
 
 What `src/data.ts` has: `therapyOptions` carries `Men only`, `Women only`,
 `Adolescent` and `MAT`. There is no separate "Medication-assisted" entry, so
 `MAT` is the only need that defaults to must-have.
+
+### Search in: one state, or All states (Dec 2026)
+
+- Default when Find programs opens a case: the state the case's title or
+  summary names (`stateCodeInText`, src/data.ts: "Washington family" is a
+  name, not WA), else All states. Away from home searches all states.
+- Saved with the match like the other criteria, in `match_profiles.state`
+  (`ANY` = All states). Older builds read the same value; they still let a
+  `Nationwide` program through, which is their rule, not this one.
+- One state only. Searching several states at once would need a server
+  change: a `search_states text[]` column on `match_profiles` (with
+  `save_match_with_case` carrying it), and the placement request payload
+  built from it; `state` would stay the first state so older builds keep
+  working.
+- New hand-added partners are saved with no regions (no `Nationwide`
+  default); editing keeps the regions on file. Imports default in the
+  partner-import migration (server side).
+- The Directory screen's own partner list has the same STATE filter
+  (`partnerInSearchState`), All states by default.
+- Ask programs picks from the list on screen, so it follows the search.
 
 ### Step 2: the fit score (0 to 100)
 
@@ -52,7 +72,7 @@ Four parts, each a named constant in `src/lib/matching.ts`:
 | --- | --- | --- | --- |
 | Clinical fit | 50 | `WEIGHT_CLINICAL_FIT` | Share of the client's preferred (non-must-have) needs the program offers. No preferred needs = full points. Must-haves are requirements and are not re-counted here. |
 | Cost to the family | 25 | `WEIGHT_FAMILY_COST` | In-network: full. Out-of-network: `OUT_OF_NETWORK_COST_SHARE` (0.5) of the points plus a "Verify benefits" flag on the card. Cash pay with a budget: `CASH_AT_BUDGET_COST_SHARE` (0.5) at exactly the budget, rising toward full the further under budget. Cash pay without a budget: `CASH_NO_BUDGET_COST_SHARE` (0.5); cost still breaks ties. Cash pay with no cost on file (`knownMonthlyCostForPartner` is null: 0 is how a blank cost is stored): `CASH_UNKNOWN_COST_SHARE` (0.5), no more than a program priced at exactly the budget, and the packet says the cost is not on file instead of "$0 — within budget". |
-| Location preference | 10 | `WEIGHT_LOCATION` | New per-client field: `No preference` (full), `Close to family` (full when the program is in the client's state, else none; out-of-state programs reach this list only by serving `Nationwide`), `Away from home` (the reverse, over programs in every state: home-state programs stay on the list with none). The only location data on both sides is the state, so same state versus different state is the distance proxy. With no client state the score is half. |
+| Location preference | 10 | `WEIGHT_LOCATION` | New per-client field: `No preference` (full), `Close to family` (full when the program is in the client's state; out-of-state programs are not on this list), `Away from home` (the reverse, over programs in every state: home-state programs stay on the list with none). The only location data on both sides is the state, so same state versus different state is the distance proxy. With no client state the score is half. |
 | Track record | 15 | `WEIGHT_TRACK_RECORD` | From `partner_scorecard`: family-experience average, completion rate (outcomes loop) and admit rate, each blended toward the prior with `TRACK_RECORD_PRIOR_CASES` (5) prior cases, then combined per `TRACK_RECORD_BLEND`: 60% family experience, 25% completion, 15% admit rate. A program with no decided cases scores exactly its prior (`priorTrackRecordScore`): the listing's network figures when disclosed, else the workspace average; half (7.5) only when nobody has data. It used to score a flat 7.5, so in a workspace with a good record a program whose only referral was a 1-star non-admit (9.3) outranked a never-used one. |
 
 The parts sum to the total; the maximum is `MAX_SCORE` (100). Components are

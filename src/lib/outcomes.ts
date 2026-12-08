@@ -24,14 +24,17 @@ function addDays(stamp: string, days: number): string {
 
 /**
  * The check-ins a placement would schedule from an admission date: one per
- * offset whose due date is today or later. Identical to the server rule, so
- * the outcome sheet can tell the user what will land on Today.
+ * offset whose due date is yesterday or later. Identical to the server rule
+ * (schedule_placement_check_ins keeps due_on >= CURRENT_DATE - 1, a day of
+ * slack for time zones), so the outcome sheet tells the user exactly what
+ * will land on Today, a check-in due yesterday included.
  */
 export function checkInSchedule(admittedOn: string, today: string): { days: CheckInOffset; dueOn: string }[] {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(admittedOn)) return [];
+  const earliest = /^\d{4}-\d{2}-\d{2}$/.test(today) ? addDays(today, -1) : today;
   return CHECK_IN_OFFSETS_DAYS
     .map((days) => ({ days, dueOn: addDays(admittedOn, days) }))
-    .filter((item) => item.dueOn >= today);
+    .filter((item) => item.dueOn >= earliest);
 }
 
 export function median(values: number[]): number | null {

@@ -1,4 +1,4 @@
-import { isIndividualProfessional, priceForForm, priceFromForm, stayPriceProblem } from '../../lib/directory-submission';
+import { isIndividualProfessional, partnerEditFields, priceForForm, priceFromForm, stayPriceProblem } from '../../lib/directory-submission';
 import { useRef, useState } from 'react';
 import { Alert, Share } from 'react-native';
 import { Partner } from '../../data';
@@ -41,11 +41,14 @@ export function useDirectoryState() {
   // new partner back (the case file's "Add a referral partner", "New
   // partner"): a save hands the partner to it instead of opening its profile.
   const partnerSavedHandlerRef = useRef<((partner: Partner) => void) | null>(null);
+  // State filter on the practice's own partner list: 'ANY' is All states;
+  // a state shows only partners whose own state it is (as Search in on Match).
+  const [directoryStateFilter, setDirectoryStateFilter] = useState('ANY');
 
   return {
     showOrgProfile, setShowOrgProfile, orgProfileForm, setOrgProfileForm, orgProfileExisting, setOrgProfileExisting, orgProfileSaving,
     setOrgProfileSaving, partnerForm, setPartnerForm, showGlobalDirectory, setShowGlobalDirectory, showPartnerImport, setShowPartnerImport,
-    directorySubmitBusy, setDirectorySubmitBusy, search, setSearch, directoryType, setDirectoryType, partnerSavedHandlerRef,
+    directorySubmitBusy, setDirectorySubmitBusy, search, setSearch, directoryType, setDirectoryType, partnerSavedHandlerRef, directoryStateFilter, setDirectoryStateFilter,
   };
 }
 
@@ -180,6 +183,9 @@ export function usePartnerActions(
       ? { cashMin: existing.cashMin ?? price.monthlyCost, cashMax: existing.cashMax ?? price.monthlyCost }
       : { cashMin: price.monthlyCost, cashMax: price.monthlyCost };
     const cadence = partnerForm.touchCadence ? Number(partnerForm.touchCadence) : undefined;
+    // Levels and a 'Cash pay' entry next to plans are not on the form: an
+    // edit keeps them (directory-submission.ts partnerEditFields).
+    const kept = partnerEditFields(partnerForm, existing ? { types: typesForPartner(existing), levels: existing.levels, insurance: existing.insurance } : null);
     const partner: Partner = {
       id: existing?.id || makeId('p'),
       name: partnerForm.name.trim(),
@@ -188,17 +194,18 @@ export function usePartnerActions(
       types: partnerForm.types,
       city: partnerForm.city.trim() || '—',
       state: partnerForm.state.trim().toUpperCase() || '—',
-      regions: existing?.regions || ['Nationwide'],
+      // A new partner serves where it is (its state); editing keeps what is on file.
+      regions: existing?.regions || [],
       phone: partnerForm.phone.trim(),
       email: partnerForm.email.trim(),
       website: partnerForm.website.trim(),
       ...price,
       ...cash,
-      insurance: partnerForm.insurance.length ? partnerForm.insurance : partnerForm.privatePayOnly ? [PRIVATE_PAY_ONLY] : [],
+      insurance: kept.insurance,
       insuranceNetworks: partnerForm.insuranceNetworks,
       therapies: partnerForm.therapies,
       populations: existing?.populations || ['Adults'],
-      levels: partnerForm.types,
+      levels: kept.levels,
       note: partnerForm.note.trim(),
       inbound: existing?.inbound || 0,
       outbound: existing?.outbound || 0,

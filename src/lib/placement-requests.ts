@@ -788,8 +788,14 @@ export function answerSourceLine(recipient: Pick<PlacementRecipient, 'channel' |
   return recipient.respondedAt ? 'Answered from your link' : 'Answers by phone, text or link';
 }
 
-/** The waiting line for a program that has not answered (nor been logged). */
-export function waitingLine(channel: PlacementChannel, status: RecipientStatus): string {
+/**
+ * The waiting line for a program that has not answered (nor been logged).
+ * A cancelled or closed request waits for nobody (audit D9): it says so,
+ * and a closed one can still take a logged answer (canLogAnswer).
+ */
+export function waitingLine(channel: PlacementChannel, status: RecipientStatus, requestStatus: RequestStatus = 'open'): string {
+  if (requestStatus === 'cancelled') return 'No answer. The request was cancelled.';
+  if (requestStatus === 'closed') return 'No answer before the request closed. You can still log one if they call back.';
   if (status === 'expired') return 'No answer by the deadline. You can still log one if they call back.';
   if (channel === 'portal') return status === 'viewed' ? 'They opened it and have not answered yet.' : 'Not opened yet.';
   return status === 'viewed' ? 'They opened your link and have not answered yet.' : 'Waiting for their reply.';

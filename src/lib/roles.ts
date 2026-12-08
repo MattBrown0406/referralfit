@@ -39,13 +39,43 @@ export function canManageTeam(role: OrgRole): boolean {
 }
 
 // The member's own role in a loaded member list. Before the list loads (or
-// when it could not be read) a member is treated as the owner of a solo
-// workspace: what a member may see is decided by the server, and a solo
-// owner offline still sees their own payments from the saved copy.
-export function myRoleIn(members: { userId: string; role: OrgRole }[], userId: string): OrgRole {
-  if (!members.length) return 'owner';
+// when it could not be read) the role is `whenUnknown`: the role last seen
+// for this account in this workspace on this device (roleWhenUnknown), and
+// Staff when none was ever seen, so money never shows to someone who may be
+// Staff (audit C2). It used to be the owner, which showed Staff the payment
+// screens at a cold launch or offline.
+export function myRoleIn(members: { userId: string; role: OrgRole }[], userId: string, whenUnknown: OrgRole = 'member'): OrgRole {
+  if (!members.length) return whenUnknown;
   const me = members.find((member) => member.userId === userId.toLowerCase());
   return me ? me.role : 'member';
+}
+
+// The role last seen for this account in this workspace, saved on the
+// device with the offline copies (store.ts readSavedRole), and whether the
+// workspace had only this member then.
+export type SavedRole = { role: OrgRole; solo: boolean };
+
+// The role to use while the member list is not known: a solo workspace's
+// only member is its owner; otherwise the role last seen; Staff when the
+// device has never seen one.
+export function roleWhenUnknown(saved: SavedRole | null | undefined): OrgRole {
+  if (!saved) return 'member';
+  return saved.solo ? 'owner' : parseRole(saved.role);
+}
+
+export function parseSavedRole(value: unknown): SavedRole | null {
+  if (!value || typeof value !== 'object') return null;
+  const record = value as { role?: unknown; solo?: unknown };
+  if (typeof record.role !== 'string' || typeof record.solo !== 'boolean') return null;
+  return { role: parseRole(record.role), solo: record.solo };
+}
+
+// A case as a role without money sees it: the quote stays, nothing paid
+// (what the server gives Staff). Used for a saved copy read before the
+// role is known to see money, and on a step down to Staff.
+export function caseWithoutMoney<T extends { paymentStatus: string; paidAmount: number; quotedAmount: number | null }>(record: T): T {
+  const paymentStatus = effectivePaymentStatus(null, record.quotedAmount);
+  return record.paidAmount === 0 && record.paymentStatus === paymentStatus ? record : { ...record, paidAmount: 0, paymentStatus } as T;
 }
 
 export type MemberAction = 'make_admin' | 'make_staff' | 'make_owner' | 'remove';

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   ActivityIndicator,
   Alert,
@@ -99,6 +100,8 @@ export type PlacementSheetRequest = {
 
 type Props = {
   request: PlacementSheetRequest | null;
+  /** The account signed in: a kept request id is saved on the device under it. */
+  userId: string;
   senderName: string;
   onClose: () => void;
   /** The request went out (shown at once on Today and the match). */
@@ -142,11 +145,67 @@ export function clearUnansweredSendKeys(): void {
   unansweredSendKeys.clear();
 }
 
+// The same kept ids, saved on the device per account (audit D8): the app
+// closed or restarted after a send whose answer never came, and the next
+// send for that match reuses the id instead of making a second request. Only
+// a request id is saved (no client data); an entry older than a week, or
+// for another account, is never used. The account's own ids only: another
+// account signed in on this device reads none of them.
+const SAVED_SEND_KEYS_PREFIX = 'referralfit-placement-send-keys-v1:';
+const SAVED_SEND_KEY_DAYS = 7;
+type SavedSendKeys = Record<string, { id: string; savedAt: number }>;
+
+async function readSavedSendKeys(userId: string): Promise<SavedSendKeys> {
+  if (!userId) return {};
+  try {
+    const raw = await AsyncStorage.getItem(`${SAVED_SEND_KEYS_PREFIX}${userId.toLowerCase()}`);
+    const parsed = raw ? JSON.parse(raw) as unknown : null;
+    if (!parsed || typeof parsed !== 'object') return {};
+    const cutoff = Date.now() - SAVED_SEND_KEY_DAYS * 86400000;
+    const result: SavedSendKeys = {};
+    for (const [matchKey, entry] of Object.entries(parsed as Record<string, unknown>)) {
+      const item = entry as { id?: unknown; savedAt?: unknown } | null;
+      if (item && typeof item.id === 'string' && item.id && typeof item.savedAt === 'number' && item.savedAt >= cutoff) {
+        result[matchKey] = { id: item.id, savedAt: item.savedAt };
+      }
+    }
+    return result;
+  } catch {
+    return {};
+  }
+}
+
+// One write at a time, so two quick saves never undo each other.
+let savedSendKeysWrite: Promise<void> = Promise.resolve();
+function saveSendKey(userId: string, matchKey: string, id: string | null): void {
+  if (!userId) return;
+  savedSendKeysWrite = savedSendKeysWrite.then(async () => {
+    const all = await readSavedSendKeys(userId);
+    if (id) all[matchKey] = { id, savedAt: Date.now() };
+    else delete all[matchKey];
+    const key = `${SAVED_SEND_KEYS_PREFIX}${userId.toLowerCase()}`;
+    if (Object.keys(all).length) await AsyncStorage.setItem(key, JSON.stringify(all));
+    else await AsyncStorage.removeItem(key);
+  }).catch(() => undefined);
+}
+
+/** The kept id for a match: in memory, else saved on the device. */
+async function keptSendKey(userId: string, matchKey: string): Promise<SendKey | null> {
+  const inMemory = unansweredSendKeys.get(matchKey);
+  if (inMemory) return inMemory;
+  await savedSendKeysWrite;
+  const saved = (await readSavedSendKeys(userId))[matchKey];
+  if (!saved) return null;
+  const key: SendKey = { id: saved.id, retryFor: null };
+  if (!unansweredSendKeys.has(matchKey)) unansweredSendKeys.set(matchKey, key);
+  return unansweredSendKeys.get(matchKey) ?? key;
+}
+
 function hoursLabel(hours: ResponseWindowHours): string {
   return `${hours} hours`;
 }
 
-export default function PlacementRequestSheet({ request, senderName, onClose, onSent, onOpenAnswers }: Props) {
+export default function PlacementRequestSheet({ request, userId, senderName, onClose, onSent, onOpenAnswers }: Props) {
   const visible = Boolean(request);
   const [stage, setStage] = useState<Stage>('pick');
   const [selected, setSelected] = useState<string[]>([]);
@@ -188,6 +247,8 @@ export default function PlacementRequestSheet({ request, senderName, onClose, on
   const [sendKey, setSendKeyState] = useState<SendKey>(NEW_SEND_KEY);
   const sendingRef = useRef(false);
   const composingRef = useRef(false);
+  // Reading the id saved on the device for this match (after a restart).
+  const keyRestoreRef = useRef<Promise<void>>(Promise.resolve());
 
   const options = useMemo(() => (request?.options || []).slice(0, OPTIONS_SHOWN), [request]);
 
@@ -196,11 +257,13 @@ export default function PlacementRequestSheet({ request, senderName, onClose, on
     setSendKeyState(key);
   }
 
-  // The key, and whether this match keeps an unanswered id beyond the sheet.
+  // The key, and whether this match keeps an unanswered id beyond the sheet
+  // (and beyond a restart: saved on the device too).
   function keepSendKey(matchId: string, key: SendKey) {
     setSendKey(key);
     if (key.id) unansweredSendKeys.set(matchId.toLowerCase(), { id: key.id, retryFor: null });
     else unansweredSendKeys.delete(matchId.toLowerCase());
+    saveSendKey(userId, matchId.toLowerCase(), key.id ?? null);
   }
 
   // Closed (or gone): no Messages / Mail sheet can still be up over it, and
@@ -233,19 +296,27 @@ export default function PlacementRequestSheet({ request, senderName, onClose, on
     setConflict(null);
     const kept = unansweredSendKeys.get(request.match.id.toLowerCase());
     setSendKey(kept ?? NEW_SEND_KEY);
-    if (kept?.id) {
-      // If the request it was kept for is on the server, it went out: the
-      // next request is a new one. If the server can't be asked, keep it.
-      const keptId = kept.id;
-      const matchKey = request.match.id.toLowerCase();
+    const matchKey = request.match.id.toLowerCase();
+    // Not in memory (the app was restarted): the id saved on the device, read
+    // before any send can make a new one.
+    keyRestoreRef.current = kept ? Promise.resolve() : keptSendKey(userId, matchKey).then((saved) => {
+      if (!saved?.id || generationRef.current !== generation || sendKeyRef.current.id) return;
+      setSendKey(saved);
+      checkKept(saved.id);
+    });
+    // If the request it was kept for is on the server, it went out: the
+    // next request is a new one. If the server can't be asked, keep it.
+    function checkKept(keptId: string) {
       void placementRequestExists(keptId).then((exists) => {
         if (exists !== true) return;
         if (unansweredSendKeys.get(matchKey)?.id === keptId) unansweredSendKeys.delete(matchKey);
+        saveSendKey(userId, matchKey, null);
         if (generationRef.current !== generation || sendKeyRef.current.id !== keptId) return;
         setSendKey(NEW_SEND_KEY);
         setSendNotice('Your earlier request went out. Its answers are on Today; this one will be a new request.');
       });
     }
+    if (kept?.id) checkKept(kept.id);
     sendingRef.current = false;
     composingRef.current = false;
     void fetchPlacementPracticeName().then((name) => { if (generationRef.current === generation) setPracticeName(name); });
@@ -318,6 +389,12 @@ export default function PlacementRequestSheet({ request, senderName, onClose, on
     if (!prepared || 'problem' in prepared || !reviewed || sendingRef.current || conflict) return;
     sendingRef.current = true;
     const generation = generationRef.current;
+    // An id saved before a restart is in place before a new one is made.
+    await keyRestoreRef.current.catch(() => undefined);
+    if (generationRef.current !== generation) {
+      sendingRef.current = false;
+      return;
+    }
     const signature = placementRequestSignature(reviewed);
     const id = sendKeyId(sendKeyRef.current, newPlacementRequestId);
     // Unanswered until the server answers: kept even if the sheet goes away.

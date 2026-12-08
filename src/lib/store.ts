@@ -233,6 +233,10 @@ const CASE_FILE_KEY_PREFIX = 'referralfit-case-file-v1:';
 // Queued changes the server refused (see RejectedWrite). Same account key and
 // workspace binding as the queue; guarded by the queue lock.
 const REJECTED_KEY_PREFIX = 'referralfit-rejected-writes-v1:';
+// The account's role last seen in its workspace (saved-role.ts writes it;
+// the same prefix as ROLE_KEY_PREFIX there, which this file does not import
+// so its tests can load it alone). Wiped with the saved copies.
+const ROLE_KEY_PREFIX = 'referralfit-role-v1:';
 
 function accountStorageKey(prefix: string, userId: string): string {
   if (!isUuid(userId)) throw new StoreError('Cannot use offline storage without a valid account ID.', false);
@@ -1673,6 +1677,7 @@ export async function prepareForWorkspaceChange(expectedUserId: string, options:
           accountStorageKey(REJECTED_KEY_PREFIX, fence.userId),
           accountStorageKey(UNREADABLE_KEY_PREFIX, fence.userId),
           accountStorageKey(PENDING_LEADS_KEY_PREFIX, fence.userId),
+          accountStorageKey(ROLE_KEY_PREFIX, fence.userId),
           ...await caseCacheKeys(fence.userId),
         ]);
       } catch (error) {
@@ -1701,6 +1706,7 @@ export async function forgetWorkspaceBinding(expectedUserId: string): Promise<vo
         ...await caseCacheKeys(fence.userId),
         accountStorageKey(WORKSPACE_KEY_PREFIX, fence.userId),
         accountStorageKey(PENDING_LEADS_KEY_PREFIX, fence.userId),
+        accountStorageKey(ROLE_KEY_PREFIX, fence.userId),
       ]);
     } catch (error) {
       throw persistenceError('cache', error);
@@ -1718,7 +1724,7 @@ export async function forgetWorkspaceBinding(expectedUserId: string): Promise<vo
 // (the welcome, snoozes, placement "seen") hold no client data and stay.
 const ACCOUNT_DATA_PREFIXES = [
   CACHE_KEY_PREFIX, QUEUE_KEY_PREFIX, REJECTED_KEY_PREFIX, UNREADABLE_KEY_PREFIX,
-  CASE_LIST_KEY_PREFIX, CASE_FILE_INDEX_KEY_PREFIX, CASE_FILE_KEY_PREFIX, WORKSPACE_KEY_PREFIX,
+  CASE_LIST_KEY_PREFIX, CASE_FILE_INDEX_KEY_PREFIX, CASE_FILE_KEY_PREFIX, WORKSPACE_KEY_PREFIX, ROLE_KEY_PREFIX,
   PENDING_LEADS_KEY_PREFIX,
 ];
 
@@ -1826,6 +1832,7 @@ export async function bindLocalWorkspace(expectedUserId: string, orgId: string):
         forgetCacheWrite();
         await AsyncStorage.multiRemove([
           accountStorageKey(CACHE_KEY_PREFIX, fence.userId),
+          accountStorageKey(ROLE_KEY_PREFIX, fence.userId),
           ...await caseCacheKeys(fence.userId),
           // Unsynced edits are dropped only for a positively different workspace.
           ...(differs ? [

@@ -49,7 +49,26 @@ const members = [
   { userId: 'cccc', role: 'member' },
 ];
 check(() => assert.equal(roles.myRoleIn(members, me), 'admin', 'ids compare in lower case'));
-check(() => assert.equal(roles.myRoleIn([], me), 'owner', 'no list yet: a solo owner'));
+// Audit C2: before the list loads the role is the one saved on the device,
+// and Staff (no money) when none was ever saved; a solo workspace's only
+// member is its owner.
+check(() => assert.equal(roles.myRoleIn([], me), 'member', 'no list yet and nothing saved: Staff'));
+check(() => assert.equal(roles.myRoleIn([], me, roles.roleWhenUnknown(null)), 'member'));
+check(() => assert.equal(roles.myRoleIn([], me, roles.roleWhenUnknown({ role: 'owner', solo: true })), 'owner', 'saved solo: the owner'));
+check(() => assert.equal(roles.myRoleIn([], me, roles.roleWhenUnknown({ role: 'admin', solo: false })), 'admin', 'saved admin of a team'));
+check(() => assert.equal(roles.myRoleIn([], me, roles.roleWhenUnknown({ role: 'member', solo: false })), 'member'));
+check(() => assert.equal(roles.roleWhenUnknown({ role: 'member', solo: true }), 'owner', 'a solo workspace has only its owner'));
+check(() => assert.equal(roles.myRoleIn(members, me, 'owner'), 'admin', 'a loaded list always wins'));
+check(() => assert.deepEqual(roles.parseSavedRole({ role: 'admin', solo: false }), { role: 'admin', solo: false }));
+check(() => assert.deepEqual(roles.parseSavedRole({ role: 'weird', solo: true }), { role: 'member', solo: true }));
+check(() => assert.equal(roles.parseSavedRole({ role: 'owner' }), null));
+check(() => assert.equal(roles.parseSavedRole(null), null));
+check(() => assert.deepEqual(roles.caseWithoutMoney({ id: 'c', paymentStatus: 'partial', paidAmount: 900, quotedAmount: 5000 }), { id: 'c', paymentStatus: 'quoted', paidAmount: 0, quotedAmount: 5000 }, 'a downgrade keeps the quote, drops what was paid'));
+check(() => assert.deepEqual(roles.caseWithoutMoney({ id: 'c', paymentStatus: 'paid', paidAmount: 900, quotedAmount: null }), { id: 'c', paymentStatus: 'none', paidAmount: 0, quotedAmount: null }));
+{
+  const unchanged = { id: 'c', paymentStatus: 'quoted', paidAmount: 0, quotedAmount: 10 };
+  check(() => assert.equal(roles.caseWithoutMoney(unchanged), unchanged, 'nothing to drop: the same object'));
+}
 check(() => assert.equal(roles.myRoleIn([{ userId: 'zzz', role: 'owner' }], me), 'member', 'not in the list: least access'));
 
 // Owner: everything on others, never on themselves.
@@ -148,5 +167,46 @@ check(() => assert.match(detail, /!canSeeMoney \? null : sampleCase/));
 check(() => assert.match(read('App.tsx'), /visible=\{showBusinessDashboard && app\.canSeeMoney\}/));
 check(() => assert.match(read('src/lib/PracticeCasePanel.tsx'), /canSeeMoney && !!receipts\.length/));
 check(() => assert.match(read('src/lib/cases.ts'), /from\('case_payments'\)/));
+
+// ─── Audit round 1: the app side (C1, C2, C3, A1, C4) ─────────────────────
+const session = read('src/app/model/session.ts');
+// C2: the role saved on the device decides money before the list loads; the
+// list is read before the server's cases; a step down drops what was shown.
+check(() => assert.match(session, /const myRole: OrgRole = myRoleIn\(members, activeUserId, roleWhenUnknown\(savedRole\)\);/));
+check(() => assert.match(session, /const savedRole = await readSavedRole\(userId, orgId\);[\s\S]{0,300}const launchCase = canSeeMoneyFor\(roleWhenUnknown\(savedRole\)\) \? \(record: CaseRecord\) => record : caseWithoutMoney;/, 'the saved copy shows money only to a role that sees it'));
+check(() => assert.match(session, /setCases\(launchCopy\.caseList\.list\.cases\.map\(launchCase\)\);/));
+check(() => assert.match(session, /const membersRead = offlineBound \? null : fetchWorkspaceMembers\(\)[\s\S]*?if \(launchMembers\) setMembers\(launchMembers\);\s*const result = await hydrate\(userId\);/, 'members load before the server copy of the cases'));
+check(() => assert.match(session, /void persistSavedRole\(userId, orgId, \{ role: myRole, solo: members\.length === 1 \}\);/));
+check(() => assert.match(session, /if \(canSeeMoney \|\| !before\) return;\s*setCases\(\(current\) => current\.map\(caseWithoutMoney\)\);\s*setCaseEvents\(\(current\) => current\.filter\(\(event\) => event\.kind !== 'payment'\)\);/, 'a step down drops paid amounts and payment entries'));
+check(() => assert.match(session, /setMembers\(\[\]\);\s*setSavedRole\(null\);/, 'an account change forgets the saved role in memory'));
+check(() => assert.match(detail, /caseEvents\.filter\(\(event\) => canSeeMoney \|\| event\.kind !== 'payment'\)/, 'the timeline hides payment entries without money'));
+const store = read('src/lib/store.ts');
+const savedRoleSource = read('src/lib/saved-role.ts');
+check(() => assert.match(savedRoleSource, /export const ROLE_KEY_PREFIX = 'referralfit-role-v1:';/));
+check(() => assert.match(store, /const ROLE_KEY_PREFIX = 'referralfit-role-v1:';/, 'store.ts wipes the same key'));
+check(() => assert.match(store, /const ACCOUNT_DATA_PREFIXES = \[[\s\S]{0,300}ROLE_KEY_PREFIX,/, 'the web wipe removes it'));
+check(() => assert.ok((store.match(/accountStorageKey\(ROLE_KEY_PREFIX, fence\.userId\)/g) || []).length === 3, 'a workspace change, a join and an account deletion remove it'));
+// C1: a role change in the same workspace never resets the account.
+const realtime = session.slice(session.indexOf("table: 'org_members'"), session.indexOf('.subscribe();', session.indexOf("table: 'org_members'")));
+check(() => assert.match(realtime, /if \(orgId === activeOrgIdRef\.current\) \{[\s\S]{0,600}if \(nextRole !== myRoleRef\.current\) applyOwnRoleChange\(userId, nextRole\);\s*return;\s*\}/));
+check(() => assert.doesNotMatch(realtime.slice(0, realtime.indexOf('await bindLocalWorkspace')), /setWorkspaceEpoch/, 'same workspace: no epoch bump'));
+check(() => assert.match(session, /const applyOwnRoleChange = useCallback\(\(userId: string, nextRole: OrgRole\) => \{[\s\S]{0,500}void refreshFromServerRef\.current\?\.\('pull'\)/, 'read again in place'));
+const workspaceScreen = read('src/lib/WorkspaceScreen.tsx');
+check(() => assert.match(workspaceScreen, /await transferWorkspaceOwnership\(member\.userId\);\s*await load\(\);[\s\S]{0,100}onRoleChanged\('admin'\);/, 'giving ownership away reads again in place, once'));
+check(() => assert.match(workspaceScreen, /if \(isMe\) onRoleChanged\(role\);/));
+check(() => assert.match(read('App.tsx'), /onRoleChanged=\{\(role\) => app\.applyOwnRoleChange\(activeUserId, role\)\}/));
+check(() => assert.match(detail, /<PracticeCasePanel key=\{`\$\{app\.activeUserId\}\$\{record\.id\}\$\{canSeeMoney \? ':money' : ''\}`\}/, 'the case money panel is re-keyed on the role'));
+// C3: the Business flag is cleared when money goes away.
+const casesModel = read('src/app/model/cases.ts');
+check(() => assert.match(casesModel, /if \(canSeeMoney\) return;\s*if \(showBusinessDashboard\) setShowBusinessDashboard\(false\);\s*if \(casePaymentForm\) setCasePaymentForm\(null\);/));
+check(() => assert.match(casesModel, /\(showBusinessDashboard && canSeeMoney\)/, 'a hidden Business sheet never counts as open'));
+// A1: Cancel on each open invite code.
+const org = read('src/lib/org.ts');
+check(() => assert.match(org, /supabase\.rpc\('revoke_org_invite', \{ p_invite_id: inviteId \}\);[\s\S]{0,200}if \(missingFunction\(error\)\) throw new StoreError\('Codes cannot be cancelled yet\./));
+check(() => assert.match(workspaceScreen, /await revokeWorkspaceInvite\(inviteId\);\s*await load\(\);/));
+check(() => assert.match(workspaceScreen, /accessibilityLabel=\{`Cancel invite code \$\{invite\.code\}`\}/));
+// C4: the device's own date for overdue, with a fallback for an older server.
+check(() => assert.match(org, /supabase\.rpc\('team_work_by_person', \{ p_days: days, p_today: today \}\);\s*if \(error && missingFunction\(error\)\) \(\{ data, error \} = await supabase\.rpc\('team_work_by_person', \{ p_days: days \}\)\);/));
+check(() => assert.match(org, /function missingFunction\(error[^)]*\): boolean \{\s*return error\?\.code === 'PGRST202' \|\| error\?\.code === '42883';/));
 
 console.log(`roles: ${checks} checks passed`);

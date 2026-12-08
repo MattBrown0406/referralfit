@@ -48,7 +48,7 @@ export function MatchScreen({ app }: { app: AppModel }) {
     placementAvailable, matchAssessment, integrityByPartner, bedLineForPartner, matches, activeReferralMatches,
     updateMatchTherapies, toggleMustHave, toggleMatchNetworkPreference, removeReferralMatch, saveCurrentReferralMatch,
     openMatchedReferral, openPlacementSheet, openPlacementCompare, familyCostFor, openPacketComposer, openPacketForAssigned, quickRequestVob,
-    partners, sampleIdx, matchFormIsSample,
+    partners, sampleIdx, matchFormIsSample, noStateHidden,
   } = app;
   const activeMatch = activeReferralMatches.find((item) => item.id === selectedMatchId);
   // No case behind the form: a Quick match. Nothing is saved, sent or asked
@@ -181,13 +181,22 @@ export function MatchScreen({ app }: { app: AppModel }) {
         {/* Level-of-care assessment of the match's case: still editable; a gentle note if moved away. */}
         <AssessedLevelNote assessment={matchAssessment} matchLevel={matchType as ReferralMatch['levelOfCare']} />
 
+        {/* Search in (docs/MATCHING.md): one state, or All states. A program
+            shows only when its own state is the one searched. Under Away
+            from home every state is searched and this is the family's home
+            state, what "away" is measured from. */}
         <DropdownField
-          label="GEOGRAPHY"
+          label={matchLocationPreference === 'Away from home' ? "FAMILY'S HOME STATE" : 'SEARCH IN'}
           value={matchState}
           icon="location-outline"
           onChange={(state) => { setMatchState(state); setMatchInsurance('Cash pay'); }}
-          options={[{ label: 'Any Location', value: 'ANY' }, ...stateOptions.map((state) => ({ label: state.name, value: state.code }))]}
+          options={[{ label: matchLocationPreference === 'Away from home' ? 'Not known' : 'All states', value: 'ANY' }, ...stateOptions.map((state) => ({ label: state.name, value: state.code }))]}
         />
+        <Text style={styles.matchFieldHint}>{matchLocationPreference === 'Away from home'
+          ? 'Away from home searches all states.'
+          : matchState === 'ANY'
+            ? 'Programs in every state are shown.'
+            : `Only programs in ${stateOptions.find((state) => state.code === matchState)?.name ?? matchState} are shown.`}</Text>
 
         <Text style={styles.fieldLabel}>INSURANCE NETWORK</Text>
         <View style={styles.networkPreferenceRow}>
@@ -260,7 +269,7 @@ export function MatchScreen({ app }: { app: AppModel }) {
         <View style={styles.wrapPills}>
           {locationPreferences.map((preference) => <Pill key={preference} label={preference} active={matchLocationPreference === preference} onPress={() => setMatchLocationPreference(preference)} />)}
         </View>
-        <Text style={styles.matchFieldHint}>{matchState === 'ANY' ? 'Choose a state above to score close-to-family or away-from-home.' : 'Away from home searches every state and ranks programs outside this one first; the other choices keep the search to this state plus nationwide programs.'}</Text>
+        <Text style={styles.matchFieldHint}>{matchState === 'ANY' ? 'Choose a state above to score close-to-family or away-from-home.' : 'Away from home searches all states and ranks programs outside the home state first; the other choices search only the state above.'}</Text>
 
         <MultiSelectDropdown
           label="THERAPEUTIC NEEDS"
@@ -295,6 +304,9 @@ export function MatchScreen({ app }: { app: AppModel }) {
         <View>
           <Text style={styles.sectionTitle}>Recommended matches</Text>
           <Text style={styles.resultsCount}>{matches.length} eligible {matches.length === 1 ? 'option' : 'options'}</Text>
+          {noStateHidden > 0 ? (
+            <Text style={styles.resultsCount}>{noStateHidden === 1 ? '1 partner has' : `${noStateHidden} partners have`} no state on file and {noStateHidden === 1 ? 'is' : 'are'} hidden. Add {noStateHidden === 1 ? 'its' : 'their'} state in Directory to include {noStateHidden === 1 ? 'it' : 'them'}.</Text>
+          ) : null}
         </View>
         <View style={styles.rankBadge}><AppIcon name="shield-checkmark" size={14} color={COLORS.forest} /><Text style={styles.rankBadgeText}>Fit ranked</Text></View>
       </View>

@@ -92,7 +92,9 @@ export function CaseDetailModal({ app }: { app: AppModel }) {
     .sort((a, b) => `${a.dueOn} ${a.dueTime || ''}`.localeCompare(`${b.dueOn} ${b.dueTime || ''}`));
   const pastOutreach = outreachTimeline(caseTarget(record), [], caseEvents, [], 3)
     .filter((entry): entry is Extract<typeof entry, { kind: 'past' }> => entry.kind === 'past');
-  const timeline = caseEvents.slice().sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
+  // A payment entry is money: never shown to a role that does not see it,
+  // even from a case file saved on the device before a role change (audit C2).
+  const timeline = caseEvents.filter((event) => canSeeMoney || event.kind !== 'payment').sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
   return (
     <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={closeCase}>
       <SafeAreaView style={styles.modalPage}>
@@ -207,7 +209,7 @@ export function CaseDetailModal({ app }: { app: AppModel }) {
 
             {/* Placement: Find programs, the saved match, program answers, referrals and packets — in one place */}
             {CasePlacementSection(app, record)}
-            {!sampleCase && <PracticeCasePanel key={app.activeUserId + record.id} caseId={record.id} canSeeMoney={canSeeMoney} program={app.partnerById.get(app.casePlacements.get(record.id)?.referral?.partnerId || app.casePlacements.get(record.id)?.match?.assignedPartnerId || '')?.organization || ''}/>}
+            {!sampleCase && <PracticeCasePanel key={`${app.activeUserId}${record.id}${canSeeMoney ? ':money' : ''}`} caseId={record.id} canSeeMoney={canSeeMoney} program={app.partnerById.get(app.casePlacements.get(record.id)?.referral?.partnerId || app.casePlacements.get(record.id)?.match?.assignedPartnerId || '')?.organization || ''}/>}
 
             {/* Discharge and aftercare from the program the client was placed with (docs/DISCHARGE_HANDOFFS.md). Never for a sample case. */}
             {!sampleCase && (

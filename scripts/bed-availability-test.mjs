@@ -36,6 +36,7 @@ mkdirSync(tmpDir, { recursive: true });
 transpileTo('src/data.ts', 'data.js');
 transpileTo('src/lib/beds.ts', 'lib/beds.js');
 transpileTo('src/lib/matching.ts', 'lib/matching.js');
+transpileTo('src/lib/directory-submission.ts', 'lib/directory-submission.js');
 
 const beds = require(path.join(tmpDir, 'lib', 'beds.js'));
 const matching = require(path.join(tmpDir, 'lib', 'matching.js'));

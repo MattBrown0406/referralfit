@@ -228,6 +228,7 @@ export default function App() {
           setShowWorkspace(false);
           setWorkspaceEpoch((epoch) => epoch + 1);
         }}
+        onRoleChanged={(role) => app.applyOwnRoleChange(activeUserId, role)}
         onEditDirectoryProfile={() => { void openOrgProfileForm(); }}
         onLeadSettingsChanged={() => { void reloadLeadSettings(); }}
         onAccountDeleted={() => {
@@ -238,6 +239,7 @@ export default function App() {
       />
       <PlacementRequestSheet
         request={placementSheet}
+        userId={activeUserId}
         senderName={senderName}
         onClose={() => setPlacementSheet(null)}
         onSent={placement.replace}
