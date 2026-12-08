@@ -654,6 +654,8 @@ const WIRING = [
   ['packet_shared', `${MODEL}/packets.ts`, 'finalizePacketSend', /'The packet log',\s*\)\.then\(\(saved\) => \{\s*if \(!saved\) return;\s*countUse\('packet_shared'\);/],
   ['referral_logged', `${MODEL}/packets.ts`, 'finalizePacketSend', /countUse\('packet_shared'\);\s*(\/\/[^\n]*\n\s*)*if \(assignOnSend\) countUse\('referral_logged'\);/],
   ['referral_logged', `${MODEL}/referrals.ts`, 'addReferral', /'The referral',\s*\)\.then\(\(saved\) => \{\s*if \(saved\) countUse\('referral_logged'\);\s*\}\);/],
+  // A referral partner attached on the case file (docs/CASE_REFERRALS.md) is a referral logged too.
+  ['referral_logged', `${MODEL}/caseReferrals.ts`, 'saveCaseReferral', /'The referral partner',\s*nextCases,\s*nextCases \? cases : undefined,\s*\)\.then\(\(saved\) => \{\s*if \(saved\) countUse\('referral_logged'\);\s*\}\);/],
   ['outcome_logged', `${MODEL}/referrals.ts`, 'saveOutcome', /'The outcome',\s*\)\.then\(\(saved\) => \{\s*if \(saved\) countUse\('outcome_logged'\);/],
   ['follow_up_sent', `${MODEL}/outreach.ts`, 'recordOutreach', /'The follow-up',\s*\);\s*if \(saved\) countUse\('follow_up_sent'\);\s*return saved \? next : null;/],
   ['ai_draft', 'src/lib/OutreachSheet.tsx', 'draftWithAi', /await requestOutreachDraft\(buildDraftRequest\(\{[\s\S]*?\}\), apiKey\);\s*countUse\('ai_draft'\);/],
