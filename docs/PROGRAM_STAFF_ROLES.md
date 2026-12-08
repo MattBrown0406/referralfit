@@ -40,7 +40,10 @@ without one: a role change, a removal, a direct delete, or a first row that is
 not a Director. Removing every staff member at once (ReferralFit's **Remove
 this manager**) is fine. Deleting the account of the only Director while
 others remain is refused with a message, the same way a workspace owner with
-members is (`delete_own_account`).
+members is (`delete_own_account`). Since 20261208160000 the app's preflight
+(`prepare_account_deletion`) makes the same refusal (both go through
+`account_deletion_check`), so the app never removes files for a deletion the
+server then refuses.
 
 **One program per account**, as before (`center_members.user_id` is the key).
 A person who works for two programs uses two accounts.
@@ -115,7 +118,9 @@ with **Cancel**. The only Director's row cannot be changed; the page says to
 make someone else a Director first. A Director who changes their own role or
 leaves sees the portal for their new role at once.
 
-ReferralFit can change a role from the SQL editor as a platform admin:
+ReferralFit can change a role from the SQL editor (no signed-in user: the
+server itself, as `approve_center_claim_request` allows; fixed in the audit
+of 2026-12-08, before that it failed with `28000`), or as a platform admin:
 
 ```sql
 SELECT public.set_center_staff_role('<user id>', 'director');

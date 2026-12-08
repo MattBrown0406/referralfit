@@ -167,8 +167,12 @@ true only when **one** release on the case is all of:
    `p_recipient_listing`. Both are read live: a partner's current Directory
    listing, and a listing's current practice workspace (`owner_org_id`),
    count, so a release to a partner whose listing is later claimed by a
-   practice opens the gate for that practice. A release typed in by name
-   only never matches. With both arguments null the answer is false.
+   practice opens the gate for that practice. A release that names a
+   listing names whoever owns it now: the practice stored when the release
+   was saved (`recipient_org_id`) counts only when no listing is left, so a
+   listing that changes hands stops opening the gate for its old practice
+   (audit 2026-12-08; `case_releases_in_force` in 20261208130000, which case
+   teams use too). A release typed in by name only never matches. With both arguments null the answer is false.
 4. **Covering `p_scope`** when given: one of `attendance`, `progress`,
    `assessment`, `treatment_plan`, `discharge`, `other` (any text in
    Other). Null means any scope. One scope per call: to need two, call
