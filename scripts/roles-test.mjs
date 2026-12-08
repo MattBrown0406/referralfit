@@ -195,7 +195,7 @@ const workspaceScreen = read('src/lib/WorkspaceScreen.tsx');
 check(() => assert.match(workspaceScreen, /await transferWorkspaceOwnership\(member\.userId\);\s*await load\(\);[\s\S]{0,100}onRoleChanged\('admin'\);/, 'giving ownership away reads again in place, once'));
 check(() => assert.match(workspaceScreen, /if \(isMe\) onRoleChanged\(role\);/));
 check(() => assert.match(read('App.tsx'), /onRoleChanged=\{\(role\) => app\.applyOwnRoleChange\(activeUserId, role\)\}/));
-check(() => assert.match(detail, /<PracticeCasePanel key=\{`\$\{app\.activeUserId\}\$\{record\.id\}\$\{canSeeMoney \? ':money' : ''\}`\}/, 'the case money panel is re-keyed on the role'));
+check(() => assert.match(detail, /<PracticeCasePanel key=\{`practice:\$\{app\.activeUserId\}\$\{record\.id\}\$\{canSeeMoney \? ':money' : ''\}`\}/, 'the case money panel is re-keyed on the role'));
 // C3: the Business flag is cleared when money goes away.
 const casesModel = read('src/app/model/cases.ts');
 check(() => assert.match(casesModel, /if \(canSeeMoney\) return;\s*if \(showBusinessDashboard\) setShowBusinessDashboard\(false\);\s*if \(casePaymentForm\) setCasePaymentForm\(null\);/));
