@@ -47,9 +47,13 @@ assert.deepEqual(checkInSchedule('2026-10-01', '2026-10-01'), [
 ]);
 // Forty days back: the 7 and 30 day check-ins are already past.
 assert.deepEqual(checkInSchedule('2026-08-22', '2026-10-01'), [{ days: 90, dueOn: '2026-11-20' }]);
-// Exactly on the day still counts (the server rule is due_on < CURRENT_DATE).
+// Exactly on the day still counts, and so does yesterday: the server skips
+// only due_on < CURRENT_DATE - 1 (audit D11: the preview used to drop the
+// check-in due yesterday that the server then created).
 assert.deepEqual(checkInSchedule('2026-09-24', '2026-10-01').map((item) => item.days), [7, 30, 90]);
-assert.deepEqual(checkInSchedule('2026-09-23', '2026-10-01').map((item) => item.days), [30, 90]);
+assert.deepEqual(checkInSchedule('2026-09-23', '2026-10-01').map((item) => item.days), [7, 30, 90]);
+assert.deepEqual(checkInSchedule('2026-09-22', '2026-10-01').map((item) => item.days), [30, 90]);
+assert.deepEqual(checkInSchedule('2026-12-25', '2027-01-02').map((item) => item.dueOn), ['2027-01-01', '2027-01-24', '2027-03-25'], 'yesterday across a year boundary');
 // Month and year boundaries.
 assert.deepEqual(checkInSchedule('2026-12-28', '2026-12-28').map((item) => item.dueOn), ['2027-01-04', '2027-01-27', '2027-03-28']);
 assert.deepEqual(checkInSchedule('', '2026-10-01'), []);

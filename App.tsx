@@ -237,6 +237,7 @@ export default function App() {
       />
       <PlacementRequestSheet
         request={placementSheet}
+        userId={activeUserId}
         senderName={senderName}
         onClose={() => setPlacementSheet(null)}
         onSent={placement.replace}
