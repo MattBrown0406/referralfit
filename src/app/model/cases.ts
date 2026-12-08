@@ -610,7 +610,7 @@ export function useCaseEdits(
   caseFile: CaseFileModel,
   serverRefresh: ServerRefreshModel,
 ) {
-  const { anySheetOpenRef, sheetOpenedCountRef } = shellState;
+  const { anySheetOpenRef, sheetOpenedCountRef, sharedCaseId } = shellState;
   const {
     session, rejectedList, refreshInFlightRef, notifPrePromptVisible, welcomeVisible, authGenerationRef, members, activeUserId, activeUserIdRef,
     afterSheetCloses,
@@ -1181,7 +1181,7 @@ export function useCaseEdits(
     selectedPartner || showAddPartner || showAddReferral || touchPartner || packetTarget || outcomeFollowUp
     || activeCaseId || showNewCase || showNewLead || showOrgProfile || showBusinessDashboard || showGlobalDirectory || showPartnerImport || showDayReview || showMatchExplanation
     || showWorkspace || doneCard || nextStepCard || snoozeCard || showQuickAdd || contactPick || todayQuickNote
-    || outreach || rejectedList || welcomeVisible || notifPrePromptVisible
+    || outreach || rejectedList || welcomeVisible || notifPrePromptVisible || sharedCaseId
     || placementSheet || placementCompareId || showHandoffs || attachCase,
   );
   if (sheetOpenNow && !anySheetOpenRef.current) sheetOpenedCountRef.current += 1;

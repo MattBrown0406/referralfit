@@ -59,7 +59,7 @@ export function useLiveData(
   caseFile: CaseFileModel,
   serverRefresh: ServerRefreshModel,
 ) {
-  const { tab, setTab, anySheetOpenRef, pendingNav, setPendingNav } = shellState;
+  const { tab, setTab, anySheetOpenRef, pendingNav, setPendingNav, setSharedCaseId } = shellState;
   const { loaded, authResolved, session, passwordRecovery, workspaceEpoch, afterSheetCloses } = sessionState;
   const { partners, referrals, referralMatches, setSelectedPartner } = networkState;
   const { cases, pendingCaseMatchId, latestCasesRef } = caseState;
@@ -107,6 +107,22 @@ export function useLiveData(
           // A program answered: its request's answers, read fresh on open.
           setTab('home');
           if (placementRequestId) openPlacementCompare(placementRequestId);
+          return;
+        }
+        if (target === 'shared_case') {
+          // A case team post: the practice's own case opens its file (the
+          // post is on its timeline); another practice's case opens the
+          // shared case sheet from Cases (docs/CASE_TEAMS.md).
+          if (caseId && latestCasesRef.current.some((item) => item.id === caseId)) {
+            setTab('home');
+            pendingNotificationAtRef.current = Date.now();
+            setPendingNotificationCaseId(caseId);
+          } else if (caseId) {
+            setTab('cases');
+            setSharedCaseId(caseId);
+          } else {
+            setTab('home');
+          }
           return;
         }
         if (target === 'case') {
