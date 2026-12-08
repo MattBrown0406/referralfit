@@ -4,8 +4,22 @@ import type { Session } from '@supabase/supabase-js';
 import Credentials from './Credentials';
 import PlacementRequests from './PlacementRequests';
 import ProgramReferrals from './ProgramReferrals';
+import Staff from './Staff';
 import { supabase } from './supabase';
 import ClaimRequest from './ClaimRequest';
+import {
+  ROLE_LABELS,
+  STAFF_TOKEN_STORAGE_KEY,
+  can,
+  fullAccess,
+  staffInviteHeadline,
+  staffInviteStatusNote,
+  staffInviteTokenFromLocation,
+  toCenterAccess,
+  toStaffInvite,
+  type CenterAccess,
+  type StaffInvite,
+} from './staff-rules';
 import {
   CLAIM_CODE_STORAGE_KEY,
   claimCodeFromLocation,
@@ -269,9 +283,24 @@ export default function App() {
     }
   });
   const [invite, setInvite] = useState<ProgramInvite | null>(null);
+  // A Director's staff invitation (/join#<token>), kept for this tab the same
+  // way (20261208110000_program_staff_roles.sql).
+  const [staffToken, setStaffToken] = useState<string>(() => {
+    const fromLink = staffInviteTokenFromLocation(window.location.pathname, window.location.hash);
+    try {
+      if (fromLink) window.sessionStorage.setItem(STAFF_TOKEN_STORAGE_KEY, fromLink);
+      return fromLink || window.sessionStorage.getItem(STAFF_TOKEN_STORAGE_KEY) || '';
+    } catch {
+      return fromLink || '';
+    }
+  });
+  const [staffInvite, setStaffInvite] = useState<StaffInvite | null>(null);
+  // What this account's role on the program's staff lets it use. The
+  // database enforces it; the portal only hides the rest.
+  const [access, setAccess] = useState<CenterAccess | null>(null);
   // After a claim: bring the bed counts into view once the listing is loaded.
   const [showBedsFirst, setShowBedsFirst] = useState(false);
-  const [authMode, setAuthMode] = useState<'signin' | 'signup'>(() => (pendingClaimCode || inviteToken ? 'signup' : 'signin'));
+  const [authMode, setAuthMode] = useState<'signin' | 'signup'>(() => (pendingClaimCode || inviteToken || staffToken ? 'signup' : 'signin'));
   // Signed in at some point in this tab (so a sign-out ends the invite), and
   // whether the invite's code was already put in the field once.
   const hadSessionRef = useRef(false);
@@ -303,16 +332,29 @@ export default function App() {
 
   const loadListing = useCallback(async () => {
     setError('');
-    const { data: membership, error: memberError } = await supabase
-      .from('center_members')
-      .select('global_partner_id')
-      .maybeSingle();
-    if (memberError) { setError(memberError.message); return; }
-    if (!membership) { setListing('none'); return; }
+    let nextAccess: CenterAccess | null;
+    const { data: accessRows, error: accessError } = await supabase.rpc('my_center_access');
+    if (!accessError) {
+      nextAccess = toCenterAccess((Array.isArray(accessRows) ? accessRows[0] : accessRows) as Record<string, unknown> | null);
+    } else if (accessError.code === 'PGRST202' || accessError.code === '42883') {
+      // A database without staff roles yet: the one account on a listing
+      // manages all of it, as before.
+      const { data: membership, error: memberError } = await supabase
+        .from('center_members')
+        .select('global_partner_id')
+        .maybeSingle();
+      if (memberError) { setError(memberError.message); return; }
+      nextAccess = membership ? fullAccess(membership.global_partner_id) : null;
+    } else {
+      setError(accessError.message);
+      return;
+    }
+    setAccess(nextAccess);
+    if (!nextAccess) { setListing('none'); return; }
     const { data, error: listingError } = await supabase
       .from('global_partners')
       .select('id, name, organization, types, city, state, phone, email, website, monthly_cost, stay_cost, stay_days, insurance, insurance_networks, therapies, populations, levels, description, status, verified_at')
-      .eq('id', membership.global_partner_id)
+      .eq('id', nextAccess.listingId)
       .maybeSingle();
     if (listingError) { setError(listingError.message); return; }
     if (!data) { setListing('none'); return; }
@@ -333,7 +375,8 @@ export default function App() {
     await loadHeldEdit(next.id);
     const { data: count } = await supabase.rpc('center_listing_import_count');
     setImportCount(typeof count === 'number' ? count : null);
-    await loadBeds(next);
+    if (can(nextAccess, 'beds')) await loadBeds(next);
+    else { setBeds(null); setBedHistory([]); }
   }, []);
 
   // The pending held identity change for this listing, if any. Degrades to
@@ -396,6 +439,26 @@ export default function App() {
     try { window.sessionStorage.removeItem(INVITE_TOKEN_STORAGE_KEY); } catch { /* storage unavailable */ }
   }, []);
 
+  const forgetStaffInvite = useCallback(() => {
+    setStaffToken('');
+    setStaffInvite(null);
+    try { window.sessionStorage.removeItem(STAFF_TOKEN_STORAGE_KEY); } catch { /* storage unavailable */ }
+  }, []);
+
+  // What the staff invitation says. Opening it changes nothing.
+  useEffect(() => {
+    if (!staffToken) return;
+    let current = true;
+    supabase.rpc('public_center_staff_invite_open', { p_token: staffToken }).then(({ data, error: openError }) => {
+      if (!current) return;
+      const opened = openError ? null : toStaffInvite((Array.isArray(data) ? data[0] : data) as Record<string, unknown> | null);
+      if (opened) { setStaffInvite(opened); return; }
+      forgetStaffInvite();
+      setNotice('That staff invitation link is not valid. Ask your program\'s Director for a new one.');
+    });
+    return () => { current = false; };
+  }, [staffToken, forgetStaffInvite]);
+
   // What the invitation says. Opening it changes nothing on the server.
   useEffect(() => {
     if (!inviteToken) return;
@@ -414,19 +477,19 @@ export default function App() {
   useEffect(() => {
     if (session) { hadSessionRef.current = true; setPassword(''); void loadListing(); }
     else {
-      if (hadSessionRef.current) { forgetClaimCode(); forgetInvite(); prefilledRef.current = false; }
+      if (hadSessionRef.current) { forgetClaimCode(); forgetInvite(); forgetStaffInvite(); prefilledRef.current = false; }
       // Nothing from the previous account (its held edit, its last notice,
       // the email and password it signed in with, a claim code it typed)
       // may show for the next one on a shared browser.
-      setListing(null); setForm(null); setImportCount(null); setBeds(null); setBedHistory([]);
+      setListing(null); setForm(null); setImportCount(null); setBeds(null); setBedHistory([]); setAccess(null);
       setHeldEdit(null); setNotice(''); setError('');
       setEmail(''); setPassword(''); setClaimCode(''); setBedsForm(toBedsForm(null));
     }
-  }, [session, loadListing, forgetClaimCode, forgetInvite]);
+  }, [session, loadListing, forgetClaimCode, forgetInvite, forgetStaffInvite]);
 
   useEffect(() => {
     // Keep a code or an invitation token out of the address bar and history.
-    if (/^\/(claim|i)\/?$/.test(window.location.pathname)) window.history.replaceState(null, '', '/');
+    if (/^\/(claim|i|join)\/?$/.test(window.location.pathname)) window.history.replaceState(null, '', '/');
   }, []);
 
   useEffect(() => {
@@ -462,6 +525,28 @@ export default function App() {
       }
     } catch (submitError) {
       setError((submitError as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function joinStaff() {
+    if (!staffToken) return;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const { error: joinError } = await supabase.rpc('join_center_staff', { p_token: staffToken });
+      if (joinError) throw joinError;
+      const joined = staffInvite;
+      forgetStaffInvite();
+      setNotice(joined ? `You joined ${joined.listingName} as ${ROLE_LABELS[joined.role]}.` : 'You joined the program.');
+      await loadListing();
+    } catch (joinException) {
+      // A used, cancelled or expired link will not work later either.
+      const code = (joinException as { code?: string }).code;
+      if (code === 'P0002' || code === '22023') forgetStaffInvite();
+      setError((joinException as Error).message);
     } finally {
       setBusy(false);
     }
@@ -641,6 +726,12 @@ export default function App() {
               <p>{inviteStatusNote(invite) || 'Create your program account (or sign in) to start.'}</p>
             </div>
           ) : null}
+          {staffInvite ? (
+            <div className="invite">
+              <strong>{staffInviteHeadline(staffInvite)}</strong>
+              <p>{staffInviteStatusNote(staffInvite) || 'Create your account (or sign in), then tap Join.'}</p>
+            </div>
+          ) : null}
           {pendingClaimCode ? (
             <div className="success">Your claim code is ready. Create your program account (or sign in), then tap Claim listing.</div>
           ) : null}
@@ -660,6 +751,24 @@ export default function App() {
             </button>
           </div>
         </form>
+      ) : listing === 'none' && staffInvite ? (
+        <div className="card">
+          <h2>{staffInviteHeadline(staffInvite)}</h2>
+          {staffInviteStatusNote(staffInvite) ? (
+            <p className="help">{staffInviteStatusNote(staffInvite)}</p>
+          ) : (
+            <p className="help">
+              Signed in as {session.user.email || 'this account'}. Join to work on this program's listing with the
+              role your Director chose.
+            </p>
+          )}
+          <div className="actions">
+            {staffInvite.status === 'open' ? <button type="button" disabled={busy} onClick={() => void joinStaff()}>Join</button> : null}
+            <button type="button" className="ghost" disabled={busy} onClick={forgetStaffInvite}>
+              {staffInvite.status === 'open' ? 'Not now' : 'Close'}
+            </button>
+          </div>
+        </div>
       ) : listing === 'none' ? (
         <>
           {invite && inviteStatusNote(invite) ? <div className="invite"><strong>{inviteHeadline(invite)}</strong><p>{inviteStatusNote(invite)}</p></div> : null}
@@ -687,8 +796,15 @@ export default function App() {
             </div>
           </form>
         </>
-      ) : listing && form ? (
+      ) : listing && form && access ? (
         <>
+          {staffInvite ? (
+            <div className="invite">
+              <strong>{staffInviteHeadline(staffInvite)}</strong>
+              <p>This account already works with {listing.organization || listing.name}. To join another program, sign in with another account.</p>
+              <div className="actions"><button type="button" className="ghost small" onClick={forgetStaffInvite}>Close</button></div>
+            </div>
+          ) : null}
           <div className="card">
             <h2>{listing.organization || listing.name}</h2>
             <div className="status-row">
@@ -697,17 +813,32 @@ export default function App() {
               </span>
               {listing.verified_at ? <span className="stat">Verified <b>{listing.verified_at.slice(0, 10)}</b></span> : <span className="stat">Not yet verified</span>}
               {importCount !== null ? <span className="stat"><b>{importCount}</b> {importCount === 1 ? 'practice has' : 'practices have'} added you to their network</span> : null}
+              <span className="stat">Your role: <b>{ROLE_LABELS[access.role]}</b></span>
             </div>
             <p className="footnote">
-              You claimed this listing, so it is the authoritative record for your program.
-              Edits to the fields below go live immediately, flow to every practice that added
-              you to their network, and keep the listing verified. Listing status remains
-              controlled by ReferralFit.
+              {can(access, 'listing')
+                ? 'Your program claimed this listing, so it is the authoritative record for your program. Edits to the fields below go live immediately, flow to every practice that added you to their network, and keep the listing verified. Listing status remains controlled by ReferralFit.'
+                : 'Your program claimed this listing. A Director or Marketing staff member edits it. Listing status remains controlled by ReferralFit.'}
             </p>
+            {access.role === 'marketing' ? (
+              <p className="role-note">Marketing sees the listing and referral counts. Placement requests, referrals and beds are for Admissions and Directors.</p>
+            ) : null}
           </div>
-          <PlacementRequests onNotice={setNotice} onError={setError} />
-          <ProgramReferrals onNotice={setNotice} onError={setError} />
-          {carriesBeds(listing.types) ? (
+          {can(access, 'staff') ? (
+            <Staff
+              listingName={listing.organization || listing.name}
+              onNotice={setNotice}
+              onError={setError}
+              onOwnAccessChanged={() => void loadListing()}
+            />
+          ) : null}
+          {can(access, 'clients') ? <PlacementRequests onNotice={setNotice} onError={setError} /> : null}
+          {can(access, 'clients') ? (
+            <ProgramReferrals onNotice={setNotice} onError={setError} />
+          ) : can(access, 'counts') ? (
+            <ProgramReferrals onNotice={setNotice} onError={setError} countsOnly />
+          ) : null}
+          {carriesBeds(listing.types) && can(access, 'beds') ? (
             <form className="card beds" id="beds" onSubmit={saveBeds}>
               <h2>Beds available today</h2>
               <p className="help">
@@ -762,6 +893,7 @@ export default function App() {
               ) : null}
             </form>
           ) : null}
+          {can(access, 'listing') ? (<>
           <Credentials listingId={listing.id} listingState={listing.state} onNotice={setNotice} onError={setError} />
           <form className="card" onSubmit={saveListing}>
             <h2>Listing details</h2>
@@ -847,6 +979,7 @@ export default function App() {
               <button type="submit" disabled={busy}>Save listing</button>
             </div>
           </form>
+          </>) : null}
         </>
       ) : null}
 
