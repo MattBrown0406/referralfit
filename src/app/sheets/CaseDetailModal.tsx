@@ -10,6 +10,7 @@ import { DEFAULT_STAY_DAYS } from '../../lib/family-cost';
 import FamilyCostPanel from '../../lib/FamilyCostPanel';
 import LevelOfCareCard from '../../lib/LevelOfCareCard';
 import ProgramReferralCard from '../../lib/ProgramReferralCard';
+import DischargeCard from '../../lib/DischargeCard';
 import SampleBadge from '../../lib/SampleBadge';
 import SampleGuardNotice, { blockedForSample } from '../../lib/SampleGuardNotice';
 import { caseIsSample, partnersForMatch, sampleSendBlock } from '../../lib/sample-data';
@@ -202,6 +203,15 @@ export function CaseDetailModal({ app }: { app: AppModel }) {
             {/* Placement: Find programs, the saved match, program answers, referrals and packets — in one place */}
             {CasePlacementSection(app, record)}
             {!sampleCase && <PracticeCasePanel key={app.activeUserId + record.id} caseId={record.id} canSeeMoney={canSeeMoney} program={app.partnerById.get(app.casePlacements.get(record.id)?.referral?.partnerId || app.casePlacements.get(record.id)?.match?.assignedPartnerId || '')?.organization || ''}/>}
+
+            {/* Discharge and aftercare from the program the client was placed with (docs/DISCHARGE_HANDOFFS.md). Never for a sample case. */}
+            {!sampleCase && (
+              <DischargeCard
+                key={'discharge:' + activeUserId + record.id}
+                caseId={record.id}
+                nameFor={(userId) => (userId && userId === activeUserId.toLowerCase() ? 'you' : memberDisplayName(members, userId))}
+              />
+            )}
 
             {/* Releases of information: who may receive what, until when; revocation is one way (docs/RELEASES.md). Not kept for a sample case. */}
             {!sampleCase && (

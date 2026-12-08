@@ -654,6 +654,7 @@ export type RemotePushData = {
   follow_up_id?: string;
   global_partner_id?: string;
   placement_request_id?: string;
+  discharge_handoff_id?: string;
 };
 
 const PUSH_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -672,6 +673,11 @@ export function remotePushTarget(data: RemotePushData): { target: NotificationTa
       // The listing id is in data; the app opens the Directory, where the
       // live count shows. Nothing about the program is in the push itself.
       return { target: 'directory' };
+    case 'discharge_handoff':
+      // The case, where the Discharge card shows the handoff (read fresh).
+      return typeof data.case_id === 'string' && PUSH_UUID_RE.test(data.case_id)
+        ? { target: 'case', caseId: data.case_id.toLowerCase() }
+        : { target: 'home' };
     case 'placement_response':
       // The request's answers, side by side (PlacementCompare reads them
       // fresh); Today if the id is missing.

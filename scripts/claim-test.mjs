@@ -169,7 +169,7 @@ check(() => {
   delete globalThis.window;
 });
 const portalApp2 = read('portal/src/App.tsx');
-check(() => assert.match(portalApp2, /if \(hadSessionRef\.current\) \{ forgetClaimCode\(\); forgetInvite\(\); prefilledRef\.current = false; \}/),
+check(() => assert.match(portalApp2, /if \(hadSessionRef\.current\) \{ forgetClaimCode\(\); forgetInvite\(\); forgetStaffInvite\(\); prefilledRef\.current = false; \}/),
   'sign-out forgets the invite code and a practice\'s invitation');
 check(() => assert.match(portalApp2, /if \(\(code === 'P0002' \|\| code === '22023'\) && claimCode\.trim\(\)\.toLowerCase\(\) === pendingClaimCode\) forgetClaimCode\(\);/),
   'a refused code frees the search, but a typo keeps the code the link brought');

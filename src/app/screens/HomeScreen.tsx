@@ -1,4 +1,5 @@
 import PracticeHome from '../../lib/PracticeHome';
+import DischargesToday from '../../lib/DischargesToday';
 import React from 'react';
 import { ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import { partnerTypes, shortDate } from '../../data';
@@ -426,6 +427,8 @@ export function HomeScreen({ app }: { app: AppModel }) {
         {PlacementsInProgressSection({ app })}
 
         {PlacementTodaySection({ app })}
+
+        <DischargesToday key={'discharges-today:' + app.activeUserId} app={app} />
 
         {MatchesWithoutCaseSection({ app })}
 

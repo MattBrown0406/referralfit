@@ -297,3 +297,18 @@ button.linklike { background: none; border: 0; padding: 0; min-height: 0; color:
 .staff-actions select { width: auto; }
 .staff-link input { margin-top: 10px; font-size: 13px; }
 .role-note { color: var(--gray); font-size: 13px; }
+
+/* Discharges (docs/DISCHARGE_HANDOFFS.md) */
+.discharges h3 { margin: 18px 0 6px; font-size: 14px; color: var(--gray); text-transform: uppercase; letter-spacing: 0.04em; }
+.discharges .prewrap { white-space: pre-wrap; }
+.discharges dd .line { display: block; }
+.discharge-search { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+.discharge-search input { flex: 1; }
+.discharge-appointment { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+.discharge-appointment input[type="date"] { flex: 0 0 170px; }
+.discharge-appointment input:not([type="date"]) { flex: 1; }
+label.check.discharge-release { display: flex; gap: 10px; align-items: flex-start; margin: 16px 0 0; line-height: 1.45; text-transform: none; letter-spacing: 0; font-size: 15px; }
+@media (max-width: 560px) {
+  .discharge-appointment { flex-wrap: wrap; }
+  .discharge-appointment input[type="date"] { flex: 1 1 100%; }
+}
