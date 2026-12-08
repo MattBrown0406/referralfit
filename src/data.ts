@@ -333,106 +333,220 @@ export const medicaidPlansByState: Record<string, string[]> = {
   WY: ['Wyoming Medicaid'],
 };
 
-// What may follow a state code for it to read as a place: the end, a
-// punctuation mark, a ZIP code, or a word that does not start in lower case
-// ("Portland, OR 97201", "Smith family, OR (mother)"). "OK to proceed" and
-// "OR for surgery" go on in lower case, so they are not places.
-const CODE_ENDS = '(?=\\s*(?:$|[.,;:!?)\\]\\u2014\\u2013-]|\\d)|\\s+[^a-z\\s])';
-// A code with nothing after it but the end, a closing bracket or a ZIP code
-// ("Boise ID", "(Portland OR)", "Eugene OR 97401").
-const CODE_ALONE = '(?=\\s*(?:$|[)\\]])|\\s+\\d{5}(?!\\d))';
+// How a case's title or summary names a state (stateCodeInText). Precision
+// first: a missed state only widens the search (All states), a wrong one
+// hides the programs the family needs. So a state is read only where it can
+// hardly be anything else, and a phrase that might be a credential, a
+// clinical abbreviation, a person or an ID number names no state.
+
+// What may follow an ambiguous code for it to read as a place: the end, a
+// punctuation mark, a ZIP code, or a capitalized word ("Portland, OR 97201",
+// "Smith family, OR (mother)", "Boise, ID Smith family"). "OR for surgery",
+// "DC'd", "AL-Anon" and "Kevin, IN TX" go on, so they are not places.
+const CODE_ENDS = /^(?:\s*(?:$|[.,;:!?)\]—–]|\d)|\s+(?:[^A-Za-z\s]|[A-Z][a-z]))/;
+// Any code: not glued to an apostrophe or a hyphenated word ("SD'd").
+const CODE_CLEAN_END = /^(?!['’]|-[A-Za-z])/;
 // A ZIP code right after the code ("Baltimore, MD 21201").
-const ZIP_AFTER = '(?=\\s+\\d{5}(?!\\d))';
-// One to three capitalized words: a city ("Seattle", "Salt Lake City").
-const CITY = "[A-Z][a-z][A-Za-z'-]*(?:\\s+[A-Z][a-z][A-Za-z'-]*){0,2}";
-// State codes that are also everyday words or clinical abbreviations.
-// They must also end where they stand (CODE_ENDS); any other code may go on
-// ("moved from TX last year").
-const AMBIGUOUS_CODES = new Set(['OK', 'ME', 'HI', 'IN', 'OR', 'ID', 'MD', 'DC', 'PA', 'MA', 'OH', 'DE', 'CO', 'MS', 'CA', 'SC', 'GA', 'AL', 'LA', 'NE', 'VA', 'CT', 'MI']);
-// Codes that are also credentials or answers ("Jane Roe, MD", "Kate Ross,
-// MA, LPC", "Sam Diaz, PA-C", "Called from ER, OK"). They count only with a
-// strong place cue: a ZIP code after them, or "in" or "near" a city
-// ("Family in Denver, CO").
-const CREDENTIAL_CODES = new Set(['MD', 'MA', 'MS', 'PA', 'DE', 'CO', 'OK']);
-// Codes that are also words on their own ("Said HI", "Checked IN") or a
-// discharge ("Son DC"): never read after a city without a comma.
-const WORD_CODES = new Set(['HI', 'IN', 'ME', 'DC']);
+const ZIP_AFTER = /^\s+(\d{5})(?:-\d{4})?(?!\d)/;
+// State codes that are also words or abbreviations: TX treatment, NC no
+// contact, SD/ND, NH, VA Veterans Affairs, MI, CT scan, GA Gamblers
+// Anonymous, LA Los Angeles, ID card, OR, IN, ME, HI, OK, AL Al-Anon, CA,
+// DC discharge, and the credential-like ones. These count only after a city
+// and a comma (or before a ZIP code), never alone after "in" or "from", and
+// never after a city with no comma.
+const AMBIGUOUS_CODES = new Set(['TX', 'NC', 'SD', 'ND', 'NH', 'VA', 'MI', 'CT', 'GA', 'LA', 'ID', 'OR', 'IN', 'ME', 'HI', 'OK', 'DE', 'CO', 'MD', 'MA', 'MS', 'PA', 'AL', 'OH', 'SC', 'CA', 'NE', 'DC']);
+// Codes that are also credentials ("Jane Roe, MD", "Kate Ross, MA, LPC",
+// "Sam Diaz, PA-C", "Dr. Lee, ND", "Called from ER, OK"). They need a ZIP
+// code after them, or "in", "from" or "near" before the city ("Family in
+// Denver, CO").
+const CREDENTIAL_CODES = new Set(['MD', 'MA', 'MS', 'PA', 'DE', 'CO', 'OK', 'ND']);
+// The first three digits of each state's ZIP codes. A ZIP code backs a
+// state only when it is one of that state's ("Group ID 48213" is not Idaho).
+const ZIP_PREFIXES: Record<string, [number, number][]> = {
+  MA: [[10, 27], [55, 55]], RI: [[28, 29]], NH: [[30, 38]], ME: [[39, 49]], VT: [[50, 59]], CT: [[60, 69]], NJ: [[70, 89]],
+  NY: [[5, 5], [100, 149]], PA: [[150, 196]], DE: [[197, 199]], DC: [[200, 205], [569, 569]], MD: [[206, 219]],
+  VA: [[201, 201], [220, 246]], WV: [[247, 268]], NC: [[270, 289]], SC: [[290, 299]], GA: [[300, 319], [398, 399]],
+  FL: [[320, 349]], AL: [[350, 369]], TN: [[370, 385]], MS: [[386, 397]], KY: [[400, 427]], OH: [[430, 459]],
+  IN: [[460, 479]], MI: [[480, 499]], IA: [[500, 528]], WI: [[530, 549]], MN: [[550, 567]], SD: [[570, 577]],
+  ND: [[580, 588]], MT: [[590, 599]], IL: [[600, 629]], MO: [[630, 658]], KS: [[660, 679]], NE: [[680, 693]],
+  LA: [[700, 714]], AR: [[716, 729]], OK: [[730, 732], [734, 749]], TX: [[733, 733], [750, 799], [885, 885]],
+  CO: [[800, 816]], WY: [[820, 831]], ID: [[832, 838]], UT: [[840, 847]], AZ: [[850, 865]], NM: [[870, 884]],
+  NV: [[889, 898]], CA: [[900, 961]], HI: [[967, 968]], OR: [[970, 979]], WA: [[980, 994]], AK: [[995, 999]],
+};
+// Words that are never a city, and never come right before one: clinical
+// and insurance words, titles and family members ("Prior TX", "Head CT",
+// "Group ID 48213", "Dr. Lee, ND", "Grandma, NH", "Met in Office, OK").
+const NOT_A_CITY = new Set([
+  'prior', 'previous', 'past', 'failed', 'recent', 'last', 'next', 'first', 'second', 'third', 'current', 'active', 'strict', 'valid',
+  'head', 'chest', 'brain', 'abd', 'scan', 'labs', 'lab', 'hx', 'dx', 'rx', 'tx', 'sx', 'pt', 'iop', 'php', 'rtc', 'outpatient', 'inpatient',
+  'detox', 'rehab', 'residential', 'treatment', 'history', 'diagnosis', 'meds', 'auth', 'authorization',
+  'group', 'subscriber', 'policy', 'plan', 'member', 'insurance', 'medicaid', 'medicare', 'tricare', 'photo', 'picture', 'state', 'student',
+  'card', 'account', 'claim', 'case', 'client', 'patient', 'veteran', 'office', 'clinic', 'hospital', 'unit', 'room',
+  'dr', 'doctor', 'mr', 'mrs', 'ms', 'miss', 'nurse', 'therapist', 'counselor', 'coach', 'sober', 'worker', 'social', 'manager', 'psychiatrist',
+  'mom', 'dad', 'mother', 'father', 'grandma', 'grandpa', 'grandmother', 'grandfather', 'son', 'daughter', 'brother', 'sister', 'wife',
+  'husband', 'spouse', 'partner', 'aunt', 'uncle', 'cousin', 'stepmom', 'stepdad', 'parent', 'parents', 'girlfriend', 'boyfriend',
+  'through', 'uses', 'attends', 'via', 'per', 'called', 'spoke', 'talked', 'met', 'intake', 'ref', 're', 'attn',
+  'list', 'name', 'dob', 'ssn', 'copy', 'medication', 'medications', 'bring', 'needs', 'need', 'needed', 'docs', 'documents',
+  'depression', 'anxiety', 'bipolar', 'ptsd', 'adhd', 'ocd', 'schizophrenia', 'psychosis', 'trauma', 'insomnia', 'seizures',
+  'hypertension', 'diabetes', 'asthma', 'copd', 'chf', 'htn', 'dm', 'cad', 'hiv', 'hcv', 'tbi', 'mdd', 'gad', 'dual',
+]);
+// One word of a city: "Portland", "Winston-Salem", "O'Fallon", "St." of "St. Louis".
+const CITY_WORD = /^(?:[A-Z](?:[a-z]|['’][A-Z])[A-Za-z'’-]*|(?:St|Ste|Ft|Mt)\.)$/;
+const PLACE_WORDS = new Set(['in', 'from', 'near']);
+// Two codes need a known city of their state (or a ZIP code) even after a
+// comma. "LA" after a place is often Los Angeles ("Echo Park, LA", "Kim
+// family, LA"), and "ID" in a list is a card ("Bring Medication List, ID,
+// Insurance Card"); "in", "from" or "near" before the city also does for ID.
+const LOUISIANA_CITIES = new Set(['New Orleans', 'Baton Rouge', 'Shreveport', 'Lafayette', 'Lake Charles', 'Monroe', 'Alexandria', 'Metairie', 'Kenner', 'Houma', 'Bossier City', 'Covington', 'Mandeville', 'Slidell', 'Hammond', 'Ruston', 'Thibodaux', 'Natchitoches', 'Opelousas', 'Sulphur', 'Marrero', 'Harvey', 'Gretna', 'Chalmette', 'Denham Springs', 'Prairieville', 'Zachary', 'Gonzales', 'New Iberia', 'Bastrop', 'Minden', 'Pineville', 'West Monroe', 'Youngsville', 'Broussard', 'Laplace']);
+const IDAHO_CITIES = new Set(['Boise', 'Meridian', 'Nampa', 'Idaho Falls', 'Pocatello', 'Caldwell', 'Twin Falls', 'Post Falls', 'Lewiston', 'Rexburg', 'Eagle', 'Kuna', 'Ammon', 'Chubbuck', 'Hayden', 'Mountain Home', 'Blackfoot', 'Garden City', 'Jerome', 'Burley', 'Sandpoint', 'Moscow', 'Hailey', 'Ketchum', 'Sun Valley', 'Emmett', 'Rathdrum', 'Middleton', 'Star', 'Payette', 'Rupert', 'Weiser', 'Preston', 'Salmon', 'McCall']);
+const CODES_NEEDING_A_KNOWN_CITY: Record<string, { cities: Set<string>; placeWordDoes: boolean }> = {
+  LA: { cities: LOUISIANA_CITIES, placeWordDoes: false },
+  ID: { cities: IDAHO_CITIES, placeWordDoes: true },
+};
+// State names that are also first names ("Spoke to Virginia", "Mother:
+// Georgia") or the start of other names ("Washington Heights", "Indiana
+// Jones"): read only after "in", "from" or "near", or after a city and a
+// comma, and never with a capitalized word right after.
+const NAME_LIKE_STATES = new Set(['VA', 'WV', 'GA', 'NC', 'SC', 'ND', 'SD', 'MT', 'IN', 'FL', 'NV', 'WA', 'AZ', 'TN', 'AL', 'DE']);
+// Words that make "from <name>" a message from a person ("Heard from
+// Georgia", "Call from Virginia", "Text from Florida (sister)").
+const MESSAGE_WORDS = new Set([
+  'heard', 'call', 'calls', 'called', 'callback', 'text', 'texts', 'texted', 'email', 'emails', 'emailed', 'message', 'messages', 'msg',
+  'note', 'notes', 'voicemail', 'vm', 'letter', 'update', 'referral', 'referred', 'ref', 'word', 'news', 'info', 'reply', 'response', 'hello', 'hi',
+]);
+
+function zipFits(code: string, zip: string): boolean {
+  const prefix = Number(zip.slice(0, 3));
+  return (ZIP_PREFIXES[code] || []).some(([low, high]) => prefix >= low && prefix <= high);
+}
+
+function bareWord(token: string): string {
+  return token.replace(/[^A-Za-z]/g, '').toLowerCase();
+}
 
 /**
- * The state a piece of text names, 'ANY' when it names none. Read only where
- * it reads as a place, because case titles and notes are full of
- * abbreviations and credentials that look like state codes ("DC from detox"
- * is a discharge, "Jane Roe, MD" a doctor, "OK", "ID", "IN", "OR", "ME", "HI"):
- *   - a code in capitals after a comma ("Henderson family, OR", "Portland,
- *     OR") or after "in", "from" or "near" ("moved from TX"); a code that is
- *     also a word or an abbreviation (AMBIGUOUS_CODES) only when it ends
- *     there, and after a comma only after a capitalized word or "family";
- *   - a code after a city with no comma: any code that is not ambiguous
- *     ("Seattle WA", "Kim - Austin TX"); an ambiguous one only when nothing
- *     but the end or a ZIP code follows ("Boise ID", "Eugene OR 97401");
- *   - a credential-like code (CREDENTIAL_CODES) only before a ZIP code or
- *     after "in" or "near" a city ("Baltimore, MD 21201", "in Denver, CO"),
- *     so "Dr. Patel, MD", "Denver CO" and "Referral from PA." name no state;
- *   - "D.C." anywhere, and "Washington D.C." or "Washington, DC" as DC, not
- *     Washington state;
- *   - a state's name after "in", "from", "near", "to" or a comma, or at the
- *     very end ("family in Oregon", "Portland, Oregon"). A name that is a
- *     family's or a person's name ("Washington family", "Virginia Lopez")
- *     is not a state.
- * The first place named wins; at the same spot the longer name ("West
+ * The city that ends where `end` is in the text (right before a comma, or
+ * before a code with a ZIP code): one to three capitalized words, none of
+ * them nor the word before them in NOT_A_CITY; or "<Name> family"
+ * ("Lindqvist family, OR"). `afterPlaceWord` says whether "in", "from" or
+ * "near" comes right before it. null when the words there are not a city.
+ */
+function cityEndingAt(text: string, end: number): { city: string; afterPlaceWord: boolean } | null {
+  const tokens = text.slice(0, end).split(/\s+/).filter(Boolean);
+  if (!tokens.length) return null;
+  let index = tokens.length - 1;
+  if (index >= 1 && tokens[index] === 'family') {
+    const name = tokens[index - 1].replace(/^[(\["'“‘]+/, '');
+    return CITY_WORD.test(name) && !NOT_A_CITY.has(bareWord(name)) ? { city: '', afterPlaceWord: false } : null;
+  }
+  const city: string[] = [];
+  let lead = '';
+  while (index >= 0) {
+    const token = tokens[index];
+    const opener = /^[(\["'“‘—–-]*/.exec(token)?.[0] ?? '';
+    const word = token.slice(opener.length);
+    if (!CITY_WORD.test(word) || PLACE_WORDS.has(word.toLowerCase())) { lead = token; break; }
+    if (city.length === 3) return null; // more than three capitalized words: a name or a title, not a city
+    city.unshift(word);
+    if (opener) break; // "(Portland", "-Boise": the city starts here
+    index -= 1;
+  }
+  if (!city.length) return null;
+  if (city.some((word) => NOT_A_CITY.has(bareWord(word))) || NOT_A_CITY.has(bareWord(lead))) return null;
+  return { city: city.join(' '), afterPlaceWord: PLACE_WORDS.has(bareWord(lead)) };
+}
+
+/**
+ * The state a piece of text names, 'ANY' when it names none. Precision
+ * first (audit round 4): a miss only widens the search, a wrong state hides
+ * programs, so a state is read only where it reads as a place:
+ *   - "Washington D.C.", "Washington, DC" and "D.C." are DC;
+ *   - a two-letter code (in capitals) after a city and a comma: "Portland,
+ *     OR", "Family in Kansas City, MO", "Lindqvist family, OR". The city is
+ *     one to three capitalized words, not a title, family member, clinical
+ *     or insurance word ("Grandma, NH", "Dr. Lee, ND" name no state);
+ *   - a code after a city before a ZIP code of that state, with or without
+ *     the comma: "Eugene OR 97401", "Baltimore, MD 21201";
+ *   - a credential-like code (MD MA MS PA DE CO OK ND) only with that ZIP
+ *     code or "in", "from" or "near" before the city ("Family in Denver,
+ *     CO"), so "Jane Roe, MD" and "Denver, CO" name no state;
+ *   - LA and ID after a comma also need a known city of the state or the
+ *     ZIP code ("Echo Park, LA" is Los Angeles, "Medication List, ID" a card);
+ *   - a code that is not a word or abbreviation (AZ, FL, NY, WA...) also
+ *     right after "in", "from" or "near", or after "in Miami" with no comma
+ *     ("Moved from NY", "from Miami FL"). Ambiguous codes never count that
+ *     way ("Lives in LA", "Prior TX", "Seattle VA", "Boise ID" are ANY);
+ *   - a state's name after "in", "from" or "near", after "to" (not for names
+ *     that are also first names: "Spoke to Virginia"), or after a city and a
+ *     comma ("Spokane, Washington"). Never alone ("Florida", "Mother:
+ *     Georgia"), never before "City" or "County" ("Kansas City" is not
+ *     Kansas; New York City is New York), never "Georgia's", and a name-like
+ *     state never before a capitalized word ("Washington Heights") nor after
+ *     "heard / call / text from".
+ * The first state named wins; at the same spot the longer name ("West
  * Virginia", not "Virginia"). A credential never counts, so a place named
  * after one wins ("Dr. Lee, MD (Portland, OR)" is OR).
  */
 export function stateCodeInText(text: string): string {
   const found: { at: number; length: number; code: string }[] = [];
   const note = (at: number, length: number, code: string) => found.push({ at, length, code });
-  for (const match of text.matchAll(/(?:\bWashington,?\s+)?\bD\.\s?C\.?(?![A-Za-z])|\bWashington,?\s+DC\b/gi)) {
+  for (const match of text.matchAll(/(?:\bWashington,?\s+)?\bD\.\s?C\.?(?![A-Za-z])|\bWashington,?\s+DC\b(?!['’])/gi)) {
     note(match.index ?? 0, match[0].length, 'DC');
   }
-  const noteAll = (pattern: string, code: string) => {
-    for (const match of text.matchAll(new RegExp(pattern, 'g'))) {
-      // "Photo ID" and "Member ID" are cards, not Idaho.
-      if (code === 'ID' && /\b(?:Photo|Picture|State|Member|Patient|Client|Student|Insurance)\s+ID$/.test(match[0])) continue;
-      note(match.index ?? 0, match[0].length, code);
-    }
-  };
-  for (const state of stateOptions) {
-    const code = state.code;
-    if (CREDENTIAL_CODES.has(code)) {
-      noteAll(`\\b${CITY},?\\s+${code}\\b${ZIP_AFTER}`, code);
-      noteAll(`\\b(?:in|near|In|Near)\\s+${CITY},?\\s+${code}\\b${CODE_ENDS}`, code);
+  const codes = new Set(stateOptions.map((state) => state.code));
+  for (const match of text.matchAll(/\b[A-Z]{2}\b/g)) {
+    const code = match[0];
+    if (!codes.has(code)) continue;
+    const at = match.index ?? 0;
+    const before = text.slice(0, at);
+    const after = text.slice(at + 2);
+    if (!CODE_CLEAN_END.test(after)) continue;
+    const ambiguous = AMBIGUOUS_CODES.has(code);
+    if (ambiguous && !CODE_ENDS.test(after)) continue;
+    const zip = ZIP_AFTER.exec(after);
+    const zipBacked = !!zip && zipFits(code, zip[1]);
+    const comma = /,\s*$/.exec(before);
+    if (comma) {
+      // "Portland, OR", "Family in Denver, CO", "Baltimore, MD 21201".
+      const city = cityEndingAt(text, comma.index);
+      if (!city) continue;
+      const known = CODES_NEEDING_A_KNOWN_CITY[code];
+      if (known && !zipBacked && !known.cities.has(city.city) && !(known.placeWordDoes && city.afterPlaceWord)) continue;
+      if (!CREDENTIAL_CODES.has(code) || zipBacked || city.afterPlaceWord) note(at, 2, code);
       continue;
     }
-    const ambiguous = AMBIGUOUS_CODES.has(code);
-    const ends = ambiguous ? CODE_ENDS : '';
-    const pattern = new RegExp(`(?:([A-Za-z][\\w'.-]*),\\s*|,\\s*|\\b(?:in|from|near|In|From|Near)\\s+)${code}\\b${ends}`, 'g');
-    for (const match of text.matchAll(pattern)) {
-      // "Spoke with mom, HI." is a greeting: a code that is also a common
-      // word or abbreviation follows a comma only after a place or a name
-      // (capitalized) or "family".
-      const before = match[1];
-      if (before !== undefined && ambiguous && !/^[A-Z]/.test(before) && before.toLowerCase() !== 'family') continue;
-      note(match.index ?? 0, match[0].length, code);
-    }
-    // A city and the code with no comma between them.
-    if (!ambiguous) {
-      noteAll(`\\b${CITY}\\s+${code}\\b`, code);
-    } else if (!WORD_CODES.has(code)) {
-      // The city starts the text or follows a dash, a bracket or a place word ("Kim - Boise ID").
-      noteAll(`(?:^|[-\\u2014\\u2013(;:/|]\\s*|\\b(?:in|from|near|In|From|Near)\\s+)${CITY}\\s+${code}\\b${CODE_ALONE}`, code);
-      noteAll(`\\b${CITY}\\s+${code}\\b${ZIP_AFTER}`, code);
+    if (!/\s$/.test(before)) continue;
+    const city = cityEndingAt(text, at);
+    if (city && zipBacked) {
+      note(at, 2, code); // "Eugene OR 97401"
+    } else if (!ambiguous && (city?.afterPlaceWord || /(?:^|[^A-Za-z])(?:in|from|near|In|From|Near)\s+$/.test(before))) {
+      note(at, 2, code); // "from Miami FL", "Moved from NY"
     }
   }
-  const lower = text.toLowerCase();
   for (const state of stateOptions) {
-    const name = state.name.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const pattern = new RegExp(`(?:\\b(?:in|from|near|to)\\s+|,\\s*)${name}\\b|(?:^|\\s)${name}\\s*[.!]?\\s*$`, 'g');
-    for (const match of lower.matchAll(pattern)) {
+    const name = state.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const nameLike = NAME_LIKE_STATES.has(state.code);
+    for (const match of text.matchAll(new RegExp(`\\b${name}\\b`, 'gi'))) {
+      const at = match.index ?? 0;
+      const before = text.slice(0, at);
+      const after = text.slice(at + match[0].length);
       // "in Washington D.C." is DC (noted above), never Washington state.
-      const rest = text.slice((match.index ?? 0) + match[0].length);
-      if (state.code === 'WA' && /^,?\s*D\.?\s?C\b/i.test(rest)) continue;
-      // Where the name itself starts, so "in West Virginia" and its "Virginia" at the end compare fairly.
-      note((match.index ?? 0) + match[0].indexOf(name.replace(/\\/g, '')), name.length, state.code);
+      if (state.code === 'WA' && /^,?\s*D\.?\s?C\b/i.test(after)) continue;
+      if (/^['’]s\b/i.test(after)) continue; // "Georgia's mom"
+      if (/^\s+County\b/i.test(after) || (state.code !== 'NY' && /^\s+City\b/i.test(after))) continue;
+      if (nameLike && /^\s+[A-Z]/.test(after) && !/^\s+State\b/.test(after)) continue; // "Virginia Lopez", "Washington Heights"
+      const preposition = /(?:^|[^A-Za-z])(in|from|near|to)\s+$/i.exec(before);
+      const comma = /,\s*$/.exec(before);
+      let place = false;
+      if (preposition) {
+        const word = preposition[1].toLowerCase();
+        const previous = bareWord(before.slice(0, preposition.index).trim().split(/\s+/).pop() || '');
+        if (word === 'to') place = !nameLike;
+        else place = !(nameLike && word === 'from' && MESSAGE_WORDS.has(previous));
+      } else if (comma) {
+        place = !!cityEndingAt(text, comma.index);
+      }
+      if (place) note(at, match[0].length, state.code);
     }
   }
   if (!found.length) return 'ANY';

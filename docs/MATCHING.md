@@ -207,38 +207,77 @@ SELECT polname, polcmd FROM pg_policy WHERE polrelid = 'public.placement_decisio
 Expected: two `financial_` columns (defaults `'none'` and `''`), a count of
 `0`, and two policies (`r` for read, `a` for insert).
 
-## State parsing and partner states (audit round 2, 2026-12-08)
+## How the state is guessed from a case (stateCodeInText, audit round 4, 2026-12-08)
 
-- `stateCodeInText` (src/data.ts) reads a two-letter code only in a place
-  position: after a comma, or after in / from / near. Codes that are also
-  words or common abbreviations (OK, ME, HI, IN, OR, ID, MD, DC, PA, MA, OH,
-  DE, CO, MS, CA, SC, GA, AL, LA, NE) also need to end the phrase, and after
-  a comma must follow a capitalized word or "family". "Washington D.C." and
-  "Washington, DC" are DC, never WA. Full state names keep the old rules. The
-  earliest match wins. Tests: scripts/case-hub-test.mjs.
-- Partner states typed as names or territories ("Oregon", "Puerto Rico")
-  are saved as codes (`partnerStateToSave`, reusing partner-import's
-  `stateCode`). `knownPartnerState` reads names too. The match screen says
-  "no state we recognise" for anything else.
+`stateCodeInText` (src/data.ts) guesses the state a case's title or summary
+names. It sets Find programs' SEARCH IN default and the insurance plan state
+on Benefits and the family assessment (CaseBenefitsModal,
+FamilyAssessmentModal; the state stays pickable in all three). Rounds 2 and 3
+patched it rule by rule and each patch made new wrong guesses, so round 4
+rewrote it **precision first**: a miss returns `ANY` and only widens the
+search (All states, the member can pick one); a wrong state hides the
+programs the family needs. When in doubt it returns `ANY`.
 
-## State parsing, round 3 (B-2 / C-1, 2026-12-08)
+What counts:
 
-- Credential-like codes (MD, MA, MS, PA, DE, CO, OK) count only with a
-  strong place cue: a ZIP code after them ("Baltimore, MD 21201") or "in" /
-  "near" a city ("Family in Denver, CO"). So "Dr. Patel, MD", "Jane Kim, MS,
-  LMFT", "Sam Diaz, PA-C", "Referral from PA.", "Called from ER, OK" and
-  also "Denver CO" / "Denver, CO" name no state (ANY: the member picks it).
-  A credential never counts, so a later place wins: "Dr. Lee, MD (Portland,
-  OR)" is OR.
-- A city then a code with no comma: any plain code ("Seattle WA", "Kim -
-  Austin TX", "from Miami FL"); an ambiguous one only at the end, before a
-  closing bracket or before a ZIP code, with the city starting the text or
-  after a dash, bracket or place word ("Boise ID", "Eugene OR 97401",
-  "Portland OR"). HI, IN, ME and DC are never read this way ("Said HI",
-  "Checked IN", "Son DC"), nor "Photo ID" / "Member ID".
-- VA, CT and MI joined the ambiguous codes (Veterans Affairs, CT scan,
-  myocardial infarction).
-- Also used for the insurance plan state on Benefits and the family
-  assessment (CaseBenefitsModal, FamilyAssessmentModal): fewer wrong
-  prefills, and the state stays pickable there. Every string from the round-3
-  findings is in scripts/case-hub-test.mjs with its expected result.
+- **D.C.**: "Washington D.C.", "Washington, DC", "D.C." are DC, never WA.
+- **A two-letter code (capitals) after a city and a comma**: "Portland, OR",
+  "Family in Kansas City, MO", "Lindqvist family, OR". The city is one to
+  three capitalized words ("Salt Lake City", "St. Louis", "Winston-Salem"),
+  or "<Name> family". Neither the city's words nor the word right before it
+  may be on the NOT_A_CITY list: clinical words (Prior, Previous, Failed,
+  Head, Chest, Hx, Dx, Detox, diagnoses...), insurance and ID words (Group,
+  Subscriber, Policy, Plan, Member, Photo, Valid, Medicaid...), titles and
+  family members (Dr, Mom, Dad, Grandma, Mother, Patient, Son...), and verbs
+  like Through, Uses, Attends. Four or more capitalized words are a name or
+  a title, not a city.
+- **A city then a code before a ZIP code of that state**, with or without
+  the comma: "Eugene OR 97401", "Baltimore, MD 21201". The ZIP code must be
+  one of the state's (first three digits, `ZIP_PREFIXES`), so "Group ID
+  48213" and "Subscriber ID 55512" are not Idaho.
+- **Ambiguous codes** (TX treatment, NC no contact, SD, ND, NH, VA Veterans
+  Affairs, MI, CT scan, GA Gamblers Anonymous, LA Los Angeles, ID card, OR,
+  IN, ME, HI, OK, DE, CO, MD, MA, MS, PA, AL, OH, SC, CA, NE, DC) count only
+  in the two forms above, and only when the phrase ends there (the end, a
+  punctuation mark, a ZIP code or a capitalized word): "Portland, OR for
+  surgery", "DC'd", "AL-Anon" are not places.
+- **Credential-like codes** (MD MA MS PA DE CO OK ND) also need the ZIP
+  code, or "in", "from" or "near" before the city: "Family in Denver, CO" is
+  CO; "Jane Roe, MD", "Dr. Lee, ND", "Denver, CO" are ANY.
+- **LA and ID** after a comma also need a known city of the state (New
+  Orleans, Baton Rouge...; Boise, Meridian, Pocatello...) or the ZIP code
+  ("in"/"from"/"near" also does for ID): "Echo Park, LA" and "Kim family,
+  LA" are Los Angeles, and "Bring Medication List, ID, Insurance Card" is a
+  card.
+- **Plain codes** (AZ, FL, NY, WA, ...) also count right after "in", "from"
+  or "near", or after "in Miami" with no comma: "Moved from NY", "from Miami
+  FL". Ambiguous codes never do: "Lives in LA", "Was in OR for surgery".
+- **State names** count after "in", "from" or "near", after "to" ("Moved to
+  Oregon"), or after a city and a comma ("Spokane, Washington"). Never alone
+  ("Florida", "Mother: Georgia"), never before "City" or "County" ("in Kansas
+  City" is not Kansas, "Washington County, OR" is OR; "New York City" is
+  NY), never "Georgia's". Names that are also first names or start other
+  names (Virginia, West Virginia, Georgia, the Carolinas and Dakotas,
+  Montana, Indiana, Florida, Nevada, Washington, Arizona, Tennessee,
+  Alabama, Delaware) never count after "to" ("Spoke to Virginia"), after
+  "heard / call / text / email ... from" ("Heard from Georgia"), or before a
+  capitalized word ("Washington Heights", "Virginia Lopez"); "Washington
+  state" is WA.
+- The first state named wins; at the same spot the longer name ("West
+  Virginia"). A credential never counts, so a later place wins: "Dr. Lee, MD
+  (Portland, OR)" is OR, "Reyes family Prior TX at Hazelden. Family in
+  Portland, Oregon" is OR.
+
+Deliberate misses (were hits before round 4, now `ANY`): a city and an
+ambiguous code with no comma or ZIP ("Boise ID", "(Boise ID)", "Idaho Falls
+ID", "Portland OR", "Kim - Portland OR", "Kim - Austin TX"), a plain code
+after a city with no comma and no "in/from/near" ("Seattle WA", "Salt Lake
+City UT"), and "Moved from TX last year" (TX alone is also treatment).
+
+Tests: scripts/case-hub-test.mjs holds every string from the round 2, 3 and
+4 findings with its expected result, plus the traps found while rewriting.
+
+Partner states typed as names or territories ("Oregon", "Puerto Rico") are
+saved as codes (`partnerStateToSave`, reusing partner-import's `stateCode`).
+`knownPartnerState` reads names too. The match screen says "no state we
+recognise" for anything else.
