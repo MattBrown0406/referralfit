@@ -39,6 +39,8 @@ import { renderSavedCopyNotice } from '../screens/chrome';
 import { OutreachSheetView } from './OutreachSheetView';
 import { CasePlacementSection } from './CasePlacementSection';
 import { CaseReleasesSection } from './CaseReleasesSection';
+import { CaseReferralSheet } from './CaseReferralSheet';
+import { CaseReferralPartnersCard } from './CaseReferralPartnersCard';
 import type { AppModel } from '../useAppModel';
 
 // ─── Case file modals ────────────────────────────────────────────────────
@@ -76,6 +78,7 @@ export function CaseDetailModal({ app }: { app: AppModel }) {
   if (vobAnswerForm) return VobAnswerModal(app, activeCase);
   if (assessmentCaseId === activeCase.id) return LevelOfCareModal(app, activeCase);
   if (familyAssessmentCaseId === activeCase.id) return FamilyAssessmentModal(app, activeCase);
+  if (app.caseReferralForm?.caseId === activeCase.id) return CaseReferralSheet(app, activeCase);
   const record = activeCase;
   // Sample workspace: a fictional case. It is marked, and nothing is sent or
   // kept for it (family assessment, files, contract and payment links).
@@ -220,6 +223,9 @@ export function CaseDetailModal({ app }: { app: AppModel }) {
                 nameFor={(userId) => (userId && userId === activeUserId.toLowerCase() ? 'you' : memberDisplayName(members, userId))}
               />
             )}
+
+            {/* Referral partners: who referred this family, and who they were referred to (docs/CASE_REFERRALS.md) */}
+            {CaseReferralPartnersCard(app, record)}
 
             <View style={styles.infoCard}>
               <View style={styles.caseSectionHeader}>

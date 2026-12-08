@@ -1,5 +1,5 @@
 import { isIndividualProfessional, priceForForm, priceFromForm, stayPriceProblem } from '../../lib/directory-submission';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Alert, Share } from 'react-native';
 import { Partner } from '../../data';
 import { monthlyCostForPartner, networkCapabilitiesForPartner, typesForPartner } from '../../lib/matching';
@@ -37,11 +37,15 @@ export function useDirectoryState() {
   const [directorySubmitBusy, setDirectorySubmitBusy] = useState(false);
   const [search, setSearch] = useState('');
   const [directoryType, setDirectoryType] = useState('All');
+  // Set while the partner form was opened from another sheet that takes the
+  // new partner back (the case file's "Add a referral partner", "New
+  // partner"): a save hands the partner to it instead of opening its profile.
+  const partnerSavedHandlerRef = useRef<((partner: Partner) => void) | null>(null);
 
   return {
     showOrgProfile, setShowOrgProfile, orgProfileForm, setOrgProfileForm, orgProfileExisting, setOrgProfileExisting, orgProfileSaving,
     setOrgProfileSaving, partnerForm, setPartnerForm, showGlobalDirectory, setShowGlobalDirectory, showPartnerImport, setShowPartnerImport,
-    directorySubmitBusy, setDirectorySubmitBusy, search, setSearch, directoryType, setDirectoryType,
+    directorySubmitBusy, setDirectorySubmitBusy, search, setSearch, directoryType, setDirectoryType, partnerSavedHandlerRef,
   };
 }
 
@@ -68,7 +72,7 @@ export function usePartnerActions(
   const { latestCasesRef } = caseState;
   const {
     setShowOrgProfile, orgProfileForm, setOrgProfileForm, orgProfileExisting, setOrgProfileExisting, orgProfileSaving, setOrgProfileSaving,
-    partnerForm, setPartnerForm, directorySubmitBusy, setDirectorySubmitBusy,
+    partnerForm, setPartnerForm, directorySubmitBusy, setDirectorySubmitBusy, partnerSavedHandlerRef,
   } = directoryState;
   const { setShowWorkspace, workspaceVisitRef } = workspaceState;
   const { sampleIdx } = sampleState;
@@ -113,6 +117,7 @@ export function usePartnerActions(
   }
 
   function closePartnerForm() {
+    partnerSavedHandlerRef.current = null;
     setShowAddPartner(false);
     setEditingPartnerId(null);
     setPartnerForm(makeEmptyPartnerForm());
@@ -220,9 +225,14 @@ export function usePartnerActions(
     setPartnerForm(makeEmptyPartnerForm());
     setShowAddPartner(false);
     setEditingPartnerId(null);
+    // Opened from a sheet that takes the new partner back: it goes there
+    // (picked on that sheet) and no profile opens.
+    const savedHandler = existing ? null : partnerSavedHandlerRef.current;
+    partnerSavedHandlerRef.current = null;
+    if (savedHandler) savedHandler(partner);
     // Opens with the partner as it stands then: a save refused meanwhile
     // has already put the earlier version back.
-    afterSheetCloses(() => setSelectedPartner((current) => current ?? latestSnapshotRef.current?.partners.find((item) => item.id === partner.id) ?? partner), {
+    else afterSheetCloses(() => setSelectedPartner((current) => current ?? latestSnapshotRef.current?.partners.find((item) => item.id === partner.id) ?? partner), {
       stillWanted: () => Boolean(latestSnapshotRef.current?.partners.some((item) => item.id === partner.id)),
     });
     void settleOptimisticWrite(

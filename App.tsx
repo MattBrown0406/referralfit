@@ -102,7 +102,8 @@ export default function App() {
         {wideWeb ? null : BottomNav({ app })}
       </View>
       {PartnerDetailModal({ app })}
-      {AddPartnerModal({ app })}
+      {/* Opened from a case file's Add a referral partner, the partner form shows inside the case file's sheet instead (CaseReferralSheet). */}
+      {app.caseReferralAddingPartner ? null : AddPartnerModal({ app })}
       {OrgProfileModal({ app })}
       {AddReferralModal({ app })}
       {selectedPartner ? null : <LogTouchModal app={app} />}
