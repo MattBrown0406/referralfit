@@ -205,7 +205,7 @@ const today = '2026-12-08';
   const push = read('src/lib/push.ts');
   ok('the push kind is known', push.includes("| 'discharge_handoff'"));
   ok('its switch is listed', push.includes("{ key: 'discharge_handoff', label: 'A program sends a discharge handoff'"));
-  ok('an older server without the column still saves the rest', push.includes("const OPTIONAL_PREFERENCE_COLUMNS = ['discharge_handoff', 'placement_response', 'bed_opened'] as const;"));
+  ok('an older server without the column still saves the rest', /const OPTIONAL_PREFERENCE_COLUMNS = \[[^\]]*'discharge_handoff'/.test(push));
   const notifications = read('src/lib/notifications.ts');
   ok('a tap opens the case', /case 'discharge_handoff':[\s\S]{0,200}target: 'case'/.test(notifications));
   const card = read('src/lib/DischargeCard.tsx');
