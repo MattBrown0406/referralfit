@@ -46,7 +46,7 @@ have RLS on and no client grants at all).
 1. Checks the caller is a Director or Admissions of the listing the client was
    placed with, and the release attestation is true (stores who and when).
 2. Validates: discharge date (no later than tomorrow, no more than a year ago),
-   type (completed / stepped down / transferred / left against advice /
+   type (completed / stepped down / transferred / AMA /
    administrative), aftercare plan (required), next level of care and where
    (optional; an optional active Directory listing), up to 6 follow-up
    appointments (date and who), recommendations for the family, a contact name
@@ -191,3 +191,34 @@ SELECT relrowsecurity FROM pg_class
   fields. Should it?
 - Deleting the referral deletes the handoff.
 - No email (see above).
+
+## Labels (Matt, 2026-12-08)
+
+Stored values are unchanged; only the words shown change, in the app
+(`DISCHARGE_TYPE_LABELS`, src/lib/discharge-rules.ts) and the portal
+(`DISCHARGE_TYPE_CHOICES`, portal/src/discharge-rules.ts; the discharge test
+keeps the two equal):
+
+| stored | shown |
+| --- | --- |
+| completed | Successful completion |
+| stepped_down | Stepped down to another level of care |
+| transferred | Transferred |
+| ama | AMA (left against medical advice) |
+| administrative | Administrative discharge |
+
+The outcome-report buckets and the practice's own check-in answer use the
+same words ("Successful completion", "Left early (AMA or administrative
+discharge)"). The server's `discharge_type_label` (notification text) is the
+DB fixer's change in 20261208180000.
+
+## Audit round 2: the app side (2026-12-08)
+
+- A referral with a discharge handoff or plan cannot be removed or have its
+  outcome or direction changed (server: 20261208180000). The app mirrors it
+  without reading the discharge tables: every referral with discharge rows is
+  an outbound Placed or admitted link, so `caseReferralLock` locks Placed and
+  any admit answer and says why ("This is a placement ... the discharge plan
+  is tied to it").
+- Programs see initials only (server, D-1). The app's label hints now say so
+  instead of "only you see this".

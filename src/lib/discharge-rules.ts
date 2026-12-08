@@ -5,10 +5,10 @@
 export type DischargeType = 'completed' | 'stepped_down' | 'transferred' | 'ama' | 'administrative';
 
 export const DISCHARGE_TYPE_LABELS: Record<DischargeType, string> = {
-  completed: 'Completed the program',
+  completed: 'Successful completion',
   stepped_down: 'Stepped down to another level of care',
   transferred: 'Transferred',
-  ama: 'Left against advice',
+  ama: 'AMA (left against medical advice)',
   administrative: 'Administrative discharge',
 };
 
@@ -210,7 +210,7 @@ export function nextCareLine(handoff: Pick<DischargeHandoff, 'nextLevelOfCare' |
   return level || where;
 }
 
-/** The card's heading line: "Completed the program · Dec 8, 2026". */
+/** The card's heading line: "Successful completion · Dec 8, 2026". */
 export function handoffHeadline(handoff: Pick<DischargeHandoff, 'dischargeType' | 'dischargedOn'>): string {
   return `${dischargeTypeLabel(handoff.dischargeType)} · ${dischargeDay(handoff.dischargedOn)}`;
 }

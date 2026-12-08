@@ -145,7 +145,8 @@ invite that expires at this moment is already expired for
 
 An admin can make themselves Staff (the app asks first). Renaming the
 practice, its directory profile, the intake link and the lead response
-target stay owner only, as before (see "Open questions").
+target: owner or admin (Matt, 2026-12-08; see "Audit round 2" below).
+The logo stays owner only.
 
 In the app (Workspace, Members): each person shows their role and what it
 means. The owner and admins get a Change button with the actions the server
@@ -253,10 +254,28 @@ Nothing they call was dropped, renamed or changed in signature or shape.
 
 ## Open questions for Matt
 
-* Directory profile, practice name, intake link and lead response target
-  stay owner only. Should admins get them?
+* (Answered 2026-12-08: admins get the directory profile, practice name,
+  intake link and lead response target.)
 * Square and PandaDoc records are hidden from Staff entirely, including
   "contract sent / signed" status. Should Staff see contract status without
   amounts?
 * The per-person metrics above are a first set. Change them before turning
   the view on for a real practice if they do not match how you run cases.
+
+## Audit round 2 (2026-12-08): app side
+
+- **Admins edit the practice (Matt, 2026-12-08).** Owner or admin
+  (`canEditPractice`, src/lib/roles.ts) can rename the practice, make a new
+  intake link, set the first-call target and edit the Directory profile.
+  Billing, transferring ownership, deleting the practice and the logo stay
+  owner-only; Staff is unchanged. The server side is 20261208180000. On an
+  older server an admin's save is refused: the rename and target saves read
+  back the row and show "Not saved. Only the practice owner can change this
+  right now." when nothing changed; the intake link and profile show the
+  server's message.
+- **Role change (G-2).** A role change waits for any running refresh and
+  then reads again (`ownRoleSerialRef`), so a refresh that read members
+  before the change can't put money screens back.
+- **Offline list (G-3).** The cached case list goes through
+  `caseWithoutMoney` when the role can't see money (`casesForRole`), at
+  launch and on refresh.

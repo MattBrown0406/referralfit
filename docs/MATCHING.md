@@ -206,3 +206,17 @@ SELECT polname, polcmd FROM pg_policy WHERE polrelid = 'public.placement_decisio
 
 Expected: two `financial_` columns (defaults `'none'` and `''`), a count of
 `0`, and two policies (`r` for read, `a` for insert).
+
+## State parsing and partner states (audit round 2, 2026-12-08)
+
+- `stateCodeInText` (src/data.ts) reads a two-letter code only in a place
+  position: after a comma, or after in / from / near. Codes that are also
+  words or common abbreviations (OK, ME, HI, IN, OR, ID, MD, DC, PA, MA, OH,
+  DE, CO, MS, CA, SC, GA, AL, LA, NE) also need to end the phrase, and after
+  a comma must follow a capitalized word or "family". "Washington D.C." and
+  "Washington, DC" are DC, never WA. Full state names keep the old rules. The
+  earliest match wins. Tests: scripts/case-hub-test.mjs.
+- Partner states typed as names or territories ("Oregon", "Puerto Rico")
+  are saved as codes (`partnerStateToSave`, reusing partner-import's
+  `stateCode`). `knownPartnerState` reads names too. The match screen says
+  "no state we recognise" for anything else.

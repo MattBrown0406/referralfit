@@ -25,7 +25,7 @@ export function OutcomeCaptureModal({ app }: { app: AppModel }) {
       .filter(Boolean).join(' ');
     const statusOptions: { value: 'enrolled' | 'completed' | 'left'; label: string }[] = [
       { value: 'enrolled', label: 'Still enrolled' },
-      { value: 'completed', label: 'Completed the program' },
+      { value: 'completed', label: 'Successful completion' },
       { value: 'left', label: 'Left before completing' },
     ];
     return (

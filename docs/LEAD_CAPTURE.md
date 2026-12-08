@@ -83,7 +83,7 @@ Then:
 - **Speed to lead on Business.** Median time from lead arrival to first
   logged touch and the share answered within the target, for 30/90/365/all,
   plus per-source lead counts on the existing Lead sources list.
-- **Workspace.** "Your intake link" with Copy, Share, and (owner only) "Make
+- **Workspace.** "Your intake link" with Copy, Share, and (owner or admin, since 2026-12-08) "Make
   a new link", which rotates the token after a confirmation; the old link
   stops working immediately. The first-call target
   (`orgs.lead_response_target_minutes`, default 15) is edited on the same

@@ -8,10 +8,10 @@
 export type DischargeType = 'completed' | 'stepped_down' | 'transferred' | 'ama' | 'administrative';
 
 export const DISCHARGE_TYPE_CHOICES: { value: DischargeType; label: string }[] = [
-  { value: 'completed', label: 'Completed the program' },
+  { value: 'completed', label: 'Successful completion' },
   { value: 'stepped_down', label: 'Stepped down to another level of care' },
   { value: 'transferred', label: 'Transferred' },
-  { value: 'ama', label: 'Left against advice' },
+  { value: 'ama', label: 'AMA (left against medical advice)' },
   { value: 'administrative', label: 'Administrative discharge' },
 ];
 

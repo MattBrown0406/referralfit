@@ -46,9 +46,9 @@ export type OutcomeBucket = 'stillInCare' | 'completed' | 'steppedDown' | 'leftE
 /** The five places an admitted client can be, in the order shown. */
 export const OUTCOME_BUCKETS: { key: OutcomeBucket; label: string }[] = [
   { key: 'stillInCare', label: 'Still in care' },
-  { key: 'completed', label: 'Completed the program' },
+  { key: 'completed', label: 'Successful completion' },
   { key: 'steppedDown', label: 'Stepped down or transferred' },
-  { key: 'leftEarly', label: 'Left early (against advice or administrative)' },
+  { key: 'leftEarly', label: 'Left early (AMA or administrative discharge)' },
   { key: 'unknown', label: 'Not known' },
 ];
 

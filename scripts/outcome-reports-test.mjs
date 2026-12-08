@@ -104,7 +104,7 @@ check('totals add every program', rules.totalOutcomes(rows.slice(0, 2)), {
   sent: 16, admitted: 14, stillInCare: 2, completed: 3, steppedDown: 2, leftEarly: 3, unknown: 4, programReported: 6,
 });
 check('the five buckets, in order', rules.OUTCOME_BUCKETS.map((bucket) => bucket.key), ['stillInCare', 'completed', 'steppedDown', 'leftEarly', 'unknown']);
-ok('left early names both kinds of discharge', rules.OUTCOME_BUCKETS.find((bucket) => bucket.key === 'leftEarly').label.includes('against advice'));
+ok('left early names both kinds of discharge', rules.OUTCOME_BUCKETS.find((bucket) => bucket.key === 'leftEarly').label === 'Left early (AMA or administrative discharge)');
 
 check('missing schema codes', ['PGRST202', 'PGRST205', '42P01', '42703', '42883'].map((code) => rules.isMissingOutcomeReport({ code })), [true, true, true, true, true]);
 check('a real error is not missing schema', rules.isMissingOutcomeReport({ code: '42501' }), false);
@@ -140,9 +140,9 @@ check('the share text', text, [
   'Referrals sent: 11',
   'Admitted: 10',
   'Still in care: 1',
-  'Completed the program: 3',
+  'Successful completion: 3',
   'Stepped down or transferred: 2',
-  'Left early (against advice or administrative): 2',
+  'Left early (AMA or administrative discharge): 2',
   'Not known: 2',
   '',
   'Counts only. No client names or details are included.',

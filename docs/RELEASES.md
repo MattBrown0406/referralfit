@@ -231,3 +231,17 @@ Built and tested with the type check, the node tests and pgTAP. The card was
 not tapped through on a phone or in a signed-in browser: add a release from
 a contact and a partner, from the Directory, edit the expiry and see Today's
 reminder move, revoke, open the signed copy.
+
+## Audit round 2 (2026-12-08): app side
+
+- **Day (T-5).** Release status uses the server's day (UTC, `serverDay`), so
+  the card agrees with `case_releases_in_force`. A last day of today reads
+  "Ends today (UTC)". A signed date after today shows "Not yet in force".
+- **Expired (T-4).** Edit is hidden on an expired or revoked release
+  (`canEditRelease`); the card says "Expired. To renew it, add the new signed
+  release." The server-side refusal is the DB fixer's.
+- **Missing partner (T-1).** `formFromRelease` opens a partner release whose
+  partner is gone but whose listing is set as a Directory release, so an
+  edit no longer saves it as "Someone else". Still open: a Directory release
+  whose listing is no longer active can't be edited until the server allows
+  edits that keep the recipient.

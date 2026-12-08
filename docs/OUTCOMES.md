@@ -194,3 +194,10 @@ SELECT p.proname, has_function_privilege('authenticated', p.oid, 'EXECUTE') AS a
 Expected: both constraint names and the index; three scorecard columns and
 two view attributes; three functions with `authenticated_ok = true` and
 `anon_ok = false`.
+
+## Check-in preview cutoff (audit round 2, 2026-12-08)
+
+The check-in preview uses the server's day (UTC, `utcDateStamp`) so the app
+and `CURRENT_DATE - 1` on the server agree near midnight. The check-in answer
+"Completed the program" now reads "Successful completion" (stored value
+`completed` unchanged).

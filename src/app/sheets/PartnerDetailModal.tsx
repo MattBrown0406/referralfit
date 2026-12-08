@@ -171,7 +171,7 @@ export function PartnerDetailModal({ app }: { app: AppModel }) {
             // never a ranking, never per person.
             const outOfNetwork = billsOutOfNetwork(selectedPartner);
             const details = [
-              scorecard.decidedPlacements ? `${formatRate(scorecard.completionRate ?? null)} completed the program (${scorecard.completed ?? 0} of ${scorecard.decidedPlacements} decided)` : null,
+              scorecard.decidedPlacements ? `${formatRate(scorecard.completionRate ?? null)} successful completion (${scorecard.completed ?? 0} of ${scorecard.decidedPlacements} decided)` : null,
               scorecard.medianDaysToAdmit != null ? `Typically ${formatDays(scorecard.medianDaysToAdmit)} from referral to admission` : null,
               scorecard.stillEnrolled ? `${scorecard.stillEnrolled} still enrolled` : null,
               outOfNetwork ? 'Bills some carriers out-of-network (from the directory listing)' : null,
