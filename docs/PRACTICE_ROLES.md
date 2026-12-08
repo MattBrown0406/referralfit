@@ -162,8 +162,30 @@ outside 1 to 366.
 ## What the 1.7 app does
 
 * `myRole` and `canSeeMoney` come from the session's member list
-  (`src/app/model/session.ts`); a role change of the signed-in member
-  arriving by realtime reloads the workspace.
+  (`src/app/model/session.ts`). Until the list loads (cold launch, offline,
+  a failed read) the role is the one last seen for this account in this
+  workspace on this device (`src/lib/saved-role.ts`, key
+  `referralfit-role-v1:<user>`, wiped with the saved copies), and Staff
+  when none was ever seen; a saved solo workspace means owner. The launch
+  asks for the member list beside the saved copy and before the server's
+  cases, and a saved case list is shown without paid amounts unless the
+  saved role sees money (audit C2).
+* A role change of the signed-in member in the same workspace (realtime,
+  "Make owner", "Make me staff") never runs the account reset: the role
+  takes effect on screen at once (`applyOwnRoleChange`) and the data is
+  read again in place, so drafts, case edits, open sheets and a save in
+  flight stay. The case money panel is re-keyed on the role. Giving
+  ownership away reads once, not twice (audit C1). Joining another
+  practice still reloads the workspace.
+* Stepping down to Staff drops the paid amounts and payment entries on
+  screen at once; the timeline never shows a payment entry without money,
+  even from a case file saved before; a Business sheet or payment form left
+  open closes (audit C3).
+* Workspace: each open invite code has Cancel (`revoke_org_invite`; a
+  server without it gets a short message). The per-person view sends the
+  device's date (`team_work_by_person(p_days, p_today)`, retried without
+  `p_today` on a server that lacks it) so overdue matches the member's day
+  (audit A1, C4).
 * Cases list: Staff see "$5,000 quoted" (or "no quote") instead of the paid
   chip; no Business button, no revenue card.
 * Case file: Staff see a "Fee quote" card with the quote only. No payment

@@ -613,7 +613,7 @@ export function useCaseEdits(
   const { anySheetOpenRef, sheetOpenedCountRef, sharedCaseId } = shellState;
   const {
     session, rejectedList, refreshInFlightRef, notifPrePromptVisible, welcomeVisible, authGenerationRef, members, activeUserId, activeUserIdRef,
-    afterSheetCloses,
+    afterSheetCloses, canSeeMoney,
   } = sessionState;
   const {
     partners, referrals, referralMatches, touches, selectedPartner, showAddPartner, showAddReferral, touchPartner, followUps, setFollowUps,
@@ -627,7 +627,7 @@ export function useCaseEdits(
   const { packetTarget } = packetState;
   const { showHandoffs, outcomeFollowUp } = referralState;
   const { showOrgProfile, showGlobalDirectory, showPartnerImport } = directoryState;
-  const { showBusinessDashboard, showWorkspace } = workspaceState;
+  const { showBusinessDashboard, setShowBusinessDashboard, showWorkspace } = workspaceState;
   const { doneCard, nextStepCard, snoozeCard, showQuickAdd, contactPick, todayQuickNote } = todayState;
   const { showNewLead, caseRetries, setCaseRetries, caseFormRetry, setCaseFormRetry, caseRetriesRef } = leadState;
   const {
@@ -1177,9 +1177,17 @@ export function useCaseEdits(
     matchBudget, matchTherapies, matchMustHave, matchPopulation, matchLocationPreference,
   ]);
   latestCasesRef.current = cases;
+  // Money the role no longer sees (audit C3): the Business sheet is hidden
+  // at once (App.tsx) and its flag cleared here, so it never stays counted
+  // as an open sheet; a payment form left open is dropped the same way.
+  useEffect(() => {
+    if (canSeeMoney) return;
+    if (showBusinessDashboard) setShowBusinessDashboard(false);
+    if (casePaymentForm) setCasePaymentForm(null);
+  }, [canSeeMoney, showBusinessDashboard, casePaymentForm, setShowBusinessDashboard, setCasePaymentForm]);
   const sheetOpenNow = Boolean(
     selectedPartner || showAddPartner || showAddReferral || touchPartner || packetTarget || outcomeFollowUp
-    || activeCaseId || showNewCase || showNewLead || showOrgProfile || showBusinessDashboard || showGlobalDirectory || showPartnerImport || showDayReview || showMatchExplanation
+    || activeCaseId || showNewCase || showNewLead || showOrgProfile || (showBusinessDashboard && canSeeMoney) || showGlobalDirectory || showPartnerImport || showDayReview || showMatchExplanation
     || showWorkspace || doneCard || nextStepCard || snoozeCard || showQuickAdd || contactPick || todayQuickNote
     || outreach || rejectedList || welcomeVisible || notifPrePromptVisible || sharedCaseId
     || placementSheet || placementCompareId || showHandoffs || attachCase,

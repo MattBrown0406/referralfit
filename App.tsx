@@ -227,6 +227,7 @@ export default function App() {
           setShowWorkspace(false);
           setWorkspaceEpoch((epoch) => epoch + 1);
         }}
+        onRoleChanged={(role) => app.applyOwnRoleChange(activeUserId, role)}
         onEditDirectoryProfile={() => { void openOrgProfileForm(); }}
         onLeadSettingsChanged={() => { void reloadLeadSettings(); }}
         onAccountDeleted={() => {

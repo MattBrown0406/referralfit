@@ -190,6 +190,26 @@ export async function createWorkspaceInvite(): Promise<{ code: string; expiresAt
   return { code: row.code, expiresAt: row.expires_at };
 }
 
+// The device's own date, YYYY-MM-DD.
+function deviceDate(now: Date = new Date()): string {
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}
+
+// A server without the function (or with an older signature).
+function missingFunction(error: { code?: string | null } | null): boolean {
+  return error?.code === 'PGRST202' || error?.code === '42883';
+}
+
+// Cancel one open invite code (the owner or an admin; the server checks).
+// The code stops working at once (audit A1). A server without
+// revoke_org_invite says so in a short message.
+export async function revokeWorkspaceInvite(inviteId: string): Promise<void> {
+  const { error } = await supabase.rpc('revoke_org_invite', { p_invite_id: inviteId });
+  if (!error) return;
+  if (missingFunction(error)) throw new StoreError('Codes cannot be cancelled yet. This one stops working when it expires.', false);
+  fail(error, 'Could not cancel the invite code.');
+}
+
 export async function acceptWorkspaceInvite(code: string): Promise<void> {
   const { error } = await supabase.rpc('accept_org_invite', { p_code: code.trim().toLowerCase() });
   if (error) fail(error, 'Could not join the workspace with that code.');
@@ -222,8 +242,12 @@ export async function setPerPersonView(on: boolean): Promise<void> {
 
 // Work per member over the last `days` days. Owner and admins, while the
 // owner has the view on.
-export async function fetchPersonWork(days: number): Promise<PersonWork[]> {
-  const { data, error } = await supabase.rpc('team_work_by_person', { p_days: days });
+// Overdue is counted against `today`, the device's own date (audit C4: the
+// server's date is UTC, which is tomorrow for part of a US evening). A
+// server without p_today is asked again without it.
+export async function fetchPersonWork(days: number, today: string = deviceDate()): Promise<PersonWork[]> {
+  let { data, error } = await supabase.rpc('team_work_by_person', { p_days: days, p_today: today });
+  if (error && missingFunction(error)) ({ data, error } = await supabase.rpc('team_work_by_person', { p_days: days }));
   if (error) fail(error, 'Could not load the per-person view.');
   return ((data || []) as Record<string, unknown>[]).flatMap((row) => {
     const work = mapPersonWork(row);

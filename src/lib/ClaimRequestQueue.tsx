@@ -146,7 +146,7 @@ export default function ClaimRequestQueue({ onBack, onCountChange }: Props) {
   function confirmRemove(entry: ProgramClaimActivity) {
     Alert.alert(
       `Remove the manager of ${entry.listingName}?`,
-      'The account loses the listing and is emailed. Automatic claims for this listing are turned off, so nobody claims it again without you. The listing keeps what that account wrote on it: check it afterwards.',
+      'Everyone who manages the listing now loses it: the account that claimed it, if it is still there, and any staff it added (they stay on after it leaves). Automatic claims for this listing are turned off, so nobody claims it again without you. The listing keeps what they wrote on it: check it afterwards.',
       [
         { text: 'Cancel', style: 'cancel' },
         { text: 'Remove this manager', style: 'destructive', onPress: () => { void act(`remove-${entry.globalPartnerId}`, 'Could not remove the manager', () => removeProgramManager(entry.globalPartnerId, '')); } },
@@ -317,13 +317,16 @@ export default function ClaimRequestQueue({ onBack, onCountChange }: Props) {
                       </TouchableOpacity>
                     ) : null}
                   </View>
+                  {/* still_managed: anyone on the listing's staff, not only the
+                      account that claimed it (audit P1): staff it added keep
+                      the listing after it leaves, so removing stays possible. */}
                   {entry.stillManaged ? (
                     <View style={styles.buttonRow}>
                       <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Remove the manager of ${entry.listingName}`} accessibilityState={{ disabled: Boolean(busyId), busy: busyId === `remove-${entry.globalPartnerId}` }} disabled={Boolean(busyId)} onPress={() => confirmRemove(entry)} style={styles.dangerButton}>
                         {busyId === `remove-${entry.globalPartnerId}` ? <ActivityIndicator color={COLORS.coral} /> : <Text style={styles.dangerButtonText}>Remove this manager</Text>}
                       </TouchableOpacity>
                     </View>
-                  ) : <Text style={styles.subtle}>This account no longer manages the listing.</Text>}
+                  ) : <Text style={styles.subtle}>Nobody manages the listing now.</Text>}
                 </View>
               ))}
             </>

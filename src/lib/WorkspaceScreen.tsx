@@ -20,6 +20,7 @@ import {
 import {
   acceptWorkspaceInvite,
   createWorkspaceInvite,
+  revokeWorkspaceInvite,
   fetchWorkspace,
   fetchPersonWork,
   removeWorkspaceMember,
@@ -40,6 +41,7 @@ import {
   roleDescription,
   roleLabel,
   type MemberAction,
+  type OrgRole,
   type PersonWork,
   type PersonViewPeriod,
 } from './roles';
@@ -104,6 +106,12 @@ type Props = {
   // Joining another practice changes the account's active workspace, so the
   // caller must rehydrate everything from the server afterward.
   onWorkspaceChanged: () => void;
+  /**
+   * This account's own role changed in the same workspace (ownership given
+   * away, or stepping down to Staff). The app reads the data again in place:
+   * no workspace reload, so nothing open or typed elsewhere is lost.
+   */
+  onRoleChanged: (role: OrgRole) => void;
   // Opens the directory-profile form (owned by the caller so it can reuse
   // the partner form fields). The caller closes this screen first.
   onEditDirectoryProfile: () => void;
@@ -153,7 +161,7 @@ function profileStatusLabel(profile: NonNullable<OrgDirectoryProfileState['profi
   return profile.verifiedAt ? `Live · Verified ${profile.verifiedAt.slice(0, 10)}` : 'Live in the directory';
 }
 
-export default function WorkspaceScreen({ visible, userId, entitlements, onClose, onWorkspaceChanged, onEditDirectoryProfile, onAccountDeleted, onLeadSettingsChanged, onSignOut }: Props) {
+export default function WorkspaceScreen({ visible, userId, entitlements, onClose, onWorkspaceChanged, onRoleChanged, onEditDirectoryProfile, onAccountDeleted, onLeadSettingsChanged, onSignOut }: Props) {
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [editingTarget, setEditingTarget] = useState<string | null>(null);
   const [linkCopied, setLinkCopied] = useState(false);
@@ -559,6 +567,18 @@ export default function WorkspaceScreen({ visible, userId, entitlements, onClose
     );
   }
 
+  // Cancel an open invite code (owner or admin): it stops working at once,
+  // so a code seen by someone who has since left cannot bring them back.
+  function cancelInvite(inviteId: string, code: string) {
+    Alert.alert('Cancel this invite code?', `Nobody can join with ${code} after this.`, [
+      { text: 'Keep it', style: 'cancel' },
+      { text: 'Cancel code', style: 'destructive', onPress: () => void run(async () => {
+        await revokeWorkspaceInvite(inviteId);
+        await load();
+      }, 'Could not cancel the code') },
+    ]);
+  }
+
   // The menu for one member: role changes, ownership, removal. Each one the
   // server checks again.
   function openMemberMenu(member: Workspace['members'][number]) {
@@ -591,7 +611,8 @@ export default function WorkspaceScreen({ visible, userId, entitlements, onClose
           { text: 'Make owner', style: 'destructive', onPress: () => void run(async () => {
             await transferWorkspaceOwnership(member.userId);
             await load();
-            onWorkspaceChanged();
+            // Same workspace: this account is now an admin (audit C1).
+            onRoleChanged('admin');
           }, 'Could not transfer ownership') },
         ],
       );
@@ -601,7 +622,7 @@ export default function WorkspaceScreen({ visible, userId, entitlements, onClose
     const change = () => void run(async () => {
       await setWorkspaceMemberRole(member.userId, role);
       await load();
-      if (isMe) onWorkspaceChanged();
+      if (isMe) onRoleChanged(role);
     }, 'Could not change the role');
     if (isMe) {
       Alert.alert('Make yourself staff?', 'You will no longer see payments or manage the team. Only the owner or an admin can change it back.', [
@@ -1149,8 +1170,20 @@ export default function WorkspaceScreen({ visible, userId, entitlements, onClose
                 </Text>
                 {workspace.openInvites.map((invite) => (
                   <View key={invite.id} style={styles.inviteRow}>
-                    <Text style={styles.inviteCode}>{invite.code}</Text>
-                    <Text style={styles.inviteExpiry}>{inviteExpiryLabel(invite.expiresAt)}</Text>
+                    <View style={styles.inviteCopy}>
+                      <Text style={styles.inviteCode}>{invite.code}</Text>
+                      <Text style={styles.inviteExpiry}>{inviteExpiryLabel(invite.expiresAt)}</Text>
+                    </View>
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      accessibilityLabel={`Cancel invite code ${invite.code}`}
+                      accessibilityState={{ disabled: busy }}
+                      disabled={busy}
+                      onPress={() => cancelInvite(invite.id, invite.code)}
+                      style={styles.inviteCancel}
+                    >
+                      <Text style={styles.inviteCancelText}>Cancel</Text>
+                    </TouchableOpacity>
                   </View>
                 ))}
                 <TouchableOpacity accessibilityRole="button" accessibilityState={{ disabled: busy, busy }} disabled={busy} onPress={makeInvite} style={styles.primaryButton}>
@@ -1207,7 +1240,7 @@ export default function WorkspaceScreen({ visible, userId, entitlements, onClose
               <Text style={styles.cardLabel}>Delete account</Text>
               <Text style={styles.helpText}>
                 {isOwner && otherMembers > 0
-                  ? 'Remove the other members of your workspace before deleting your account.'
+                  ? 'Your workspace has other members. Make one of them the owner (tap their name, then Make owner) or remove them, then delete your account.'
                   : soloOwner
                     ? 'Permanently deletes your sign-in and this workspace, including every partner, case, and document.'
                     : 'Permanently deletes your sign-in. Work you added for your practice stays with the practice.'}
@@ -1312,8 +1345,11 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     paddingHorizontal: 12,
   },
+  inviteCopy: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 },
   inviteCode: { fontSize: 16, fontWeight: '700', color: COLORS.green, letterSpacing: 1 },
   inviteExpiry: { fontSize: 13, color: COLORS.green },
+  inviteCancel: { minHeight: 44, justifyContent: 'center', paddingLeft: 14 },
+  inviteCancelText: { fontSize: 14, fontWeight: '700', color: COLORS.coral },
   primaryButton: {
     backgroundColor: COLORS.blue,
     borderRadius: 10,

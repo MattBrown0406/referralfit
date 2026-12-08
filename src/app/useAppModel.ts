@@ -47,7 +47,7 @@ export function useAppModel() {
     leadState, matchFormState, recordings,
   );
   const caseFile = useCaseFile(sessionState, networkState, caseState, benefitsState, todayState, matchFormState, snapshotSync);
-  useAuthSession(sessionState, networkState, caseState, workspaceState, leadState, matchFormState, recordings, snapshotSync);
+  const authSession = useAuthSession(sessionState, networkState, caseState, workspaceState, leadState, matchFormState, recordings, snapshotSync);
   const serverRefresh = useServerRefresh(sessionState, caseState, benefitsState, workspaceState, leadState, matchFormState, snapshotSync);
   const liveData = useLiveData(
     shellState, sessionState, networkState, caseState, benefitsState, directoryState, workspaceState, todayState, matchFormState, recordings,
@@ -107,6 +107,7 @@ export function useAppModel() {
     ...snapshotSync,
     ...caseFile,
     ...serverRefresh,
+    ...authSession,
     ...liveData,
     ...lookups,
     ...matchActions,
