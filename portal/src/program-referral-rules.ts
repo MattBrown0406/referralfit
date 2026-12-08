@@ -50,6 +50,12 @@ export type StatsRow = {
   consult_or_intervention: number;
   entered_treatment: number;
   last_referred_at: string;
+  // What each rate is out of (20261208160000): a referral shared under a
+  // release that names only some steps counts only toward those. Missing
+  // from an older server: every rate is out of shared.
+  reached_of?: number | null;
+  consult_of?: number | null;
+  treatment_of?: number | null;
 };
 
 export type ReferralForm = {
@@ -182,6 +188,10 @@ export function rateText(count: number, of: number): string {
   return `${Math.round((count / of) * 100)}% (${count} of ${of})`;
 }
 
+function outOf(value: number | null | undefined, shared: number): number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : shared;
+}
+
 // One interventionist's track record, as the table shows it.
 export function statsLine(row: StatsRow): {
   name: string; sent: string; reached: string; median: string; consult: string; treatment: string; note: string;
@@ -189,10 +199,10 @@ export function statsLine(row: StatsRow): {
   return {
     name: row.to_display,
     sent: String(row.sent),
-    reached: rateText(row.reached_within_24h, row.shared),
+    reached: rateText(row.reached_within_24h, outOf(row.reached_of, row.shared)),
     median: row.median_minutes_to_reach === null ? '-' : durationText(row.median_minutes_to_reach),
-    consult: rateText(row.consult_or_intervention, row.shared),
-    treatment: rateText(row.entered_treatment, row.shared),
+    consult: rateText(row.consult_or_intervention, outOf(row.consult_of, row.shared)),
+    treatment: rateText(row.entered_treatment, outOf(row.treatment_of, row.shared)),
     note: row.shared < row.sent ? `${row.sent - row.shared} not shared or closed` : '',
   };
 }

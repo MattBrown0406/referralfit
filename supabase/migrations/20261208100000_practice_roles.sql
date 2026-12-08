@@ -237,12 +237,16 @@ DECLARE
   v_paid integer;
   v_status text;
   v_prev text;
+  v_org uuid;
 BEGIN
   IF TG_OP = 'INSERT' THEN
     IF NOT v_sync THEN
+      -- BEFORE triggers fire by name, so cases_set_org has not filled in
+      -- org_id yet when the client left it out: resolve it the same way.
+      v_org := coalesce(NEW.org_id, (SELECT m.org_id FROM public.org_members m WHERE m.user_id = NEW.owner_id));
       v_manager := v_uid IS NULL OR EXISTS (
         SELECT 1 FROM public.org_members m
-         WHERE m.user_id = v_uid AND m.org_id = NEW.org_id AND m.role IN ('owner', 'admin'));
+         WHERE m.user_id = v_uid AND m.org_id = v_org AND m.role IN ('owner', 'admin'));
       IF NOT v_manager THEN
         NEW.paid_amount := 0;
         NEW.payment_status := 'none';
@@ -561,7 +565,9 @@ GRANT EXECUTE ON FUNCTION public.record_case_payment(uuid, uuid, integer, text) 
 --     are refused (42501). Staff get the blank values back.
 --   * A change that only touches the quote is a 'system' timeline entry
 --     ("Fee quote: $5,000"), which everyone sees. A change to payments stays
---     a 'payment' entry, which only the owner and admins see.
+--     a 'payment' entry, which only the owner and admins see; so does a
+--     quote change by the owner or an admin that changes the payment record
+--     (a refund set back to none, a balance paid off by a lower quote).
 -- Older builds never call it: they call update_case_payment_with_event
 -- below, which refuses their paid totals in a workspace with Staff.
 CREATE OR REPLACE FUNCTION public.save_case_payment(
@@ -590,9 +596,13 @@ DECLARE
   v_quote integer;
   v_has_p boolean := false;
   v_quote_only boolean;
+  v_paid_before integer := 0;
+  v_status_before text := 'none';
+  v_money_changed boolean;
   v_kind text;
   v_occurred_at timestamptz;
-  v_body text := 'Payment updated';
+  v_body text;
+  v_pay_body text := 'Payment updated';
   v_existing public.case_events%ROWTYPE;
   v_prev text;
 BEGIN
@@ -631,6 +641,8 @@ BEGIN
     v_paid := 0;
     v_status := 'none';
   END IF;
+  v_paid_before := v_paid;
+  v_status_before := v_status;
   v_status := public.case_payment_effective_status(v_status, v_quote);
 
   IF p_patch ? 'paid_amount' THEN
@@ -691,29 +703,40 @@ BEGIN
     END IF;
   END IF;
 
-  IF v_quote_only THEN
+  -- A save by the owner or an admin that sends only the quote can still
+  -- change the payment record (a refund set back to none, a partial paid
+  -- off by a lower quote): that is a payment entry, never a shared one.
+  v_money_changed := v_manager AND (v_paid_before <> v_paid
+    OR CASE WHEN v_status_before IN ('none', 'quoted') THEN 'none' ELSE v_status_before END
+       <> CASE WHEN v_status IN ('none', 'quoted') THEN 'none' ELSE v_status END);
+
+  IF p_patch ? 'payment_status' OR v_quote_only THEN v_pay_body := v_pay_body || v_dot || 'Status: ' || v_status; END IF;
+  IF v_status = 'refunded' AND p_patch ? 'payment_status' THEN
+    v_pay_body := v_pay_body || v_dot || 'Paid total: $0' || v_dot || 'Quote cleared';
+  END IF;
+  IF p_patch ? 'quoted_amount' THEN
+    v_pay_body := v_pay_body || v_dot || 'Quoted: ' || coalesce('$' || pg_catalog.to_char(v_quote, 'FM999G999G999G990'), pg_catalog.chr(8212));
+  END IF;
+  IF p_patch ? 'paid_amount' THEN v_pay_body := v_pay_body || v_dot || 'Paid total: $' || pg_catalog.to_char(v_paid, 'FM999G999G999G990'); END IF;
+
+  IF v_quote_only AND NOT v_money_changed THEN
     v_kind := 'system';
     v_body := CASE WHEN v_quote IS NULL THEN 'Fee quote cleared'
                    ELSE 'Fee quote: $' || pg_catalog.to_char(v_quote, 'FM999G999G999G990') END;
   ELSE
     v_kind := 'payment';
-    IF p_patch ? 'payment_status' THEN v_body := v_body || v_dot || 'Status: ' || v_status; END IF;
-    IF v_status = 'refunded' AND p_patch ? 'payment_status' THEN
-      v_body := v_body || v_dot || 'Paid total: $0' || v_dot || 'Quote cleared';
-    END IF;
-    IF p_patch ? 'quoted_amount' THEN
-      v_body := v_body || v_dot || 'Quoted: ' || coalesce('$' || pg_catalog.to_char(v_quote, 'FM999G999G999G990'), pg_catalog.chr(8212));
-    END IF;
-    IF p_patch ? 'paid_amount' THEN v_body := v_body || v_dot || 'Paid total: $' || pg_catalog.to_char(v_paid, 'FM999G999G999G990'); END IF;
+    v_body := v_pay_body;
   END IF;
 
   SELECT e.* INTO v_existing
     FROM public.case_events AS e
    WHERE e.id = p_event_id AND e.org_id = v_org_id;
   IF FOUND THEN
+    -- A retry of a quote-only save that changed the payment record finds
+    -- the record already changed: its payment entry is the same request.
     IF v_existing.case_id <> p_case_id
-       OR v_existing.kind <> v_kind
-       OR v_existing.body <> v_body THEN
+       OR ((v_existing.kind <> v_kind OR v_existing.body <> v_body)
+           AND NOT (v_quote_only AND v_manager AND v_existing.kind = 'payment' AND v_existing.body = v_pay_body)) THEN
       RAISE EXCEPTION 'Payment event ID is already used by a different correction request' USING ERRCODE = '23505';
     END IF;
     RETURN QUERY SELECT v_paid, v_status, v_quote, v_existing.occurred_at, v_existing.body;
@@ -923,6 +946,19 @@ CREATE POLICY "org_invites: managers read" ON public.org_invites
   FOR SELECT
   USING (org_id = public.current_org_id() AND (SELECT public.current_org_is_manager()));
 
+-- Every open invite of a workspace stops working (expires now). Used when
+-- an admin, who could read every code, is removed or made Staff. Internal.
+CREATE OR REPLACE FUNCTION public.org_expire_open_invites(p_org uuid)
+RETURNS void
+LANGUAGE sql SECURITY DEFINER
+SET search_path = public
+AS $$
+  UPDATE public.org_invites
+     SET expires_at = now()
+   WHERE org_id = p_org AND accepted_at IS NULL AND expires_at > now()
+$$;
+REVOKE ALL ON FUNCTION public.org_expire_open_invites(uuid) FROM PUBLIC, anon, authenticated;
+
 -- Same as 20261024120000, for the owner or an admin. New people join as Staff.
 CREATE OR REPLACE FUNCTION public.create_org_invite()
 RETURNS TABLE (code text, expires_at timestamptz)
@@ -1036,6 +1072,10 @@ BEGIN
   END IF;
 
   UPDATE public.org_members SET role = p_role WHERE user_id = p_user_id;
+  -- An admin made Staff saw every open invite code: they stop working.
+  IF v_target_role = 'admin' THEN
+    PERFORM public.org_expire_open_invites(v_org);
+  END IF;
 END
 $$;
 REVOKE ALL ON FUNCTION public.set_org_member_role(uuid, text) FROM PUBLIC, anon;
@@ -1104,14 +1144,16 @@ GRANT EXECUTE ON FUNCTION public.set_per_person_view(boolean) TO authenticated;
 
 -- Work per member over the last p_days days (1 to 366), for the owner and
 -- admins while the owner has the view on. No money. Sample rows are left
--- out. "Overdue" is as of today (server date), not the period.
+-- out. "Overdue" is as of today, not the period: p_today is the device's own
+-- date (follow-ups are due on the member's local day), the server date when
+-- missing or more than a day away from it.
 --   open_cases          open cases assigned to the member now
 --   leads_taken         leads captured in the period now assigned to the member
 --   follow_ups_done     follow-ups the member marked done in the period
 --   follow_ups_overdue  open follow-ups past due, the member's own or, with no
 --                       assignee of their own, on a case assigned to the member
 --   placements          cases assigned to the member that reached Placed in the period
-CREATE OR REPLACE FUNCTION public.team_work_by_person(p_days integer DEFAULT 30)
+CREATE OR REPLACE FUNCTION public.team_work_by_person(p_days integer DEFAULT 30, p_today date DEFAULT NULL)
 RETURNS TABLE (
   user_id uuid,
   display_name text,
@@ -1128,6 +1170,7 @@ AS $$
 DECLARE
   v_org uuid := public.current_org_id();
   v_since timestamptz;
+  v_today date := CASE WHEN p_today BETWEEN current_date - 1 AND current_date + 1 THEN p_today ELSE current_date END;
 BEGIN
   IF auth.uid() IS NULL OR v_org IS NULL THEN
     RAISE EXCEPTION 'Authentication is required' USING ERRCODE = '28000';
@@ -1158,8 +1201,8 @@ BEGIN
        LEFT JOIN public.cases c ON c.id = f.case_id
       WHERE f.org_id = v_org AND NOT f.is_sample AND f.status = 'open'
         AND coalesce(f.assigned_to, c.assigned_to) = m.user_id
-        AND f.due_on < current_date
-        AND (f.snoozed_until IS NULL OR f.snoozed_until <= current_date))::integer,
+        AND f.due_on < v_today
+        AND (f.snoozed_until IS NULL OR f.snoozed_until <= v_today))::integer,
     (SELECT count(DISTINCT h.case_id) FROM public.case_stage_history h
        JOIN public.cases c ON c.id = h.case_id
       WHERE h.org_id = v_org AND h.status = 'placed' AND h.entered_at >= v_since
@@ -1169,8 +1212,8 @@ BEGIN
    ORDER BY (m.role = 'owner') DESC, (m.role = 'admin') DESC, m.created_at;
 END
 $$;
-REVOKE ALL ON FUNCTION public.team_work_by_person(integer) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.team_work_by_person(integer) TO authenticated;
+REVOKE ALL ON FUNCTION public.team_work_by_person(integer, date) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.team_work_by_person(integer, date) TO authenticated;
 
 -- ===========================================================================
 -- 7. Backfill

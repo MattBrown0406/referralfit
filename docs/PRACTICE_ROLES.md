@@ -78,8 +78,10 @@ A direct write to the money columns of `cases` (`paid_amount`,
   workspace. The server itself (no signed-in user) is never refused.
 
 A new case's money values from Staff are dropped (a new case overwrites
-nothing, so an owner's or admin's are kept). A change of quote re-derives
-the payment status as it always has.
+nothing, so an owner's or admin's are kept, also when the row is sent
+without `org_id`: the trigger resolves the workspace itself, as
+`cases_set_org` does after it). A change of quote re-derives the payment
+status as it always has.
 
 ### Payment RPCs
 
@@ -95,7 +97,10 @@ the payment status as it always has.
     and the quote's status back.
   * A change that only touches the quote is now a `system` timeline entry,
     "Fee quote: $5,000" (or "Fee quote cleared"), so Staff see it too. Any
-    change to payments stays a `payment` entry.
+    change to payments stays a `payment` entry. So does a quote-only save
+    by the owner or an admin that changes the payment record (a refund set
+    back to none, a partial balance paid off by a lower quote): it reads
+    "Payment updated - Status: paid - Quoted: $2,000" and Staff never see it.
 
 * `update_case_payment_with_event(p_case_id, p_event_id, p_patch)`
   (signature unchanged, older builds only): `save_case_payment`, except for
@@ -124,10 +129,19 @@ workspace has Staff.
 | RPC | Who | Notes |
 | --- | --- | --- |
 | `create_org_invite()` | owner, admin | was owner only |
-| `remove_org_member(p_user_id)` | owner, admin | never the owner, never yourself |
-| `set_org_member_role(p_user_id, p_role)` | owner, admin | `p_role` is `admin` or `member`; never the owner |
+| `revoke_org_invite(p_invite_id)` | owner, admin | new (20261208160000): cancels an open invite of the workspace (expires it now); `22023` for a used one, `P0002` outside the workspace |
+| `remove_org_member(p_user_id)` | owner, admin | never the owner, never yourself; removing an admin expires every open invite |
+| `set_org_member_role(p_user_id, p_role)` | owner, admin | `p_role` is `admin` or `member`; never the owner; making an admin Staff expires every open invite |
 | `transfer_org_ownership(p_user_id)` | owner | new owner gets `owner`, the old owner becomes `admin` |
 | `org_invites` read | owner, admin | was owner only |
+
+Invite codes are credentials and admins read all of them, owner-made ones
+included. So when an admin is removed or made Staff, every open invite of
+the workspace stops working (`org_invite` rows expire now,
+`org_expire_open_invites`): a removed admin cannot come back with a code
+they saw. Removing Staff leaves invites alone (Staff never read codes). An
+invite that expires at this moment is already expired for
+`accept_org_invite`.
 
 An admin can make themselves Staff (the app asks first). Renaming the
 practice, its directory profile, the intake link and the lead response
@@ -138,14 +152,27 @@ means. The owner and admins get a Change button with the actions the server
 allows (`memberActions` in `src/lib/roles.ts`). "Make owner" asks first and
 explains that the owner becomes an admin. The account-deletion message for
 an owner with a team now says to make someone else owner (it used to say to
-contact ReferralFit).
+contact ReferralFit), on the server too: `prepare_account_deletion`,
+`delete_own_account` and `accept_org_invite` say "Make one of them the
+owner (Transfer ownership, in Team settings) or remove them".
+
+Both account-deletion RPCs make their refusals through one internal check,
+`account_deletion_check(p_user)` (20261208160000): the only Director of a
+program with other staff, then an owner with other members. It locks the
+caller's own `org_members` row first, the row `transfer_org_ownership`
+locks, so a transfer of ownership to an account and that account's
+deletion run one after the other and never leave a workspace without an
+owner.
 
 ## Per-person view
 
 Off by default (`orgs.per_person_view`). Only the owner turns it on or off
 (`set_per_person_view(p_on)`), in Workspace, once the workspace has more
 than one member. While it is on, the owner and admins see "Work by person"
-for the last 7, 30 or 90 days (`team_work_by_person(p_days)`, 1 to 366):
+for the last 7, 30 or 90 days (`team_work_by_person(p_days, p_today)`,
+1 to 366 days; `p_today` is the device's own date, since follow-ups are due
+on the member's local day; missing, or more than a day from the server's
+date, the server's date is used):
 
 | Column | Meaning |
 | --- | --- |

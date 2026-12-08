@@ -146,6 +146,14 @@ otherwise `manual`: the practitioner texts or emails the summary from the
 phone's own Messages or Mail, with an answer link the program can answer
 from itself (see "Answer links"), or logs the answer by hand.
 
+When a listing's last staff member leaves (removed, left, account deleted,
+or the claim undone), its open, unanswered requests become `manual`
+(trigger `center_members_placement_channel`, 20261208160000), so the
+practice can send an answer link instead of waiting on a portal nobody
+reads. Requests already stranded that way were moved by the migration. A
+request answered in the portal keeps its channel. If the listing gets staff
+again, those requests stay `manual`.
+
 `answered_via` (20261108130000) says how an answer arrived: `portal`,
 `link` or `practice`; NULL while unanswered. A BEFORE UPDATE trigger
 (`placement_recipient_answered_via`) keeps it right for every writer.

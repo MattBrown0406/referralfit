@@ -530,7 +530,7 @@ SET search_path = public
 AS $$
   SELECT r.id, r.case_id, r.signer_contact_id, r.signer_name, r.signer_relationship, r.client_signed,
          r.recipient_kind, r.recipient_partner_id, coalesce(r.recipient_listing_id, p.global_partner_id),
-         coalesce(r.recipient_org_id, g.owner_org_id), r.recipient_name,
+         CASE WHEN g.id IS NOT NULL THEN g.owner_org_id ELSE r.recipient_org_id END, r.recipient_name,
          r.share_attendance, r.share_progress, r.share_assessment, r.share_treatment_plan,
          r.share_discharge, r.share_other, r.purpose, r.signed_on, r.expires_on, r.expires_event,
          r.signed_how, r.document_id, d.label, r.note, r.revoked_at, r.revoked_by,
@@ -614,7 +614,8 @@ BEGIN
        AND r.signed_on <= current_date
        AND (r.expires_on IS NULL OR r.expires_on >= current_date)
        AND ((v_listing IS NOT NULL AND coalesce(r.recipient_listing_id, p.global_partner_id) = v_listing)
-         OR (p_recipient_org IS NOT NULL AND (r.recipient_org_id = p_recipient_org OR g.owner_org_id = p_recipient_org)))
+         OR (p_recipient_org IS NOT NULL
+             AND CASE WHEN g.id IS NOT NULL THEN g.owner_org_id ELSE r.recipient_org_id END = p_recipient_org))
        AND (p_scope IS NULL OR CASE p_scope
              WHEN 'attendance' THEN r.share_attendance
              WHEN 'progress' THEN r.share_progress

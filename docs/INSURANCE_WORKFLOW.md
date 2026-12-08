@@ -76,8 +76,11 @@ through the functions below so each change lands on the case timeline with
   is the program name (any letter case; for example the step "Done -> still
   waiting" left in the chase's place, 20261024120000 section 19),
   and writes "VOB in-network: <program>, about $500 out of pocket (per
-  Maria)". Moving back to `requested` or `pending` clears `answered_at`. A
-  note-only edit writes no entry.
+  Maria)". `answered_at` is stamped when the request is first answered;
+  changing one answer to another (in-network to out-of-network) keeps it,
+  so the turnaround stays true (20261208160000). Moving back to `requested`
+  or `pending` clears `answered_at` and reopens the chase follow-up the
+  answer closed. A note-only edit writes no entry.
 - `save_case_benefits(p_case_id, p_patch, p_event_id)` stores the plan and
   writes "Insurance plan added: Aetna PPO Choice (subscriber: parent)" when
   something changed. The entry never includes the member id digits.

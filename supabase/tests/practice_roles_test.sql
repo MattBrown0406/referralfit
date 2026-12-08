@@ -45,8 +45,8 @@ SELECT ok(
 SELECT ok(
   has_function_privilege('authenticated', 'public.set_org_member_role(uuid,text)', 'EXECUTE')
   AND has_function_privilege('authenticated', 'public.transfer_org_ownership(uuid)', 'EXECUTE')
-  AND has_function_privilege('authenticated', 'public.team_work_by_person(integer)', 'EXECUTE')
-  AND NOT has_function_privilege('anon', 'public.team_work_by_person(integer)', 'EXECUTE')
+  AND has_function_privilege('authenticated', 'public.team_work_by_person(integer,date)', 'EXECUTE')
+  AND NOT has_function_privilege('anon', 'public.team_work_by_person(integer,date)', 'EXECUTE')
   AND NOT has_function_privilege('authenticated', 'public.case_payments_refresh(uuid,uuid)', 'EXECUTE')
   AND NOT has_function_privilege('authenticated', 'public.practice_receipts_in(uuid)', 'EXECUTE')
   AND has_function_privilege('authenticated', 'public.save_case_payment(uuid,uuid,jsonb)', 'EXECUTE')
@@ -383,6 +383,13 @@ RESET ROLE;
 -- ===========================================================================
 -- H. Joining a practice, removal, transfer of ownership
 -- ===========================================================================
+
+-- Setting an admin back to Staff (above) expired the open codes (they saw
+-- them all): the admin makes a fresh one.
+SELECT set_config('request.jwt.claim.sub', 'f2000000-0000-0000-0000-0000000000a7', true);
+SET LOCAL ROLE authenticated;
+SELECT set_config('test.code', code, true) FROM public.create_org_invite();
+RESET ROLE;
 
 -- j1, solo, has a paid case; the mirror is real in their own workspace.
 SELECT set_config('request.jwt.claim.sub', 'f5000000-0000-0000-0000-0000000000a7', true);

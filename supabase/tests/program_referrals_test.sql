@@ -413,8 +413,8 @@ SELECT results_eq(
 );
 SELECT is(
   (SELECT array_agg(k ORDER BY k) FROM (SELECT jsonb_object_keys(to_jsonb(s)) AS k FROM public.program_referral_stats() s) x),
-  ARRAY['consult_or_intervention', 'entered_treatment', 'last_referred_at', 'median_minutes_to_reach', 'reached_within_24h',
-        'sent', 'shared', 'to_display', 'to_global_partner_id'],
+  ARRAY['consult_of', 'consult_or_intervention', 'entered_treatment', 'last_referred_at', 'median_minutes_to_reach', 'reached_of',
+        'reached_within_24h', 'sent', 'shared', 'to_display', 'to_global_partner_id', 'treatment_of'],
   'the track record has no destination column: no count of where clients went'
 );
 SELECT ok(

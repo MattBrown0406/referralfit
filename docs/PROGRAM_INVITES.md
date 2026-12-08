@@ -772,7 +772,9 @@ the count, and that a sample program never gets the card.
 - Website confirmed is offered only on a waiting request. There is no list
   of unconfirmed websites to work through ahead of time.
 - Remove this manager is offered for automatic approvals of the last 90
-  days. For any other program account, call
+  days while anyone manages the listing (`still_managed`): since
+  20261208160000 that includes staff the claiming account brought in after
+  it left itself. For any other program account, call
   `remove_program_manager('<listing>', '')` as a platform admin.
 - A practice that is 7 days old needs only one case to have invitations
   emailed, and a case is free to make. The age is what slows abuse down,
