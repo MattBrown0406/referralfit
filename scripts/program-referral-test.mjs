@@ -102,6 +102,22 @@ function ok(label, value) {
     median_minutes_to_reach: 780, consult_or_intervention: 1, entered_treatment: 1, last_referred_at: '2026-11-08T00:00:00Z',
   }), { name: 'Cascade Interventions', sent: '4', reached: '50% (1 of 2)', median: '13 h', consult: '50% (1 of 2)',
         treatment: '50% (1 of 2)', note: '2 not shared or closed' });
+  // A release that names only some steps: each rate is out of the referrals
+  // where that step is shared, never 0% for steps nobody could see.
+  check('per-rate denominators', statsLine({
+    to_global_partner_id: 'x', to_display: 'Cascade Interventions', sent: 3, shared: 3, reached_within_24h: 1,
+    median_minutes_to_reach: 60, consult_or_intervention: 1, entered_treatment: 1, last_referred_at: '2026-12-08T00:00:00Z',
+    reached_of: 2, consult_of: 1, treatment_of: 2,
+  }), { name: 'Cascade Interventions', sent: '3', reached: '50% (1 of 2)', median: '1 h', consult: '100% (1 of 1)',
+        treatment: '50% (1 of 2)', note: '' });
+  check('no step shared reads as a dash', statsLine({
+    to_global_partner_id: 'x', to_display: 'C', sent: 1, shared: 1, reached_within_24h: 0, median_minutes_to_reach: null,
+    consult_or_intervention: 0, entered_treatment: 0, last_referred_at: 't', reached_of: 0, consult_of: 0, treatment_of: 1,
+  }).consult, '-');
+  const fixes = read('supabase/migrations/20261208160000_audit_round1_fixes.sql');
+  const fixedStats = /FUNCTION public\.program_referral_stats\(\)\s*RETURNS TABLE\(([^)]*)\)/.exec(fixes);
+  ok('the fixed stats function returns no destination', fixedStats && !/placed|destination|return/i.test(fixedStats[1]));
+  ok('the fixed stats function keeps the old columns first', fixedStats && /^to_global_partner_id uuid, to_display text, sent integer, shared integer, reached_within_24h integer, median_minutes_to_reach integer, consult_or_intervention integer, entered_treatment integer, last_referred_at timestamp with time zone,/.test(fixedStats[1]));
   const ui = read('portal/src/ProgramReferrals.tsx');
   const headers = [...ui.matchAll(/<th scope="col">([^<]+)<\/th>/g)].map((match) => match[1]);
   check('the track record\'s columns', headers, ['Interventionist', 'Referred', 'Reached within 24 hours', 'Median time to first contact',

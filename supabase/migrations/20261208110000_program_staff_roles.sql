@@ -464,8 +464,10 @@ BEGIN
 END
 $$;
 
--- A Director of the same listing, or ReferralFit (platform admin), may
--- change a role. The last Director cannot step down (the trigger).
+-- A Director of the same listing, or ReferralFit (a platform admin, or the
+-- server itself with no signed-in user: the SQL editor, the service role, as
+-- approve_center_claim_request allows), may change a role. The last
+-- Director cannot step down (the trigger).
 CREATE OR REPLACE FUNCTION public.center_staff_target_listing(p_user_id uuid)
 RETURNS uuid
 LANGUAGE plpgsql STABLE SECURITY DEFINER
@@ -473,16 +475,14 @@ SET search_path = public
 AS $$
 DECLARE
   v_listing uuid;
+  v_staff boolean := auth.uid() IS NULL OR public.is_platform_admin();
 BEGIN
-  IF auth.uid() IS NULL THEN
-    RAISE EXCEPTION 'Authentication is required' USING ERRCODE = '28000';
-  END IF;
   SELECT m.global_partner_id INTO v_listing FROM public.center_members m WHERE m.user_id = p_user_id;
   IF v_listing IS NOT NULL
-     AND (public.is_platform_admin() OR v_listing = public.center_listing_for('staff')) THEN
+     AND (v_staff OR v_listing = public.center_listing_for('staff')) THEN
     RETURN v_listing;
   END IF;
-  IF NOT public.is_platform_admin() AND public.center_listing_for('staff') IS NULL THEN
+  IF NOT v_staff AND public.center_listing_for('staff') IS NULL THEN
     RAISE EXCEPTION 'Only a Director of the program can manage its staff' USING ERRCODE = '42501';
   END IF;
   RAISE EXCEPTION 'That person is not on your program''s staff' USING ERRCODE = 'P0002';

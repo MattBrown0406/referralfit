@@ -39,7 +39,9 @@ BEGIN;
 -- 20261208120000 defines them: client-signed, not revoked, signed on or
 -- before today, not past expires_on, and naming that recipient (its practice
 -- workspace or listing read live through a partner's listing and a listing's
--- owner). Internal: no caller checks.
+-- owner). A release that names a listing names whoever owns it now: the
+-- practice stored when it was saved counts only when no listing is left.
+-- Internal: no caller checks.
 CREATE OR REPLACE FUNCTION public.case_releases_in_force(p_case_id uuid, p_recipient_org uuid, p_recipient_listing uuid)
 RETURNS SETOF public.case_releases
 LANGUAGE sql STABLE SECURITY DEFINER
@@ -56,7 +58,8 @@ AS $$
      AND r.signed_on <= current_date
      AND (r.expires_on IS NULL OR r.expires_on >= current_date)
      AND ((p_recipient_listing IS NOT NULL AND coalesce(r.recipient_listing_id, p.global_partner_id) = p_recipient_listing)
-       OR (p_recipient_org IS NOT NULL AND (r.recipient_org_id = p_recipient_org OR g.owner_org_id = p_recipient_org)))
+       OR (p_recipient_org IS NOT NULL
+           AND CASE WHEN g.id IS NOT NULL THEN g.owner_org_id ELSE r.recipient_org_id END = p_recipient_org))
 $$;
 REVOKE ALL ON FUNCTION public.case_releases_in_force(uuid, uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
 
@@ -320,7 +323,7 @@ BEGIN
   IF public.case_team_standing(p_case_id) IS DISTINCT FROM 'home' THEN RETURN; END IF;
   RETURN QUERY
   WITH named AS (
-    SELECT DISTINCT coalesce(r.recipient_org_id, g.owner_org_id) AS team_org
+    SELECT DISTINCT CASE WHEN g.id IS NOT NULL THEN g.owner_org_id ELSE r.recipient_org_id END AS team_org
       FROM public.case_releases r
       LEFT JOIN public.partners p ON p.id = r.recipient_partner_id AND p.org_id = r.org_id
       LEFT JOIN public.global_partners g ON g.id = coalesce(r.recipient_listing_id, p.global_partner_id)
