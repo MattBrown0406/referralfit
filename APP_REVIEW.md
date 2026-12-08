@@ -573,13 +573,14 @@ Support: https://referralfit.com/support
 
 ### 3f. Prepared: 1.7.0 (1), 2026-12-08
 
-1.5.0 is live (build 4). 1.6.0 (stay-length prices) was never submitted;
-1.7.0 includes it. Build 1.7.0 (1) is from main 1275e75 (PR #67): practice
+1.6.0 (1) is live (stay-length prices). Build 1.7.0 (1) is from main 1275e75 (PR #67): practice
 roles, program staff roles, releases, shared case teams, discharge
 handoffs, outcome reports, case referral links, search by state, and four
 audit rounds. The database changes 20261208100000 to 20261208190000 deploy
 from main and must be live before review.
-Before submitting: App Privacy as for 1.5.0 (3e); screenshots unchanged.
+Version 1.7.0 was created in App Store Connect through the API with this copy
+(contact and demo account as before). Before submitting: App Privacy as for
+1.5.0 (3e); screenshots unchanged.
 
 **Promotional text** (170 max)
 
@@ -605,7 +606,6 @@ Discharge handoffs and outcomes
 Also
 • Attach a referral partner to a case as "Referred by" or "Referred to".
 • Find programs searches the state you choose, or all states.
-• Programs can list their cash price for 1 week to 90 days, and costs compare per 30 days.
 • Fixes and reliability improvements.
 ```
 
