@@ -5,7 +5,7 @@
 -- This file is never pasted into production.
 
 BEGIN;
-SELECT plan(72);
+SELECT plan(73);
 
 -- Actors
 --   pa1  owner of practice A          pa2  staff of practice A (assignee of K1)
@@ -380,13 +380,18 @@ SELECT ok(has_function_privilege('service_role', 'public.placement_discharge_out
           'service role only');
 
 -- ===========================================================================
--- 11. Deleting the referral takes the handoff with it
+-- 11. Deleting the referral takes the handoff with it, only when the whole
+--     workspace goes (20261208190000, A-5)
 -- ===========================================================================
 
 RESET ROLE;
 SELECT set_config('request.jwt.claim.sub', '', true);
+SELECT throws_ok($$ DELETE FROM public.referrals WHERE id = 'd5110000-0000-0000-0000-0000000000d5' $$,
+                 '22023', 'A program sent discharge details for this referral, so it stays on the case.',
+                 'a referral with discharge details is not deleted on its own');
+SELECT set_config('referralfit.workspace_delete', 'on', true);
 SELECT lives_ok($$ DELETE FROM public.referrals WHERE id = 'd5110000-0000-0000-0000-0000000000d5' $$,
-                'the practice deleting its referral is not blocked');
+                'the workspace deletion deletes it');
 SELECT is((SELECT count(*)::int FROM public.discharge_handoffs WHERE referral_id = 'd5110000-0000-0000-0000-0000000000d5')
           + (SELECT count(*)::int FROM public.discharge_handoff_notes WHERE handoff_id = 'd5210000-0000-0000-0000-0000000000d5')
           + (SELECT count(*)::int FROM public.discharge_plans WHERE referral_id = 'd5110000-0000-0000-0000-0000000000d5'),

@@ -208,7 +208,9 @@ Two more (20261208180000): the **staff invitation** above, and the
 **removal notice**. When ReferralFit removes a program's manager
 (`remove_program_manager`), every removed staff member, the Director
 included, gets one email (kind `staff_removed`, one per address, in the same
-transaction, no client data, no button):
+transaction, no client data, no button). Not an account (or address) that
+gets the claim decision email in the same removal (its approved claim is
+declined): that email already says so (20261208190000, A-1).
 
 - Subject: "Your ReferralFit access to [Program] has ended"
 - "Your access to [Program] on ReferralFit has ended. If you think this is a

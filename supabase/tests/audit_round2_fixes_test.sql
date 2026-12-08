@@ -75,7 +75,8 @@ VALUES
   ('b2f30000-0000-0000-0000-0000000000b2', 'b2010000-0000-0000-0000-0000000000b2', 'Front desk', 'Cedar House East', ARRAY['Inpatient'], NULL),
   ('b2f40000-0000-0000-0000-0000000000b2', 'b2010000-0000-0000-0000-0000000000b2', 'Admissions', 'Juniper Ridge', ARRAY['Inpatient'], 'b2e30000-0000-0000-0000-0000000000b2'),
   ('b2f50000-0000-0000-0000-0000000000b2', 'b2040000-0000-0000-0000-0000000000b2', 'Admissions', 'Cedar House', ARRAY['Inpatient'], 'b2e10000-0000-0000-0000-0000000000b2'),
-  ('b2f60000-0000-0000-0000-0000000000b2', 'b2100000-0000-0000-0000-0000000000b2', 'Admissions', 'Cedar House', ARRAY['Inpatient'], 'b2e10000-0000-0000-0000-0000000000b2');
+  ('b2f60000-0000-0000-0000-0000000000b2', 'b2100000-0000-0000-0000-0000000000b2', 'Admissions', 'Cedar House', ARRAY['Inpatient'], 'b2e10000-0000-0000-0000-0000000000b2'),
+  ('b2f70000-0000-0000-0000-0000000000b2', 'b2010000-0000-0000-0000-0000000000b2', 'Admissions', 'Willow Creek', ARRAY['Inpatient'], 'b2e20000-0000-0000-0000-0000000000b2');
 
 -- Cases of practice A: one placement per discharge scenario (M1-M9), the
 -- lock cases (KL), the lead source cases (KR, KR2), the outcome report case
@@ -108,7 +109,7 @@ SELECT pg_temp.ref('50000', '1', '5', 'outbound', 'Placed', true, current_date -
 SELECT pg_temp.ref('60000', '1', '6', 'outbound', 'Placed', true, current_date - 20, 'M6', NULL, NULL, true);
 SELECT pg_temp.ref('70000', '1', '7', 'outbound', 'Placed', true, current_date - 20, 'M7', true, current_date - 3, NULL);
 SELECT pg_temp.ref('80000', '1', '8', 'outbound', 'Placed', true, current_date - 30, 'M8a', NULL, NULL, NULL);
-SELECT pg_temp.ref('81000', '1', '8', 'outbound', 'Placed', true, current_date - 10, 'M8b', NULL, NULL, NULL);
+SELECT pg_temp.ref('81000', '7', '8', 'outbound', 'Placed', true, current_date - 10, 'M8b', NULL, NULL, NULL);
 SELECT pg_temp.ref('90000', '1', '9', 'outbound', 'Placed', true, current_date - 400, 'M9', NULL, NULL, NULL);
 SELECT pg_temp.ref('a1000', '2', 'a', 'outbound', 'Pending', NULL, NULL, 'L1', NULL, NULL, NULL);
 SELECT pg_temp.ref('a2000', '2', 'a', 'outbound', 'Pending', NULL, NULL, 'L2', NULL, NULL, NULL);
@@ -216,9 +217,9 @@ SELECT is((SELECT array_agg(status ORDER BY id) FROM public.cases WHERE id IN ('
           ARRAY['aftercare', 'aftercare', 'aftercare', 'placed', 'placed'],
           'D-3: completed, ama and administrative move a placed case to aftercare; a step-down or transfer does not');
 SELECT is((SELECT status FROM public.cases WHERE id = 'b2c80000-0000-0000-0000-0000000000b2'), 'placed',
-          'D-3: not while a later placement on the case has no handoff');
+          'D-3: not while a later placement on the case (at another program) has no handoff');
 SET LOCAL ROLE authenticated;
-SELECT set_config('request.jwt.claim.sub', 'b2060000-0000-0000-0000-0000000000b2', true);
+SELECT set_config('request.jwt.claim.sub', 'b2090000-0000-0000-0000-0000000000b2', true);
 SELECT lives_ok($$ SELECT public.send_discharge_handoff('b2a81000-0000-0000-0000-0000000000b2', pg_temp.ho('completed')) $$, 'the later one');
 RESET ROLE;
 SELECT is((SELECT status FROM public.cases WHERE id = 'b2c80000-0000-0000-0000-0000000000b2'), 'aftercare',

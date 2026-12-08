@@ -74,7 +74,8 @@ database (org scoping), not by the UI.
     (the program can see it as its client): "The program sees this placement
     in ReferralFit, so it stays on the case. Change its outcome first if it
     was not a placement." (`placed`).
-  - the existing placement-record message is unchanged.
+  - the existing placement-record message is unchanged; since
+    20261208190000 it carries HINT `placement_record`, as the trigger's does.
 - **Direction and outcome are locked on the server** (trigger
   `referrals_placement_lock`, BEFORE UPDATE OF direction, outcome on
   `referrals`; the app writes referrals straight through PostgREST, so a
