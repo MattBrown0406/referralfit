@@ -38,6 +38,7 @@ import { FamilyAssessmentModal } from './FamilyAssessmentModal';
 import { renderSavedCopyNotice } from '../screens/chrome';
 import { OutreachSheetView } from './OutreachSheetView';
 import { CasePlacementSection } from './CasePlacementSection';
+import { CaseReleasesSection } from './CaseReleasesSection';
 import type { AppModel } from '../useAppModel';
 
 // ─── Case file modals ────────────────────────────────────────────────────
@@ -56,7 +57,7 @@ export function CaseDetailModal({ app }: { app: AppModel }) {
     notePendingCaseField, flushPendingCaseFields, caseFieldResets, closeCase,
     openBenefitsEditor, openVobRequest, openVobAnswer, changeCaseStatus, selectCasePaymentStatus, removeCaseContact, openOutreachForCase,
     contactAction, addTimelineEntry, pickCaseDocument, viewCaseDocument, removeCaseDocument, startMatchForCase, teamWorkspace, pickCaseAssignee,
-    pickFollowUpAssignee, followUpAssigneeLabel, timelineMetaLine, openCaseNextStep, sampleIdx, partnerById,
+    pickFollowUpAssignee, followUpAssigneeLabel, timelineMetaLine, openCaseNextStep, sampleIdx, partnerById, realPartners,
   } = app;
   if (!activeCase) return null;
   // iOS cannot reliably present a second sibling React Native <Modal> while
@@ -200,6 +201,24 @@ export function CaseDetailModal({ app }: { app: AppModel }) {
             {/* Placement: Find programs, the saved match, program answers, referrals and packets — in one place */}
             {CasePlacementSection(app, record)}
             {!sampleCase && <PracticeCasePanel key={app.activeUserId + record.id} caseId={record.id} program={app.partnerById.get(app.casePlacements.get(record.id)?.referral?.partnerId || app.casePlacements.get(record.id)?.match?.assignedPartnerId || '')?.organization || ''}/>}
+
+            {/* Releases of information: who may receive what, until when; revocation is one way (docs/RELEASES.md). Not kept for a sample case. */}
+            {!sampleCase && (
+              <CaseReleasesSection
+                key={activeUserId + record.id}
+                caseId={record.id}
+                contacts={caseContacts}
+                partners={realPartners.map((partner) => ({ id: partner.id, label: partner.organization || partner.name }))}
+                documents={caseDocuments}
+                onViewDocument={(documentId) => {
+                  const document = caseDocuments.find((item) => item.id === documentId);
+                  if (document) void viewCaseDocument(document);
+                  else Alert.alert('Signed copy not here', 'The document is not on this case anymore. Pull to refresh.');
+                }}
+                onChanged={refreshAfterServerChange}
+                nameFor={(userId) => (userId && userId === activeUserId.toLowerCase() ? 'you' : memberDisplayName(members, userId))}
+              />
+            )}
 
             <View style={styles.infoCard}>
               <View style={styles.caseSectionHeader}>
