@@ -318,6 +318,19 @@ export function validatePost(scope: TeamScope | null, body: string, allowed: Tea
   return { scope, body: text };
 }
 
+/**
+ * One post being sent: its id is made once per draft and kept until the post
+ * goes through or the draft changes (audit round 2, T-3). A retry after a
+ * timeout sends the same id, and the server answers a repeat with the post
+ * it already has, so it never lands twice.
+ */
+export type PostAttempt = { id: string; caseId: string; scope: TeamScope; body: string };
+
+export function postAttemptFor(previous: PostAttempt | null, caseId: string, scope: TeamScope, body: string, makeId: () => string): PostAttempt {
+  if (previous && previous.caseId === caseId && previous.scope === scope && previous.body === body) return previous;
+  return { id: makeId(), caseId, scope, body };
+}
+
 export function validateShareTitle(title: string): { error: string } | { title: string } {
   const text = title.trim();
   if (!text) return { error: 'Enter the name the team will see for this case.' };

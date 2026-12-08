@@ -19,6 +19,7 @@ import { discardSharedFile, readSharedNote, sweepSharedCopies, useIncomingShare 
 import { sweepConversationCopies } from '../../lib/conversation-file';
 import { shareKey, SHARE_UNREADABLE_MESSAGE, type SharedNote, type SharedPayload } from '../../lib/share-intake';
 import { fetchListingBeds } from '../../lib/directory';
+import { fetchCaseTeam } from '../../lib/case-team';
 import { parseWholeDollars } from '../../lib/business';
 import { type PartnerPlanStatus, planNetworkStatusForPartner } from '../../lib/insurance';
 import { useCredentialIndex } from '../../lib/CredentialsCard';
@@ -113,13 +114,34 @@ export function useLiveData(
           // A case team post: the practice's own case opens its file (the
           // post is on its timeline); another practice's case opens the
           // shared case sheet from Cases (docs/CASE_TEAMS.md).
-          if (caseId && latestCasesRef.current.some((item) => item.id === caseId)) {
+          const openOwnCase = (id: string) => {
             setTab('home');
             pendingNotificationAtRef.current = Date.now();
-            setPendingNotificationCaseId(caseId);
+            setPendingNotificationCaseId(id);
+          };
+          if (caseId && latestCasesRef.current.some((item) => item.id === caseId)) {
+            openOwnCase(caseId);
           } else if (caseId) {
-            setTab('cases');
-            setSharedCaseId(caseId);
+            // Not on this phone's case list: on a cold start the list may not
+            // have loaded yet, so it may still be the practice's own case
+            // (audit round 2, T-6). Read again, then ask the server whose case
+            // it is; only another practice's case opens the shared sheet.
+            void (async () => {
+              await refreshFromServer('pull').catch(() => undefined);
+              if (latestCasesRef.current.some((item) => item.id === caseId)) {
+                openOwnCase(caseId);
+                return;
+              }
+              const team = await fetchCaseTeam(caseId).catch(() => null);
+              if (team?.view?.role === 'home') {
+                openOwnCase(caseId);
+                return;
+              }
+              afterSheetCloses(() => {
+                setTab('cases');
+                setSharedCaseId(caseId);
+              }, { ifScreenBusy: 'wait' });
+            })();
           } else {
             setTab('home');
           }

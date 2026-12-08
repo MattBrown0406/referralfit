@@ -4,6 +4,7 @@ import {
   REDISCLOSURE_REMINDER,
   RELEASE_DISCLAIMER,
   RELEASE_SCOPES,
+  canEditRelease,
   contactIsClient,
   emptyReleaseForm,
   fetchCaseReleases,
@@ -13,6 +14,7 @@ import {
   revokeCaseRelease,
   saveCaseRelease,
   scopeText,
+  serverDay,
   showsRedisclosureReminder,
   signedHowLabel,
   signerText,
@@ -72,6 +74,9 @@ export function CaseReleasesSection({ caseId, contacts, partners, documents, onV
   const liveCase = useRef(caseId);
   liveCase.current = caseId;
   const today = localDay();
+  // Whether a release is in force turns over at the server's midnight (UTC),
+  // so its status is told by that day; the form's dates stay the member's.
+  const statusDay = serverDay();
 
   const load = useCallback(() => {
     const forCase = caseId;
@@ -105,7 +110,7 @@ export function CaseReleasesSection({ caseId, contacts, partners, documents, onV
   }, [directoryQuery, form?.recipientKind]);
 
   if (loaded && !loaded.available) return null;
-  const releases = loaded && loaded.caseId === caseId ? sortReleases(loaded.releases, today) : [];
+  const releases = loaded && loaded.caseId === caseId ? sortReleases(loaded.releases, statusDay) : [];
 
   function openForm(next: ReleaseForm) {
     setRevoking(null);
@@ -198,7 +203,7 @@ export function CaseReleasesSection({ caseId, contacts, partners, documents, onV
   );
 
   function renderRelease(release: CaseRelease) {
-    const chip = statusChip(release, today);
+    const chip = statusChip(release, statusDay);
     const tone = TONES[chip.tone];
     const inForce = !release.revokedAt;
     const revokeOpen = revoking?.id === release.id;
@@ -222,17 +227,22 @@ export function CaseReleasesSection({ caseId, contacts, partners, documents, onV
         {!release.clientSigned && inForce ? (
           <Text style={styles.touchLogNote}>Signed by a family member, not the client. The client's own release is needed to share the client's treatment information.</Text>
         ) : null}
-        {showsRedisclosureReminder(release, today) ? <Text style={[styles.touchLogNote, { color: COLORS.inkSoft }]}>{REDISCLOSURE_REMINDER}</Text> : null}
+        {showsRedisclosureReminder(release, statusDay) ? <Text style={[styles.touchLogNote, { color: COLORS.inkSoft }]}>{REDISCLOSURE_REMINDER}</Text> : null}
         {release.revokedAt ? (
           <Text style={styles.touchLogNote}>
             Revoked {releaseDay(localDay(new Date(release.revokedAt)))}{release.revokedBy ? ` by ${nameFor(release.revokedBy)}` : ''}{release.revokeNote ? `: ${release.revokeNote}` : ''}
           </Text>
         ) : null}
+        {inForce && !canEditRelease(release, statusDay) ? (
+          <Text style={styles.touchLogNote}>Expired. To renew it, add the new signed release.</Text>
+        ) : null}
         {inForce && !revokeOpen ? (
           <View style={{ flexDirection: 'row', gap: 16, marginTop: 2 }}>
-            <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Edit the release for ${release.recipientName}`} onPress={() => openForm(formFromRelease(release))} style={{ minHeight: 44, justifyContent: 'center' }}>
-              <Text style={styles.saveText}>Edit</Text>
-            </TouchableOpacity>
+            {canEditRelease(release, statusDay) ? (
+              <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Edit the release for ${release.recipientName}`} onPress={() => openForm(formFromRelease(release))} style={{ minHeight: 44, justifyContent: 'center' }}>
+                <Text style={styles.saveText}>Edit</Text>
+              </TouchableOpacity>
+            ) : null}
             <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Revoke the release for ${release.recipientName}`} onPress={() => setRevoking({ id: release.id, note: '' })} style={{ minHeight: 44, justifyContent: 'center' }}>
               <Text style={[styles.saveText, { color: COLORS.coral }]}>Revoke</Text>
             </TouchableOpacity>

@@ -12,6 +12,7 @@ import {
   invitableCandidates,
   inviteTeamPractice,
   mergeTimeline,
+  postAttemptFor,
   postToCaseTeam,
   postByline,
   reloadCaseTeam,
@@ -22,6 +23,7 @@ import {
   useCaseTeam,
   validatePost,
   validateShareTitle,
+  type PostAttempt,
   type TeamCandidate,
   type TeamPost,
   type TeamScope,
@@ -65,6 +67,7 @@ export function CaseTeamSection({ caseId, contacts, onChanged }: CardProps) {
   const [titleDraft, setTitleDraft] = useState<string | null>(null);
   const [scope, setScope] = useState<TeamScope | null>(null);
   const [draft, setDraft] = useState('');
+  const postAttempt = useRef<PostAttempt | null>(null);
   const [busy, setBusy] = useState(false);
   const liveCase = useRef(caseId);
   liveCase.current = caseId;
@@ -160,9 +163,13 @@ export function CaseTeamSection({ caseId, contacts, onChanged }: CardProps) {
     if (busy) return;
     const checked = validatePost(scope, draft, null);
     if ('error' in checked) { Alert.alert('Not posted', checked.error); return; }
+    // The same id for the same draft until it goes through (postAttemptFor).
+    const attempt = postAttemptFor(postAttempt.current, caseId, checked.scope, checked.body, () => makeId('post'));
+    postAttempt.current = attempt;
     setBusy(true);
     try {
-      await postToCaseTeam(makeId('post'), caseId, checked.scope, checked.body);
+      await postToCaseTeam(attempt.id, caseId, checked.scope, checked.body);
+      postAttempt.current = null;
       setDraft('');
       setScope(null);
       reloadCaseTeam(caseId);

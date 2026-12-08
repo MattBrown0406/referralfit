@@ -71,6 +71,18 @@ const base = {
     releaseStatus({ revokedAt: '2026-12-08T00:00:00Z', expiresOn: addDays(today, 100) }, today),
     releaseStatus({ revokedAt: '2026-12-08T00:00:00Z', expiresOn: addDays(today, -100) }, today),
   ], ['revoked', 'revoked']);
+  // Audit round 2 (T-5): signed on a later day than the server's is not in force yet.
+  check('a future signed date is not yet in force', releaseStatus({ revokedAt: null, expiresOn: addDays(today, 100), signedOn: addDays(today, 1) }, today), 'not_yet');
+  check('signed today is in force', releaseStatus({ revokedAt: null, expiresOn: addDays(today, 100), signedOn: today }, today), 'active');
+  check('revoked still wins', releaseStatus({ revokedAt: 'x', expiresOn: null, signedOn: addDays(today, 1) }, today), 'revoked');
+  check('the server day is UTC', [rules.serverDay(new Date('2026-12-09T02:00:00Z')), rules.serverDay(new Date('2026-12-08T23:59:00Z'))], ['2026-12-09', '2026-12-08']);
+  // T-4: an expired release is renewed with a new one, never edited.
+  check('edit is offered while in force or not yet in force', [
+    rules.canEditRelease({ revokedAt: null, expiresOn: today }, today),
+    rules.canEditRelease({ revokedAt: null, expiresOn: addDays(today, -1) }, today),
+    rules.canEditRelease({ revokedAt: 'x', expiresOn: null }, today),
+    rules.canEditRelease({ revokedAt: null, expiresOn: null, signedOn: addDays(today, 1) }, today),
+  ], [true, false, false, true]);
   check('days left', [daysLeft('2026-12-08', today), daysLeft('2026-12-09', today), daysLeft('2027-01-07', today), daysLeft(null, today)],
     [0, 1, 30, null]);
 }
@@ -87,12 +99,14 @@ const base = {
     statusChip({ revokedAt: 'x', expiresOn: null }, today),
   ], [
     { label: 'Active', tone: 'good' },
-    { label: 'Expires today', tone: 'warn' },
+    { label: 'Ends today (UTC)', tone: 'warn' },
     { label: 'Expires tomorrow', tone: 'warn' },
     { label: 'Expires in 12 days', tone: 'warn' },
     { label: 'Expired', tone: 'off' },
     { label: 'Revoked', tone: 'off' },
   ]);
+  check('a future signed date reads "Not yet in force"', statusChip({ revokedAt: null, expiresOn: '2027-06-01', signedOn: '2026-12-09' }, today),
+    { label: 'Not yet in force', tone: 'warn' });
   check('days read like the server writes them', [releaseDay('2027-03-05'), releaseDay('2026-12-31')], ['Mar 5, 2027', 'Dec 31, 2026']);
   check('until', [
     untilText({ expiresOn: '2027-03-05', expiresEvent: '' }),
@@ -173,6 +187,13 @@ const base = {
     recipientListingId: 'g9', recipientOrgId: 'o9', recipientName: 'Stone Family Coaching' }).recipientKind, 'listing');
   check('a release whose listing is gone can only be named', formFromRelease({ ...base, recipientKind: 'listing', recipientPartnerId: null,
     recipientListingId: null }).recipientKind, 'other');
+  // Audit round 2 (T-1): a partner release whose partner is gone keeps its listing, never "someone else".
+  const orphan = formFromRelease({ ...base, recipientKind: 'partner', recipientPartnerId: null, recipientListingId: 'g7', recipientName: 'Cedar House' });
+  check('a partner release with its partner gone stays its listing', [orphan.recipientKind, orphan.recipientListingId, orphan.recipientName],
+    ['listing', 'g7', 'Cedar House']);
+  check('and saves to the same listing', validateReleaseForm(orphan, 'c1', today).payload.recipient_listing_id, 'g7');
+  check('with neither partner nor listing it can only be named', formFromRelease({ ...base, recipientKind: 'partner', recipientPartnerId: null,
+    recipientListingId: null }).recipientKind, 'other');
   const back = validateReleaseForm(formFromRelease(base), 'c1', today);
   check('a saved release round-trips through the form', [back.payload.id, back.payload.recipient_partner_id, back.payload.expires_on, back.payload.signed_how],
     ['r1', 'p1', '2027-06-01', 'paper']);
@@ -210,6 +231,9 @@ const base = {
   }
   ok('the app passes p_case_id, p_release, p_release_id and p_note', ['p_case_id: caseId', 'p_release: payload', 'p_release_id: releaseId', 'p_note: note'].every((arg) => api.includes(arg)));
   ok('the case file shows the section', caseFile.includes('<CaseReleasesSection'));
+  ok('status is told by the server\'s day', section.includes('const statusDay = serverDay();') && section.includes('statusChip(release, statusDay)')
+    && section.includes('sortReleases(loaded.releases, statusDay)'));
+  ok('no Edit on an expired release', section.includes('{canEditRelease(release, statusDay) ? ('));
   ok('not for a sample case', /\{!sampleCase && \(\s*<CaseReleasesSection/.test(caseFile));
   ok('the server refuses sample cases too', migration.includes("'Releases are not kept for sample cases.'"));
   ok('revoking asks first and says it cannot be undone', section.includes('This cannot be undone'));
