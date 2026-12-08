@@ -154,6 +154,11 @@ reads. Requests already stranded that way were moved by the migration. A
 request answered in the portal keeps its channel. If the listing gets staff
 again, those requests stay `manual`.
 
+The same happens when the listing itself is archived or merged into another
+(trigger `global_partners_placement_channel` on `global_partners`, AFTER
+UPDATE OF status, merged_into, audit round 2 G-6, 20261208180000): nobody
+would read the portal for it any more.
+
 `answered_via` (20261108130000) says how an answer arrived: `portal`,
 `link` or `practice`; NULL while unanswered. A BEFORE UPDATE trigger
 (`placement_recipient_answered_via`) keeps it right for every writer.

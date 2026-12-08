@@ -67,7 +67,10 @@ and for a revoked one who revoked it and why. In force first (soonest expiry
 first), then expired, then revoked.
 
 - **Add** opens the form in place (the case file is one native modal on iOS,
-  so nothing is stacked on it). **Edit** on a release in force; **Revoke**
+  so nothing is stacked on it). **Edit** on a release in force (not on an
+  expired one: the server refuses a new expiry on an expired release, "This
+  release has expired. Record a new release instead.", 42501, hint
+  `expired`, audit round 2 T-4); **Revoke**
   asks for an optional note, then "This cannot be undone: to share again,
   add a new release."
 - A release signed by a family member says: "Signed by a family member, not
@@ -172,7 +175,8 @@ true only when **one** release on the case is all of:
    was saved (`recipient_org_id`) counts only when no listing is left, so a
    listing that changes hands stops opening the gate for its old practice
    (audit 2026-12-08; `case_releases_in_force` in 20261208130000, which case
-   teams use too). A release typed in by name only never matches. With both arguments null the answer is false.
+   teams use too). Matt 2026-12-08: a release follows its listing to the
+   practice that owns it now. A release typed in by name only never matches. With both arguments null the answer is false.
 4. **Covering `p_scope`** when given: one of `attendance`, `progress`,
    `assessment`, `treatment_plan`, `discharge`, `other` (any text in
    Other). Null means any scope. One scope per call: to need two, call
@@ -224,6 +228,13 @@ SELECT has_function_privilege('anon', 'public.case_release_active(uuid, uuid, uu
 - When duplicate Directory listings are merged (`merge_global_partners`), a
   release to the removed listing loses its listing link (the name and a
   partner link stay), so the gate stops matching it: it fails closed.
+- Audit round 2 (T-1): when a practice's duplicate partners are merged
+  (`org_merge_linked_partner_copies`), its releases move to the kept partner
+  instead of losing the partner link. Editing a release whose Directory
+  recipient is no longer live is accepted as long as the recipient is not
+  changed (`save_case_release` keeps the stored recipient).
+- Matt 2026-12-08: a release follows its listing to the practice that owns
+  it now (T-7, docs/CASE_TEAMS.md).
 
 ## Not checked on a device
 

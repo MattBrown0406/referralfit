@@ -133,8 +133,8 @@ SELECT is((SELECT array_agg(referral_id ORDER BY referral_id) FROM public.list_p
           'the Director sees clients placed with Cedar House by both practices, admitted or recorded Placed');
 SELECT is((SELECT row(practice_name, client_label, admitted_on, planned_discharge_on, handoff)::text
              FROM public.list_program_placements() WHERE referral_id = 'd5110000-0000-0000-0000-0000000000d5'),
-          row('Rivera Interventions', 'JR, 34M', current_date - 20, NULL::date, NULL::jsonb)::text,
-          'with the practice''s name, its label for the client and the admit date');
+          row('Rivera Interventions', 'J.', current_date - 20, NULL::date, NULL::jsonb)::text,
+          'with the practice''s name, initials made from its label for the client (20261208180000) and the admit date');
 
 SELECT set_config('request.jwt.claim.sub', 'd5c20000-0000-0000-0000-0000000000d5', true);
 SELECT is((SELECT count(*)::int FROM public.list_program_placements()), 2, 'Admissions sees the same clients');
@@ -236,7 +236,7 @@ SELECT is((SELECT status FROM public.cases WHERE id = 'd5010000-0000-0000-0000-0
           'a placed case moves to aftercare');
 SELECT is((SELECT count(*)::int FROM public.case_events
             WHERE case_id = 'd5010000-0000-0000-0000-0000000000d5' AND referral_id = 'd5110000-0000-0000-0000-0000000000d5'
-              AND ((kind = 'system' AND body = 'Discharge handoff from Cedar House: completed the program, '
+              AND ((kind = 'system' AND body = 'Discharge handoff from Cedar House: successful completion, '
                                               || to_char(current_date, 'Mon FMDD, YYYY') || '. The aftercare plan is on the case file.')
                 OR (kind = 'status_change' AND body = 'placed ' || chr(8594) || ' aftercare (discharged from Cedar House)'))),
           2, 'the timeline has the handoff and the status change');
@@ -361,24 +361,23 @@ SELECT is((SELECT array_agg(user_id) FROM public.notification_outbox WHERE kind 
 -- 10. The read for outcome reports
 -- ===========================================================================
 
+-- The server only since 20261208180000 (nothing in the app or portal calls it).
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub', 'd5a10000-0000-0000-0000-0000000000d5', true);
+SELECT throws_ok($$ SELECT * FROM public.placement_discharge_outcomes() $$, '42501', NULL, 'a practice member cannot call it');
+SELECT set_config('request.jwt.claim.sub', 'd5c20000-0000-0000-0000-0000000000d5', true);
+SELECT throws_ok($$ SELECT * FROM public.placement_discharge_outcomes() $$, '42501', NULL, 'nor can a program');
+RESET ROLE;
+SELECT set_config('request.jwt.claim.sub', '', true);
 SELECT is((SELECT array_agg(row(referral_id, discharge_type, case_id IS NOT NULL)::text ORDER BY referral_id)
              FROM public.placement_discharge_outcomes()),
           ARRAY[row('d5110000-0000-0000-0000-0000000000d5'::uuid, 'completed', true)::text,
-                row('d5130000-0000-0000-0000-0000000000d5'::uuid, NULL::text, true)::text],
-          'a practice reads its own placements with their discharges');
-SELECT set_config('request.jwt.claim.sub', 'd5c20000-0000-0000-0000-0000000000d5', true);
-SELECT is((SELECT array_agg(row(referral_id, discharge_type, case_id IS NULL, admitted_on)::text ORDER BY referral_id)
-             FROM public.placement_discharge_outcomes()),
-          ARRAY[row('d5110000-0000-0000-0000-0000000000d5'::uuid, 'completed', true, current_date - 20)::text,
-                row('d5140000-0000-0000-0000-0000000000d5'::uuid, 'ama', true, NULL::date)::text],
-          'a program reads its own placements from every practice, without the practice''s case id');
-SELECT set_config('request.jwt.claim.sub', 'd5c30000-0000-0000-0000-0000000000d5', true);
-SELECT is((SELECT count(*)::int FROM public.placement_discharge_outcomes()), 0, 'Marketing reads no placements');
-SELECT set_config('request.jwt.claim.sub', 'd5b10000-0000-0000-0000-0000000000d5', true);
-SELECT is((SELECT array_agg(referral_id) FROM public.placement_discharge_outcomes()),
-          ARRAY['d5140000-0000-0000-0000-0000000000d5']::uuid[], 'another practice reads only its own');
+                row('d5130000-0000-0000-0000-0000000000d5'::uuid, NULL::text, true)::text,
+                row('d5140000-0000-0000-0000-0000000000d5'::uuid, 'ama', true)::text],
+          'the server reads every placement with its discharge');
+SELECT ok(has_function_privilege('service_role', 'public.placement_discharge_outcomes()', 'EXECUTE')
+          AND NOT has_function_privilege('authenticated', 'public.placement_discharge_outcomes()', 'EXECUTE'),
+          'service role only');
 
 -- ===========================================================================
 -- 11. Deleting the referral takes the handoff with it

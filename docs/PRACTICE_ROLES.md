@@ -10,6 +10,7 @@ Every practice workspace has three roles:
 | See the quoted fee, enter or change a fee quote | yes | yes | yes |
 | Record payments, see payments, paid revenue, balances, the Business dashboard, Square and PandaDoc records | yes | yes | no |
 | Invite and remove people, change roles | yes | yes (never the owner, never makes an owner) | no |
+| Practice name, directory profile, intake link, lead response target | yes | yes (Matt 2026-12-08) | no |
 | Billing, transfer ownership, delete the practice, the per-person view switch | yes | no | no |
 
 Matt: "Staff should see the quoted fee so any communication stays
@@ -143,10 +144,26 @@ they saw. Removing Staff leaves invites alone (Staff never read codes). An
 invite that expires at this moment is already expired for
 `accept_org_invite`.
 
-An admin can make themselves Staff (the app asks first). Renaming the
-practice, its directory profile, the intake link and the lead response
-target: owner or admin (Matt, 2026-12-08; see "Audit round 2" below).
-The logo stays owner only.
+An admin can make themselves Staff (the app asks first).
+
+Matt 2026-12-08: admins can edit the profile. The owner or an admin renames
+the practice and sets the lead response target (RLS policy "orgs: owner or
+admin edits" on `orgs`, replacing "orgs: owner rename"), makes a new intake
+link (`rotate_intake_token`), and manages the directory profile
+(`upsert_org_directory_profile`, `set_listing_coaching`). Staff are refused
+with "Only the workspace owner or an admin can make a new intake link",
+"Only the workspace owner or an admin can manage the directory profile" and
+"Only the workspace owner or an admin can change this profile" (42501). The
+workspace logo stays owner only. Migration 20261208180000.
+
+Audit round 2 (20261208180000):
+* `prepare_account_deletion` locks the caller's membership, then (for an
+  owner) the workspace, and clears its open invites before running
+  `account_deletion_check`, so a join cannot slip in between the check and
+  the app deleting the account's files (G-1).
+* An admin who leaves by joining another practice (`accept_org_invite`) or
+  deletes their account (`delete_own_account`) expires the old workspace's
+  open invites, like removing an admin (G-5).
 
 In the app (Workspace, Members): each person shows their role and what it
 means. The owner and admins get a Change button with the actions the server
@@ -251,6 +268,11 @@ Nothing they call was dropped, renamed or changed in signature or shape.
    server without the migration (it falls back to the cases columns and
    hides the per-person switch), but role changes and the per-person view
    need the migration.
+
+## Decisions
+
+* Matt 2026-12-08: admins can edit the profile (practice name, directory
+  profile, intake link, lead response target).
 
 ## Open questions for Matt
 

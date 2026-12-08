@@ -335,7 +335,7 @@ SELECT is(
 SELECT throws_ok(
   $$ SELECT public.rotate_intake_token() $$,
   '42501',
-  'Only the workspace owner can make a new intake link',
+  'Only the workspace owner or an admin can make a new intake link',
   'a member cannot rotate the token'
 );
 

@@ -202,7 +202,7 @@ SELECT set_config('request.jwt.claim.sub', 'b2000000-0000-0000-0000-0000000000c1
 SELECT throws_ok(
   $$ SELECT public.upsert_org_directory_profile('{"name":"Staff","organization":"Riverbend Interventions","types":["Interventionist"]}'::jsonb) $$,
   '42501',
-  'Only the workspace owner can manage the directory profile',
+  'Only the workspace owner or an admin can manage the directory profile',
   'a non-owner member cannot publish the workspace profile'
 );
 

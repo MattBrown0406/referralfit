@@ -822,7 +822,7 @@ export default function App() {
                 : 'Your program claimed this listing. A Director or Marketing staff member edits it. Listing status remains controlled by ReferralFit.'}
             </p>
             {access.role === 'marketing' ? (
-              <p className="role-note">Marketing sees the listing and referral counts. Placement requests, referrals, discharges and beds are for Admissions and Directors.</p>
+              <p className="role-note">Marketing sees the listing, beds and referral counts. Placement requests, referrals and discharges are for Admissions and Directors.</p>
             ) : null}
           </div>
           {can(access, 'staff') ? (

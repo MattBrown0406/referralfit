@@ -153,6 +153,9 @@ when.
   - A team practice reads a post only while it is on the team (active) and
     a release in force covers that post's scope. This is checked in
     `list_case_team_posts` at read time.
+  - A team practice reads only the home practice's posts and its own, never
+    another team practice's (audit round 2, T-2; see Decisions). The same
+    rule applies to the last-post line in `list_shared_cases`.
   - Narrowing a release hides the posts in the dropped scopes. Re-granting
     shows them again.
 - **What a team practice may post.** Only in a scope its release covers.
@@ -243,7 +246,8 @@ Internal helpers have no client grants:
 A new post notifies the people who can read it, never the author:
 - every member of the home practice, when a team practice posted
 - every member of each other active team practice that is covered for the
-  post's scope
+  post's scope, only when the home practice posted (a team practice's post
+  goes to the home practice only, audit round 2 T-2)
 
 How it is built:
 - It goes through `notify_enqueue` and `notification_outbox`, unchanged
@@ -294,6 +298,20 @@ Tapping the push:
 6. **The push is on by default**, and old builds cannot turn it off.
 7. **A release signed only by a family member does not open sharing.** This
    follows the gate: client-signed only.
+8. **Team practices do not read each other's posts** (audit round 2, T-2;
+   safe default, please confirm). The home practice's release lets the home
+   practice share with a team practice. A post written by team practice T is
+   T's own disclosure; under 42 CFR Part 2 it would need the client's
+   consent for T to share with U. So a team practice reads the home
+   practice's posts and its own, and a team post notifies the home practice
+   only. The home practice still reads every post. If Matt wants team
+   practices to read each other, each team practice would need its own
+   release naming the others.
+9. Matt 2026-12-08: a release follows its listing to the practice that owns
+   it now (T-7). When a claimed listing changes hands, an active team
+   practice entry and its release scope go with the listing to the new
+   owner; the old practice stops being covered (see docs/RELEASES.md, the
+   gate, rule 3).
 
 ## Deploy order
 

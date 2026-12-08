@@ -165,7 +165,7 @@ SELECT set_config('request.jwt.claims', '', true);
 RESET ROLE;
 SELECT set_config('test.case1', case_id::text, true) FROM public.program_referrals WHERE id = current_setting('test.ref1')::uuid;
 SELECT is(
-  (SELECT row(r.partner_id, r.direction, r.outcome, r.note, r.org_id, r.owner_id, r.client_label = c.title)::text
+  (SELECT row(r.partner_id, r.direction, r.outcome, r.note, r.org_id, r.owner_id, r.client_label = public.referral_label_initials(c.title) AND r.client_label <> c.title)::text
      FROM public.referrals r JOIN public.cases c ON c.id = r.case_id
     WHERE r.case_id = current_setting('test.case1')::uuid),
   row(current_setting('test.partner_l1')::uuid, 'inbound', 'Pending', 'Referred through ReferralFit.', current_setting('test.org_p')::uuid,

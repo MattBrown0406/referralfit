@@ -100,8 +100,8 @@ SELECT ok(
 SELECT is(
   ARRAY[array_to_string(public.center_capabilities('director'), ','), array_to_string(public.center_capabilities('admissions'), ','),
         array_to_string(public.center_capabilities('marketing'), ','), array_to_string(public.center_capabilities('owner'), ',')],
-  ARRAY['view,counts,listing,beds,clients,staff', 'view,counts,beds,clients', 'view,counts,listing', ''],
-  'Director does everything, Admissions the people side, Marketing the listing; an unknown role nothing'
+  ARRAY['view,counts,listing,beds,clients,staff', 'view,counts,beds,clients', 'view,counts,listing,beds', ''],
+  'Director does everything, Admissions the people side, Marketing the listing and beds (Matt 2026-12-08); an unknown role nothing'
 );
 
 -- ===========================================================================
@@ -251,8 +251,8 @@ SELECT is(
   ARRAY[public.center_role_can('marketing', 'clients'), public.center_role_can('marketing', 'beds'),
         public.center_role_can('admissions', 'listing'), public.center_role_can('admissions', 'staff'),
         public.center_role_can(NULL, 'view')],
-  ARRAY[false, false, false, false, false],
-  'Marketing never reaches clients or beds; Admissions never the listing or the staff'
+  ARRAY[false, true, false, false, false],
+  'Marketing never reaches clients but confirms beds (Matt 2026-12-08); Admissions never the listing or the staff'
 );
 SELECT is(
   (SELECT string_agg(u::text, ',' ORDER BY u::text) FROM public.center_staff_recipients('e1000000-0000-0000-0000-0000000001f7', 'clients') AS u),
@@ -271,8 +271,8 @@ SET LOCAL ROLE authenticated;
 SELECT is(public.current_center_role(), 'marketing', 'm1 is Marketing');
 SELECT is(
   ARRAY[public.center_can('clients'), public.center_can('beds'), public.center_can('staff'), public.center_can('listing'), public.center_can('counts')],
-  ARRAY[false, false, false, true, true],
-  'Marketing may edit the listing and see counts, nothing else'
+  ARRAY[false, true, false, true, true],
+  'Marketing may edit the listing, confirm beds and see counts, nothing else'
 );
 SELECT is((SELECT count(*)::integer FROM public.list_center_placement_requests()), 0, 'Marketing sees no placement request');
 SELECT is((SELECT count(*)::integer FROM public.list_center_placement_requests('92000000-0000-0000-0000-0000000001f7')), 0,
@@ -299,9 +299,9 @@ SELECT is((SELECT count(*)::integer FROM public.global_partners WHERE id = 'e100
 SELECT lives_ok(
   $$ UPDATE public.global_partners SET description = 'Edited by marketing' WHERE id = 'e1000000-0000-0000-0000-0000000001f7' $$,
   'Marketing saves the listing');
-SELECT throws_ok(
+SELECT lives_ok(
   $$ SELECT * FROM public.set_listing_beds('e1000000-0000-0000-0000-0000000001f7', 3, 2, '', '') $$,
-  '42501', NULL, 'Marketing cannot change bed counts');
+  'Marketing confirms bed counts (Matt 2026-12-08)');
 SELECT lives_ok(
   $$ SELECT public.save_program_credential('f1000000-0000-0000-0000-0000000001f7', 'e1000000-0000-0000-0000-0000000001f7', NULL,
        'state_license', NULL, '', 'LIC-100', 'OR', NULL, NULL, '') $$,
@@ -372,8 +372,8 @@ SELECT is(
   ARRAY[public.bed_reminder_eligible('d1000000-0000-0000-0000-0000000001f7', 'e1000000-0000-0000-0000-0000000001f7'),
         public.bed_reminder_eligible('a1000000-0000-0000-0000-0000000001f7', 'e1000000-0000-0000-0000-0000000001f7'),
         public.bed_reminder_eligible('a2000000-0000-0000-0000-0000000001f7', 'e1000000-0000-0000-0000-0000000001f7')],
-  ARRAY[true, true, false],
-  'the bed check-in is for the Director and Admissions'
+  ARRAY[true, true, true],
+  'the bed check-in is for the Director, Admissions and Marketing (Matt 2026-12-08)'
 );
 SELECT set_config('referralfit.beds_rpc', 'on', true);
 UPDATE public.global_partners SET beds_updated_at = now() - interval '9 days' WHERE id = 'e1000000-0000-0000-0000-0000000001f7';
@@ -382,8 +382,8 @@ SELECT lives_ok($$ SELECT public.notify_bed_reminders() $$, 'the weekly bed remi
 SELECT is(
   (SELECT string_agg(user_id::text, ',' ORDER BY user_id::text) FROM public.email_outbox
     WHERE kind = 'bed_reminder' AND data ->> 'global_partner_id' = 'e1000000-0000-0000-0000-0000000001f7'),
-  'a1000000-0000-0000-0000-0000000001f7,a4000000-0000-0000-0000-0000000001f7,d1000000-0000-0000-0000-0000000001f7',
-  'Marketing gets no bed reminder'
+  'a1000000-0000-0000-0000-0000000001f7,a2000000-0000-0000-0000-0000000001f7,a4000000-0000-0000-0000-0000000001f7,d1000000-0000-0000-0000-0000000001f7',
+  'Marketing gets the bed reminder too (Matt 2026-12-08)'
 );
 SELECT ok(
   (SELECT public.email_prepare_problem(o) FROM public.email_outbox o WHERE o.kind = 'bed_reminder'
