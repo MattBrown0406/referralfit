@@ -231,3 +231,11 @@ name and period. The percentage floor is as built.
   Loading and Share is hidden, so old counts never go out under a new label.
 - **Labels.** "Successful completion" and "Left early (AMA or administrative
   discharge)" (see docs/DISCHARGE_HANDOFFS.md, Labels).
+
+## Audit round 3 (2026-12-08): app side
+
+- **Programs that cannot send discharges (B-6).** `program_sends_discharges`
+  maps to `ProgramOutcomeRow.sendsDischarges`. When false and nothing was
+  reported by a handoff, the source line says "This program does not send
+  discharges in ReferralFit yet: from your check-ins only." On a server
+  without the column it is null (unknown) and the line stays as before.

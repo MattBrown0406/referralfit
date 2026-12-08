@@ -263,3 +263,28 @@ DB fixer's change in 20261208180000.
   is tied to it").
 - Programs see initials only (server, D-1). The app's label hints now say so
   instead of "only you see this".
+
+## Audit round 3: the app side (2026-12-08)
+
+- **Label hints (B-1).** Programs do see the label in packets the practice
+  sends (packet.ts puts it in the header and the message), so the hints say
+  "Programs see this label in packets you send. In ReferralFit they see
+  initials only." (Match, Add referral, Day review).
+- **A handoff arrives (B-4).** A `discharge_handoff` push tap reads
+  everything again (`remotePushTarget(...).refresh`), even for a case already
+  on the phone. The Discharge card asks once for the same refresh
+  (`onUnreceivedHandoff`) when it shows a handoff not yet marked received, so
+  the case status, the referral's outcome and the new "Call the family"
+  step appear.
+- **Check-ins after a handoff (B-4).** The card reports the referrals with
+  a handoff (`onHandoffs`, kept per account in `handoffReferralIds`); their
+  open 7 / 30 / 90 day check-ins are not offered on Today or the case file
+  (`withoutCheckInsAfterHandoff`), and a Done card already up says no
+  check-in is needed. A check-in answered "Still enrolled" never sends
+  completed: null over a final answer already on the referral (only a new
+  final answer replaces it).
+- **Server side still needed.** The app only knows about a handoff once the
+  case's Discharge card has loaded, and its copy of the referral can be
+  older than the server's. The DB fixer's guards (cancel open check-ins when
+  a handoff is delivered; a check-in answer never clears a completed value
+  a handoff set) close the rest.

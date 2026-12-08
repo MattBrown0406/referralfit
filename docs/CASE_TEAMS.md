@@ -354,3 +354,14 @@ select column_default from information_schema.columns
   Open it from Cases to see its file and the team's posts."
 - T-2 (which posts a team practice sees), T-7 and T-8 are for Matt / the
   server, not the app.
+
+## Audit round 3 (2026-12-08): app side
+
+- **Who a team practice posts to (A-2, Matt's T-2).** A team practice sees
+  only the home practice's posts and its own, and its post notifies only the
+  home practice, so the shared sheet says "Post to <home practice>" with the
+  hint "Other practices on this team don't see your posts." The home
+  practice's case file is unchanged ("Post to the team").
+- **Shared with me (C-2)** reads again after each refresh from the server
+  (pull to refresh, a push tap, the app back in front), not only when a
+  shared case closes.
