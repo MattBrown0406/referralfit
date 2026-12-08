@@ -126,7 +126,7 @@ check('every way into the Match screen is a case, Quick match, or a program chos
     assert.doesNotMatch(read(file), /setTab\('match'\)/, `${file} goes through the model`);
   }
   // A notification can never name Match.
-  assert.match(read('src/lib/notifications.ts'), /export type NotificationTarget = 'home' \| 'directory' \| 'case' \| 'workspace' \| 'placement' \| 'day_review';/);
+  assert.match(read('src/lib/notifications.ts'), /export type NotificationTarget = 'home' \| 'directory' \| 'case' \| 'workspace' \| 'placement' \| 'day_review' \| 'shared_case';/);
 });
 
 check('the case file has a clear Find programs entry that opens Match for that case', () => {
@@ -440,7 +440,9 @@ check('everything this added is reset with the other match state on an account s
   assert.deepEqual([...state.matchAll(/const (?:\[(\w+), \w+\]|(\w+)) = use(?:State|Ref)/g)].map((found) => found[1] || found[2]), ['attachCase', 'attachAfterNewCaseRef', 'attachMatchRef', 'compareReturnCaseRef', 'matchBaseline']);
   // The baseline is part of the form: it is cleared with it (applySnapshot above clears the form through applyMatchToForm).
   assert.match(app, /const applyMatchToForm = useCallback\(\(match: ReferralMatch \| null\) => \{[\s\S]{0,260}setMatchBaseline\(match \? savedMatchFields\(match\) : null\);/);
-  assert.deepEqual([...read('src/app/model/shell.ts').matchAll(/const (?:\[(\w+), \w+\]|(\w+)) = use(?:State|Ref)/g)].map((found) => found[1] || found[2]), ['tab', 'tabRef', 'matchOrigin', 'anySheetOpenRef', 'sheetOpenedCountRef', 'shareSheetRef', 'pendingNav']);
+  assert.deepEqual([...read('src/app/model/shell.ts').matchAll(/const (?:\[(\w+), \w+\]|(\w+)) = use(?:State|Ref)/g)].map((found) => found[1] || found[2]), ['tab', 'tabRef', 'matchOrigin', 'anySheetOpenRef', 'sheetOpenedCountRef', 'shareSheetRef', 'pendingNav', 'sharedCaseId']);
+  // A shared case (docs/CASE_TEAMS.md) open on screen closes on an account switch.
+  assert.match(reset, /setPendingNav\(null\);\s*setSharedCaseId\(null\);/);
 });
 
 check('what had to keep working still does', () => {

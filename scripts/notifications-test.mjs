@@ -175,7 +175,21 @@ assert.ok(/if \(target === 'placement'\) \{[\s\S]{0,200}openPlacementCompare\(pl
 const pushSource = readFileSync(path.join(repoRoot, 'src/lib/push.ts'), 'utf8');
 assert.ok(pushSource.includes("{ key: 'placement_response', label: 'A program answers my placement request'"), 'the Notify me card lists the new kind');
 assert.ok(pushSource.includes("placement_response: 'placementResponse'") && pushSource.includes('placementResponse: true,'), 'placement_response maps to its preference, on by default like the database');
-assert.ok(pushSource.includes("const OPTIONAL_PREFERENCE_COLUMNS = ['placement_response', 'bed_opened'] as const;"), 'an older server without the column still loads and saves the other switches');
+assert.ok(pushSource.includes("const OPTIONAL_PREFERENCE_COLUMNS = ['case_team_post', 'placement_response', 'bed_opened'] as const;"), 'an older server without the column still loads and saves the other switches');
+assert.ok(pushSource.includes("case_team_post: 'caseTeamPost'") && pushSource.includes('caseTeamPost: true,'), 'case_team_post maps to its preference, on by default like the database');
+
+// A case team post (docs/CASE_TEAMS.md): the tap carries the case id only and
+// opens the shared case (the practice's own file when the case is its own).
+{
+  const CASE_ID = '92000000-0000-4000-8000-0000000000C9';
+  const teamTaps = [];
+  const unsubscribeTeam = notifications.subscribeToNotificationResponses((target, partnerId, caseId) => teamTaps.push([target, caseId]));
+  nativeState.responseListener({ notification: { request: { identifier: 'push-7', content: { data: { kind: 'case_team_post', user_id: 'user-b', case_id: CASE_ID } } } } });
+  nativeState.responseListener({ notification: { request: { identifier: 'push-8', content: { data: { kind: 'case_team_post', user_id: 'user-a', case_id: CASE_ID } } } } });
+  assert.deepEqual(teamTaps, [['shared_case', CASE_ID.toLowerCase()]], 'a case team push opens the shared case, only for the addressed account');
+  assert.deepEqual(notifications.remotePushTarget({ kind: 'case_team_post', case_id: 'nope' }), { target: 'home' }, 'without a valid case id it lands on Today');
+  unsubscribeTeam();
+}
 assert.ok(pushSource.includes("return error?.code === '42703' || error?.code === 'PGRST204';")
   && (pushSource.match(/while \(isMissingColumn\(error\) && /g) || []).length === 2,
   'a read (42703) and a save (PostgREST PGRST204) both drop a column the server lacks');
