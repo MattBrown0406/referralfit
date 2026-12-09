@@ -437,6 +437,9 @@ export default function WorkspaceScreen({ visible, userId, entitlements, onClose
 
   function saveTarget() {
     if (!workspace || editingTarget === null) return;
+    // Another workspace change is still saving: keep the editor open (Save is
+    // dimmed) instead of closing it and silently dropping the new target.
+    if (busy) return;
     const text = editingTarget.trim();
     const minutes = Number(text);
     setEditingTarget(null);
@@ -775,15 +778,21 @@ export default function WorkspaceScreen({ visible, userId, entitlements, onClose
                       returnKeyType="done"
                       accessibilityLabel="First-call target in minutes"
                     />
-                    <TouchableOpacity accessibilityRole="button" onPress={saveTarget} style={styles.smallButton}>
-                      <Text style={styles.smallButtonText}>Save</Text>
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      accessibilityState={{ disabled: busy }}
+                      disabled={busy}
+                      onPress={saveTarget}
+                      style={[styles.smallButton, busy && styles.smallButtonBusy]}
+                    >
+                      <Text style={styles.smallButtonText}>{busy ? 'Saving…' : 'Save'}</Text>
                     </TouchableOpacity>
                   </View>
                 ) : (
                   <TouchableOpacity
                     accessibilityRole="button"
                     accessibilityLabel={`First-call target ${workspace.leadSettings.leadResponseTargetMinutes} minutes`}
-                    disabled={!editsPractice}
+                    disabled={!editsPractice || busy}
                     onPress={() => setEditingTarget(String(workspace.leadSettings.leadResponseTargetMinutes))}
                     style={styles.planBadgeActive}
                   >
@@ -1314,6 +1323,7 @@ const styles = StyleSheet.create({
     color: COLORS.ink,
     backgroundColor: COLORS.bg,
   },
+  smallButtonBusy: { opacity: 0.5 },
   smallButton: { backgroundColor: COLORS.blue, borderRadius: 8, paddingVertical: 10, paddingHorizontal: 14 },
   smallButtonText: { color: '#fff', fontWeight: '600' },
   smallButtonGhost: { backgroundColor: COLORS.blueSoft, borderRadius: 8, paddingVertical: 8, paddingHorizontal: 12 },

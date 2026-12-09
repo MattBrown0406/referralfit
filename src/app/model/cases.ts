@@ -241,8 +241,17 @@ export function useCaseFile(
     loadCaseFile(userId, caseId)
       .then((load) => {
         if (!stillCurrent()) return;
-        setCaseEvents(load.file.events);
-        setCaseDocuments(load.file.documents);
+        // Anything already listed was added here while this read was on its
+        // way (the list starts empty): keep it, the read may predate it.
+        setCaseEvents((current) => {
+          const fromRead = new Set(load.file.events.map((item) => item.id));
+          return [...load.file.events, ...current.filter((item) => item.caseId === caseId && !fromRead.has(item.id))]
+            .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
+        });
+        setCaseDocuments((current) => {
+          const fromRead = new Set(load.file.documents.map((item) => item.id));
+          return [...load.file.documents, ...current.filter((item) => item.caseId === caseId && !fromRead.has(item.id))];
+        });
         setCaseFileSource({ userId, source: load.source, savedAt: load.savedAt, truncated: load.truncated });
       })
       .catch(() => {
