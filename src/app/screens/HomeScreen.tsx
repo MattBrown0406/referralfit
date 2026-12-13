@@ -505,7 +505,7 @@ export function HomeScreen({ app }: { app: AppModel }) {
               </>
             ) : null}
 
-            <SectionTitle title="Partner activity" action="View all" onPress={() => setTab('referrals')} />
+            <SectionTitle title="Partner activity" action="View all" onPress={() => { app.setReferralLanding('Partners'); setTab('referrals'); }} />
             <View style={styles.returnCard}>
               <View style={styles.returnIntro}>
                 <View style={styles.returnIcon}><AppIcon name="people" size={20} color={COLORS.forest} /></View>

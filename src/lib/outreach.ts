@@ -234,7 +234,7 @@ export function outreachHistory(
   let lastAt = '';
   let lastChannel: OutreachChannel | '' = '';
   for (const entry of entries) {
-    if (entry.occurredAt > lastAt) {
+    if (!lastAt || Date.parse(entry.occurredAt) > Date.parse(lastAt)) {
       lastAt = entry.occurredAt;
       lastChannel = entry.kind as OutreachChannel;
     }
@@ -292,8 +292,8 @@ export function followUpToComplete(
   const candidates = followUps
     .filter((item) => isOutreachStep(item)
       && item.kind !== 'promised_call' && targetMatches(item, target)
-      && item.dueOn <= nextDueOn)
-    .sort((a, b) => `${a.dueOn} ${a.dueTime || ''}`.localeCompare(`${b.dueOn} ${b.dueTime || ''}`));
+      && (item.snoozedUntil || item.dueOn) <= nextDueOn)
+    .sort((a, b) => `${a.snoozedUntil || a.dueOn} ${a.dueTime || '24:00'}`.localeCompare(`${b.snoozedUntil || b.dueOn} ${b.dueTime || '24:00'}`));
   return candidates[0] || null;
 }
 
@@ -631,11 +631,11 @@ export function outreachTimeline(
         at: touch.occurredAt,
         label: `${touch.kind === 'call' ? 'Called' : touch.kind === 'text' ? 'Texted' : 'Emailed'}${touch.note ? ` — ${touch.note}` : ''}`,
       })))
-    .sort((a, b) => a.at.localeCompare(b.at))
+    .sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
     .slice(-pastLimit);
   const next: TimelineEntry[] = followUps
     .filter((item) => item.status === 'open' && targetMatches(item, target))
-    .sort((a, b) => `${a.dueOn} ${a.dueTime || ''}`.localeCompare(`${b.dueOn} ${b.dueTime || ''}`))
+    .sort((a, b) => `${a.snoozedUntil || a.dueOn} ${a.dueTime || '24:00'}`.localeCompare(`${b.snoozedUntil || b.dueOn} ${b.dueTime || '24:00'}`))
     .map((item) => ({ kind: 'next' as const, id: item.id, followUp: item, label: item.title }));
   return [...past, ...next];
 }

@@ -209,6 +209,7 @@ export function usePartnerActions(
       note: partnerForm.note.trim(),
       inbound: existing?.inbound || 0,
       outbound: existing?.outbound || 0,
+      contactedAt: existing?.contactedAt,
       lastContact: existing?.lastContact || localDateStamp(),
       favorite: existing?.favorite,
       touchCadenceDays: cadence && cadence > 0 ? cadence : undefined,
