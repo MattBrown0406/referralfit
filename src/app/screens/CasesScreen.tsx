@@ -1,5 +1,6 @@
 import React from 'react';
 import { Alert, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { effectiveDue } from '../../lib/referral-work';
 import { formatMoney } from '../../data';
 import { CaseRecord, isOpenCase } from '../../lib/cases';
 import SampleBadge from '../../lib/SampleBadge';
@@ -27,6 +28,7 @@ function caseMoneyChip(record: CaseRecord, canSeeMoney: boolean): string {
 
 export function CaseRow(app: AppModel, { record, lastInGroup }: { record: CaseRecord; lastInGroup?: boolean }) {
   const { primaryContactByCase, casePlacements, openCase, sampleIdx, canSeeMoney } = app;
+  const next = app.nextActionByCase.get(record.id);
   const placement = casePlacements.get(record.id);
   const colors = CASE_STATUS_COLORS[record.status];
   const primary = primaryContactByCase.get(record.id);
@@ -43,6 +45,7 @@ export function CaseRow(app: AppModel, { record, lastInGroup }: { record: CaseRe
         <Text numberOfLines={1} style={styles.caseRowMeta}>
           {primary ? `${primary.name}${primary.phone ? ` · ${primary.phone}` : ''} · ` : ''}active {relativeActivity(record.updatedAt)}
         </Text>
+        {isOpenCase(record) ? <Text numberOfLines={1} style={styles.caseRowPlacement}>{next ? `Next · ${effectiveDue(next)} · ${next.title}` : 'Schedule a next step'}</Text> : null}
         {placement ? <Text numberOfLines={1} style={styles.caseRowPlacement} accessibilityLabel={`Placement: ${placement.status}`}>{placement.status}</Text> : null}
       </View>
       <AppIcon name="chevron-forward" size={16} color={COLORS.gray} />
@@ -151,7 +154,7 @@ export function CasesScreen({ app }: { app: AppModel }) {
               {openCases.map((record, index) => <React.Fragment key={record.id}>{CaseRow(app, { record, lastInGroup: index === openCases.length - 1 })}</React.Fragment>)}
             </View>
           ) : (
-            <EmptyState icon="folder-open-outline" title="No cases yet" body="A case file keeps one family's contacts, notes, documents, and timeline in a single place. Start one from the first call." />
+            <EmptyState icon="folder-open-outline" action={{label:'Create first case',onPress:openNewCaseForm}} title="No cases yet"  body="A case file keeps one family's contacts, notes, documents, and timeline in a single place. Start one from the first call." />
           )}
           {/* Cases other practices shared with this one (docs/CASE_TEAMS.md). Nothing shows when there are none. */}
           <SharedWithMeSection openCaseId={sharedCaseId} onOpen={setSharedCaseId} refreshKey={app.serverRefreshCount} />

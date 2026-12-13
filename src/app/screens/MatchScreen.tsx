@@ -1,4 +1,5 @@
-import { programPriceText } from '../../lib/directory-submission';
+import { AdmissionContext, Readiness } from '../components/Readiness';
+import { isIndividualProfessional, programPriceText } from '../../lib/directory-submission';
 import { ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import {
   clientPopulations,
@@ -335,6 +336,7 @@ export function MatchScreen({ app }: { app: AppModel }) {
         </TouchableOpacity>
       ) : null}
 
+      <AdmissionContext key={app.activeUserId+app.workspaceEpoch+(matchCaseId || "")} app={app}>
       {matches.length ? matches.slice(0, 8).map((match, index) => (
         <View key={match.partner.id} style={[styles.matchCard, index === 0 && styles.bestMatchCard]}>
           <TouchableOpacity onPress={() => setSelectedPartner(match.partner)} activeOpacity={0.85} style={styles.matchCardContent}>
@@ -393,6 +395,7 @@ export function MatchScreen({ app }: { app: AppModel }) {
               ) : null}
             </View>
           </TouchableOpacity>
+          {!isIndividualProfessional(match.partner.types || [match.partner.type])?<Readiness app={app} partner={match.partner}/>:null}
           <View style={styles.matchActionRow}>
             <TouchableOpacity style={styles.packetButton} onPress={() => openPacketComposer(match.partner, match)}>
               <AppIcon name="document-text" size={16} color={COLORS.forest} />
@@ -412,6 +415,7 @@ export function MatchScreen({ app }: { app: AppModel }) {
       )) : onlySamplePrograms
         ? <EmptyState icon="search-outline" title="No programs of your own yet" body="Sample programs are not shown for a real family. Add a program in Directory to see matches here. To see matching work, open a sample case and tap Find programs." />
         : <EmptyState icon="search-outline" title="No eligible matches yet" body="Broaden one of the filters or add another partner to the directory." />}
+      </AdmissionContext>
     </ScrollView>
   );
 }

@@ -357,6 +357,7 @@ export function useReferralActions(
       setTab(matchOrigin);
       afterSheetCloses(() => { if (!refused) openCase(backToCase); });
     } else if (activeReferralMatchId) {
+      shellState.setReferralLanding('Ledger');
       setTab('referrals');
     }
     setActiveReferralMatchId(null);

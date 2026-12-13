@@ -55,10 +55,11 @@ export function useOutreachActions(
     setOutreach({ origin, target, callbackPreference: record.callbackPreference, recipients: caseRecipients(contacts), initialRecipientKey: contactId ?? startedFrom?.contactId, startedFrom: startedFrom ?? currentOutreachStep(target) });
   }
 
-  function openOutreachForPartner(partner: Partner, origin: 'root' | 'partner', startedFrom?: FollowUp, initialChannel?: 'call') {
+  function openOutreachForPartner(partner: Partner, origin: 'root' | 'partner', startedFrom?: FollowUp, initialChannel?: 'call' | 'text' | 'email') {
     const recipient = partnerRecipient(partner);
     const target = partnerTarget(partner);
     if (initialChannel === 'call' && !channelAvailable(recipient, 'call')) { Alert.alert('No usable phone number', 'Add a phone number in Edit.'); return; }
+    if (initialChannel && !channelAvailable(recipient, initialChannel)) initialChannel = undefined;
     const prep = partnerAgenda(followUps, partner.id, startedFrom?.id)[0];
     // The call comes from the topic or promise only when it is due (one
     // dated later is shown as something to bring up, not as the step this

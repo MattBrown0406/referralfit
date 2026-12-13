@@ -1,3 +1,4 @@
+import { effectiveDue, stepOrder } from '../../lib/referral-work';
 import { Alert, KeyboardAvoidingView, Modal, Platform, SafeAreaView, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { formatMoney, shortDate } from '../../data';
 import { caseTarget, describeDue, OUTREACH_INTERVAL_HOURS, outreachTimeline } from '../../lib/outreach';
@@ -91,7 +92,7 @@ export function CaseDetailModal({ app }: { app: AppModel }) {
   // A placement's check-ins are not offered once the program sent the discharge (B-4).
   const linkedFollowUps = withoutCheckInsAfterHandoff(followUps, handoffReferralIds)
     .filter((item) => item.caseId === record.id && item.status === 'open')
-    .sort((a, b) => `${a.dueOn} ${a.dueTime || ''}`.localeCompare(`${b.dueOn} ${b.dueTime || ''}`));
+    .sort(stepOrder);
   const pastOutreach = outreachTimeline(caseTarget(record), [], caseEvents, [], 3)
     .filter((entry): entry is Extract<typeof entry, { kind: 'past' }> => entry.kind === 'past');
   // A payment entry is money: never shown to a role that does not see it,
@@ -162,8 +163,8 @@ export function CaseDetailModal({ app }: { app: AppModel }) {
             <View style={styles.infoCard}>
               <View style={styles.caseSectionHeader}>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.infoTitle}>Follow-up timeline</Text>
-                  <Text style={styles.caseSectionHint}>Scheduled here also appears on Today when it is due. A text, email, or call sent from Follow up sets the next step {OUTREACH_INTERVAL_HOURS} hours out.</Text>
+                  <Text style={styles.infoTitle}>{linkedFollowUps.length ? 'Next action' : 'Plan the next step'}</Text>
+                  <Text style={styles.caseSectionHint}>Scheduled here also appears on Today when it is due. Outreach schedules a check-in {OUTREACH_INTERVAL_HOURS} hours later.</Text>
                 </View>
                 <View style={styles.caseSectionActions}>
                   <TouchableOpacity
@@ -184,6 +185,21 @@ export function CaseDetailModal({ app }: { app: AppModel }) {
                   </TouchableOpacity>
                 </View>
               </View>
+              {linkedFollowUps.length ? linkedFollowUps.map((followUp, index) => (
+                <View key={followUp.id} style={[styles.caseNextStepRow,index===0 && {backgroundColor:COLORS.mintPale,borderRadius:12,padding:10}]}>
+                  <View style={[styles.followUpIcon, { width: 30, height: 30 }]}><AppIcon name="arrow-forward-circle-outline" size={15} color={COLORS.coral} /></View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.touchLogTitle}>{admitCheckTitle(followUp.title, followUp.referralId && followUp.partnerId ? partnerById.get(followUp.partnerId)?.organization : undefined)}</Text>
+                    <Text style={styles.touchLogNote}>Due {describeDue(effectiveDue(followUp), followUp.dueTime, new Date())}{followUp.waitingOn ? ` · Waiting on ${followUp.waitingOn}` : ''}</Text>
+                  </View>
+                  {teamWorkspace ? (
+                    <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Assigned to: ${followUpAssigneeLabel(followUp, record)}. Tap to change.`} onPress={() => pickFollowUpAssignee(followUp)} style={[styles.caseChip, { backgroundColor: COLORS.mintPale }]}>
+                      <Text style={[styles.caseChipText, { color: COLORS.forest }]}>{followUpAssigneeLabel(followUp, record)}</Text>
+                    </TouchableOpacity>
+                  ) : null}
+                </View>
+              )) : <Text style={styles.caseEmptyNote}>{record.status==='closed'||record.status==='lost'?'No outstanding actions.':'Choose Schedule to set a date or Follow up to contact the family.'}</Text>}
+              {pastOutreach.length?<Text style={styles.caseSectionHint}>Recent contact</Text>:null}
               {pastOutreach.map((entry) => (
                 <View key={entry.id} style={styles.caseNextStepRow}>
                   <View style={[styles.followUpIcon, { width: 30, height: 30 }]}><AppIcon name={entry.channel === 'call' ? 'call-outline' : entry.channel === 'text' ? 'chatbubble-outline' : 'mail-outline'} size={14} color={COLORS.forest} /></View>
@@ -193,20 +209,6 @@ export function CaseDetailModal({ app }: { app: AppModel }) {
                   </View>
                 </View>
               ))}
-              {linkedFollowUps.length ? linkedFollowUps.map((followUp) => (
-                <View key={followUp.id} style={styles.caseNextStepRow}>
-                  <View style={[styles.followUpIcon, { width: 30, height: 30 }]}><AppIcon name="arrow-forward-circle-outline" size={15} color={COLORS.coral} /></View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.touchLogTitle}>{admitCheckTitle(followUp.title, followUp.referralId && followUp.partnerId ? partnerById.get(followUp.partnerId)?.organization : undefined)}</Text>
-                    <Text style={styles.touchLogNote}>Due {describeDue(followUp.dueOn, followUp.dueTime, new Date())}{followUp.waitingOn ? ` · Waiting on ${followUp.waitingOn}` : ''}</Text>
-                  </View>
-                  {teamWorkspace ? (
-                    <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Assigned to: ${followUpAssigneeLabel(followUp, record)}. Tap to change.`} onPress={() => pickFollowUpAssignee(followUp)} style={[styles.caseChip, { backgroundColor: COLORS.mintPale }]}>
-                      <Text style={[styles.caseChipText, { color: COLORS.forest }]}>{followUpAssigneeLabel(followUp, record)}</Text>
-                    </TouchableOpacity>
-                  ) : null}
-                </View>
-              )) : <Text style={styles.caseEmptyNote}>No next step scheduled. Add one so this case does not fall through the cracks.</Text>}
             </View>
 
             {/* Placement: Find programs, the saved match, program answers, referrals and packets — in one place */}

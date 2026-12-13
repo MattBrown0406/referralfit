@@ -64,7 +64,7 @@ export type OutreachSheetRequest = {
   recipients: OutreachRecipient[];
   initialRecipientKey?: string;
   startedFrom?: FollowUp;
-  initialChannel?: 'call';
+  initialChannel?: OutreachChannel;
   prep?: FollowUp;
 };
 

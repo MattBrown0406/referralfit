@@ -259,7 +259,7 @@ check('Back returns to the case file, reopened, or to the tab Match was opened o
   // Changes to a saved match are never dropped by Back without asking: Save, Don't save, or stay.
   assert.match(body('closeMatchScreen'), /if \(matchFormEdited\) \{\s*Alert\.alert\('Save your changes\?', [^\n]*, \[\s*\{ text: 'Cancel', style: 'cancel' \},\s*\{ text: 'Don’t save', style: 'destructive', onPress: \(\) => \{ undoMatchEdits\(\); leaveMatchScreen\(true\); \} \},\s*\{ text: 'Save', onPress: \(\) => \{ void saveCurrentReferralMatch\(\)\.then\(\(saved\) => \{ if \(saved\) leaveMatchScreen\(true\); \}\); \} \},\s*\]\);\s*return;\s*\}\s*leaveMatchScreen\(false\);/);
   // The origin is recorded on the way in, whichever path opened Match.
-  assert.match(app, /const setTab = useCallback\(\(next: Route\) => \{\s*const from = tabRef\.current;\s*if \(next === 'match' && from !== 'match'\) setMatchOrigin\(from\);\s*tabRef\.current = next;\s*setTabState\(next\);\s*\}, \[\]\);/);
+  assert.match(app, /const setTab = useCallback\(\(next: Route\) => \{\s*const from = tabRef\.current;\s*if \(next === 'match' && from !== 'match'\) setMatchOrigin\(from\);\s*if \(next !== 'referrals'\) setReferralLanding\('Pipeline'\);\s*tabRef\.current = next;\s*setTabState\(next\);\s*\}, \[\]\);/);
   assert.match(app, /const formCaseId = \(selectedSavedMatch \? caseIdForMatch\(selectedSavedMatch, cases\) : null\) \|\| pendingCaseMatchId \|\| null;\s*const matchCase = formCaseId \? caseById\.get\(formCaseId\) \?\? null : null;/);
   assert.match(app, /return \(saved \? caseIdForMatch\(saved, cases\) : null\) \|\| pendingCaseMatchId \|\| null;/, 'the screen and the model agree on the match’s case');
   const screen = read('src/app/screens/MatchScreen.tsx');
@@ -1023,7 +1023,7 @@ check('two referrals for one family are told apart, and an admit ends the placem
 
 check('Assign & refer from a case’s match lands back on the case file', () => {
   const add = body('addReferral');
-  assert.match(add, /const backToCase = activeReferralMatchId && tab === 'match' && matchForReferral \? caseIdForMatch\(matchForReferral, cases\) : null;\s*let refused = false;\s*if \(backToCase\) \{\s*setTab\(matchOrigin\);\s*afterSheetCloses\(\(\) => \{ if \(!refused\) openCase\(backToCase\); \}\);\s*\} else if \(activeReferralMatchId\) \{\s*setTab\('referrals'\);\s*\}/);
+  assert.match(add, /const backToCase = activeReferralMatchId && tab === 'match' && matchForReferral \? caseIdForMatch\(matchForReferral, cases\) : null;\s*let refused = false;\s*if \(backToCase\) \{\s*setTab\(matchOrigin\);\s*afterSheetCloses\(\(\) => \{ if \(!refused\) openCase\(backToCase\); \}\);\s*\} else if \(activeReferralMatchId\) \{\s*shellState\.setReferralLanding\('Ledger'\);\s*setTab\('referrals'\);\s*\}/);
   // A refused assignment: the case file closes again (or never opens) and the form comes back over the Match screen.
   assert.match(add, /refused = true;\s*if \(backToCase && activeCaseIdRef\.current === backToCase\) closeCase\(\);/);
   assert.match(add, /if \(previousReferralUi\.showAddReferral\) afterSheetCloses\(\(\) => setShowAddReferral\(true\)\);/);

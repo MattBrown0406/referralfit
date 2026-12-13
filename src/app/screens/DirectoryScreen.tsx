@@ -107,7 +107,9 @@ export function DirectoryScreen({ app }: { app: AppModel }) {
       keyExtractor={(partner) => partner.id}
       renderItem={({ item: partner }) => <PartnerCard partner={partner} lastReferralOn={lastReferralByPartner[partner.id]} integrity={directoryChipFor(partner)} sample={partnerIsSample(partner, sampleIdx)} onPress={() => setSelectedPartner(partner)} onShare={() => sharePartner(partner)} />}
       ListHeaderComponent={header}
-      ListEmptyComponent={<EmptyState icon="people-outline" title={directoryPlan ? `Nobody lists ${directoryPlan} in-network` : 'No partners found'} body={directoryPlan ? 'Programs report their own networks and lists are often incomplete. Clear the plan filter, or request a VOB from the case to find out for sure.' : 'Try another search or add a new relationship.'} />}
+      ListEmptyComponent={<EmptyState action={search || directoryPlan || directoryType!=='All' || directoryStateFilter!=='ANY'
+        ? {label:'Clear filters',onPress:()=>{setSearch('');setDirectoryType('All');setDirectoryStateFilter('ANY');setDirectoryPlan('');}}
+        : {label:'Add a partner',onPress:openNewPartner}} icon="people-outline" title={directoryPlan ? `Nobody lists ${directoryPlan} in-network` : 'No partners found'} body={directoryPlan ? 'Programs report their own networks and lists are often incomplete. Clear the plan filter, or request a VOB from the case to find out for sure.' : 'Try another search or add a new relationship.'} />}
       initialNumToRender={12}
       maxToRenderPerBatch={12}
       windowSize={7}

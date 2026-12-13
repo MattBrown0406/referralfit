@@ -12,6 +12,7 @@ export function useShellState() {
   // The screen that is up: one of the four tabs, or Match. Match is not in
   // the bar; it opens from a case file or from Quick match on Home.
   const [tab, setTabState] = useState<Route>('home');
+  const [referralLanding,setReferralLanding] = useState<'Pipeline'|'Partners'|'Ledger'>('Pipeline');
   const tabRef = useRef<Route>('home');
   // The tab Match was opened over. Its Back returns there, and the bar keeps
   // that tab lit while Match is up.
@@ -19,6 +20,7 @@ export function useShellState() {
   const setTab = useCallback((next: Route) => {
     const from = tabRef.current;
     if (next === 'match' && from !== 'match') setMatchOrigin(from);
+    if (next !== 'referrals') setReferralLanding('Pipeline');
     tabRef.current = next;
     setTabState(next);
   }, []);
@@ -50,7 +52,7 @@ export function useShellState() {
   const [sharedCaseId, setSharedCaseId] = useState<string | null>(null);
 
   return {
-    wideWeb, tab, setTab, navTab, matchOrigin, setMatchOrigin, anySheetOpenRef, sheetOpenedCountRef, screenOpenings, shareSheetRef, pendingNav, setPendingNav,
+    referralLanding, setReferralLanding, wideWeb, tab, setTab, navTab, matchOrigin, setMatchOrigin, anySheetOpenRef, sheetOpenedCountRef, screenOpenings, shareSheetRef, pendingNav, setPendingNav,
     sharedCaseId, setSharedCaseId,
   };
 }
