@@ -300,7 +300,7 @@ export function mergeTimeline<E extends { occurredAt: string }>(events: E[], pos
     ...events.map((event): TimelineItem<E> => ({ kind: 'event', at: event.occurredAt, event })),
     ...posts.map((post): TimelineItem<E> => ({ kind: 'team_post', at: post.createdAt, post })),
   ];
-  return items.sort((a, b) => b.at.localeCompare(a.at));
+  return items.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
 }
 
 /** How a team post reads on the home timeline. */

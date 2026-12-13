@@ -4,7 +4,7 @@
 -- This file is never pasted into production.
 
 BEGIN;
-SELECT plan(144);
+SELECT plan(146);
 
 -- Actors (suffix d7)
 --   ad  platform admin
@@ -994,6 +994,22 @@ SELECT is(
      FROM public.match_profiles WHERE id = 'a0600000-0000-0000-0000-0000000000d7'),
   '|Men|Close to family|a0500000-0000-0000-0000-0000000000d7',
   'a match created by finalize_match_packet keeps its requirements'
+);
+CREATE TEMP TABLE before_family_share AS
+  SELECT last_contact_at FROM public.partners WHERE id = '81000000-0000-0000-0000-0000000000d7';
+SELECT lives_ok(
+  $$ SELECT public.finalize_match_packet(
+       'a2000000-0000-0000-0000-0000000000d7'::uuid,
+       '{"id":"a0510000-0000-0000-0000-0000000000d7","partner_id":"81000000-0000-0000-0000-0000000000d7","direction":"outbound","referred_on":"2026-10-22","client_label":"J.K.","outcome":"Pending","packet_sent_at":"2026-10-22T16:00:00Z"}'::jsonb,
+       NULL, NULL,
+       '{"id":"a0810000-0000-0000-0000-0000000000d7","partner_id":"81000000-0000-0000-0000-0000000000d7","title":"Check placement","due_on":"2026-10-25"}'::jsonb,
+       NULL) $$,
+  'a family packet is valid without a partner touch'
+);
+SELECT ok(
+  EXISTS (SELECT FROM public.follow_ups WHERE id = 'a0810000-0000-0000-0000-0000000000d7' AND referral_id = 'a0510000-0000-0000-0000-0000000000d7')
+  AND (SELECT last_contact_at FROM public.partners WHERE id = '81000000-0000-0000-0000-0000000000d7') = (SELECT last_contact_at FROM before_family_share),
+  'family sharing keeps the admit check and leaves the prior program contact intact'
 );
 RESET ROLE;
 

@@ -234,7 +234,7 @@ export function outreachHistory(
   let lastAt = '';
   let lastChannel: OutreachChannel | '' = '';
   for (const entry of entries) {
-    if (entry.occurredAt > lastAt) {
+    if (!lastAt || Date.parse(entry.occurredAt) > Date.parse(lastAt)) {
       lastAt = entry.occurredAt;
       lastChannel = entry.kind as OutreachChannel;
     }
@@ -631,7 +631,7 @@ export function outreachTimeline(
         at: touch.occurredAt,
         label: `${touch.kind === 'call' ? 'Called' : touch.kind === 'text' ? 'Texted' : 'Emailed'}${touch.note ? ` — ${touch.note}` : ''}`,
       })))
-    .sort((a, b) => a.at.localeCompare(b.at))
+    .sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
     .slice(-pastLimit);
   const next: TimelineEntry[] = followUps
     .filter((item) => item.status === 'open' && targetMatches(item, target))

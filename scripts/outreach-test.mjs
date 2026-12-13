@@ -225,6 +225,17 @@ check('history counts only calls, texts, and emails for this case', () => {
   assert.deepEqual(outreach.outreachHistory(caseTarget, events, []), { count: 2, lastChannel: 'text', lastAt: '2026-10-20T18:00:00.000Z' });
 });
 
+check('outreach orders device and database timestamps by instant', () => {
+  const touches = [
+    { partnerId: PARTNER.id, kind: 'text', occurredAt: '2026-10-21T00:30:00+02:00' },
+    { partnerId: PARTNER.id, kind: 'email', occurredAt: '2026-10-20T23:00:00.000Z' },
+  ];
+  const target = outreach.partnerTarget(PARTNER);
+  const history = outreach.outreachHistory(target, [], touches);
+  assert.equal(history.lastChannel, 'email');
+  assert.equal(outreach.outreachTimeline(target, [], [], touches, 1)[0].channel, 'email');
+});
+
 check('a partner last reached before the loaded year is not a first outreach', () => {
   const since = '2025-11-06T00:00:00.000Z';
   const reachedLongAgo = outreach.partnerTarget({ ...PARTNER, contactedAt: '2025-03-01T16:00:00.000Z' });

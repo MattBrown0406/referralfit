@@ -503,13 +503,14 @@ export function usePacketActions(
     }
     const referralId = referral.id;
 
-    const touch: Touch = {
+    // The share sheet reports neither channel nor delivery to the program.
+    const touch: Touch | null = packetAudience === 'partner' ? {
       id: makeId('t'),
       partnerId: partner.id,
-      kind: 'text',
+      kind: 'other',
       note: 'Sent match packet',
       occurredAt: now.toISOString(),
-    };
+    } : null;
     // One admit check per referral: a packet sent again for a referral that
     // already has an open check, or already has its answer, adds none.
     const admitCheckOpen = followUps.some((item) => item.referralId === referralId && item.status === 'open' && item.kind !== 'check_in' && item.kind !== 'referral_handshake');
@@ -526,7 +527,7 @@ export function usePacketActions(
     } : null;
 
     const nextReferrals = [referral, ...referrals.filter((item) => item.id !== referralId)];
-    const nextTouches = [touch, ...touches];
+    const nextTouches = touch ? [touch, ...touches] : touches;
     const nextFollowUps = followUp ? [followUp, ...followUps] : followUps;
     // Activity-count + last-contact optimistic bumps mirror addReferral/saveTouch;
     // the server (counts view, touches trigger) stays canonical. These counts
@@ -535,7 +536,7 @@ export function usePacketActions(
       ? {
           ...item,
           outbound: item.outbound + (assignOnSend ? 1 : 0),
-          lastContact: todayStamp,
+          ...(touch ? { contactedAt: touch.occurredAt, lastContact: todayStamp } : {}),
         }
       : item);
     setReferrals(nextReferrals);
@@ -549,11 +550,12 @@ export function usePacketActions(
     let packetEvent: CaseEvent | null = null;
     if (caseId) {
       const eventId = makeId('e');
+      const sentLine = touch ? `Sent packet to ${partner.organization}` : `Sent family a packet about ${partner.organization}`;
       packetEvent = {
         id: eventId,
         caseId,
         kind: 'referral',
-        body: overrideNote ? `Sent packet to ${partner.organization}. ${overrideNote}` : `Sent packet to ${partner.organization}`,
+        body: overrideNote ? `${sentLine}. ${overrideNote}` : sentLine,
         referralId,
         occurredAt: now.toISOString(),
       };
@@ -573,7 +575,7 @@ export function usePacketActions(
       // offline); the case timeline entry is best effort, as elsewhere.
       : async () => {
         await updateReferralPacketStamp(referralId, packetReferral.packetSentAt as string, packetReferral.matchProfileId || match.id, activeUserId);
-        await createTouch(touch, activeUserId);
+        if (touch) await createTouch(touch, activeUserId);
         if (packetEvent) {
           const event = packetEvent;
           logCaseEvent(event.caseId, event.kind, event.body, { referralId }, event.id).catch(() => {
@@ -626,8 +628,8 @@ export function usePacketActions(
       // for a referral already logged only stamped it.
       if (assignOnSend) countUse('referral_logged');
       Alert.alert('Packet logged', followUp
-        ? `Referral logged, touch recorded, and a follow-up was set for ${shortDate(followUp.dueOn)}.`
-        : 'Packet stamped on the existing referral and the touch recorded. Its admit check is already scheduled, or its answer is already recorded.');
+        ? `Referral logged. A follow-up was set for ${shortDate(followUp.dueOn)}.`
+        : 'Packet recorded on the existing referral. Its admit check is already scheduled, or its answer is already recorded.');
     });
   }
 

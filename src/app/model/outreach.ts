@@ -19,7 +19,7 @@ import { createFollowUp, FollowUp, loadCaseFile, logContactActivity, recordOutre
 import { countUse } from '../../lib/usage';
 import { TodayCard } from '../../lib/today';
 import { CaseEvent, CaseRecord } from '../../lib/cases';
-import { localDateStamp } from '../helpers/dates';
+import { localDayOf } from '../helpers/dates';
 import { makeId } from '../helpers/async';
 import type { SessionStateModel, SnapshotSyncModel } from './session';
 import type { NetworkStateModel } from './network';
@@ -152,16 +152,16 @@ export function useOutreachActions(
       ? { ...item, status: 'done' as const, completedAt: sentAtIso, snoozedUntil: undefined }
       : item);
     const nextFollowUps = existing ? followUps.map(settle) : [next, ...followUps.map(settle)];
-    const todayStamp = localDateStamp();
+    const todayStamp = localDayOf(sentAtIso);
     const nextTouches = touch ? [touch, ...touches] : touches;
     const nextPartners = touch
-      ? partners.map((partner) => (partner.id === touch.partnerId ? { ...partner, lastContact: todayStamp } : partner))
+      ? partners.map((partner) => (partner.id === touch.partnerId ? { ...partner, contactedAt: touch.occurredAt, lastContact: todayStamp } : partner))
       : partners;
     setFollowUps(nextFollowUps);
     if (touch) {
       setTouches(nextTouches);
       setPartners(nextPartners);
-      setSelectedPartner((current) => (current && current.id === touch.partnerId ? { ...current, lastContact: todayStamp } : current));
+      setSelectedPartner((current) => (current && current.id === touch.partnerId ? { ...current, contactedAt: touch.occurredAt, lastContact: todayStamp } : current));
     }
     if (event) applyCaseEvent(event);
     const saved = await settleOptimisticWrite(

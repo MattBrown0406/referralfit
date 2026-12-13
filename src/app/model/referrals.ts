@@ -341,7 +341,6 @@ export function useReferralActions(
           ...partner,
           inbound: partner.inbound + (referral.direction === 'Inbound' ? 1 : 0),
           outbound: partner.outbound + (referral.direction === 'Outbound' ? 1 : 0),
-          lastContact: referral.date,
         }
       : partner);
     setPartners(nextPartners);
@@ -449,10 +448,10 @@ export function useReferralActions(
     // partners.last_contact_at in sync for the canonical value.
     const todayStamp = localDateStamp();
     const nextPartners = partners.map((partner) => partner.id === touchPartner.id
-      ? { ...partner, lastContact: todayStamp }
+      ? { ...partner, contactedAt: touch.occurredAt, lastContact: todayStamp }
       : partner);
     setPartners(nextPartners);
-    setSelectedPartner((current) => current?.id === touchPartner.id ? { ...current, lastContact: todayStamp } : current);
+    setSelectedPartner((current) => current?.id === touchPartner.id ? { ...current, contactedAt: touch.occurredAt, lastContact: todayStamp } : current);
     const saved = await settleOptimisticWrite(
       () => next ? recordOutreachSent(null, next, null, touch, activeUserId) : createTouch(touch, activeUserId),
       { partners: nextPartners, referrals, referralMatches, touches: nextTouches, followUps: nextFollowUps, scorecards },

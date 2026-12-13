@@ -96,7 +96,7 @@ export function CaseDetailModal({ app }: { app: AppModel }) {
     .filter((entry): entry is Extract<typeof entry, { kind: 'past' }> => entry.kind === 'past');
   // A payment entry is money: never shown to a role that does not see it,
   // even from a case file saved on the device before a role change (audit C2).
-  const timeline = caseEvents.filter((event) => canSeeMoney || event.kind !== 'payment').sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
+  const timeline = caseEvents.filter((event) => canSeeMoney || event.kind !== 'payment').sort((a, b) => Date.parse(b.occurredAt) - Date.parse(a.occurredAt));
   return (
     <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={closeCase}>
       <SafeAreaView style={styles.modalPage}>

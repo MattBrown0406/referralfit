@@ -493,7 +493,7 @@ export function useCaseFile(
         setCaseEvents((current) => {
           const onServer = new Set(load.file.events.map((item) => item.id));
           return [...load.file.events, ...current.filter((item) => item.caseId === caseId && !onServer.has(item.id))]
-            .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
+            .sort((a, b) => Date.parse(b.occurredAt) - Date.parse(a.occurredAt));
         });
       })
       .catch(() => undefined);

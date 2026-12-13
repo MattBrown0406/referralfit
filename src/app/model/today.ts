@@ -877,7 +877,7 @@ export function useTodayActions(
     const nextTouches = touch ? [touch, ...previousTouches] : previousTouches;
     const todayStamp = localDateStamp();
     const nextPartners = touch
-      ? previousPartners.map((partner) => partner.id === touch.partnerId ? { ...partner, lastContact: todayStamp } : partner)
+      ? previousPartners.map((partner) => partner.id === touch.partnerId ? { ...partner, contactedAt: touch.occurredAt, lastContact: todayStamp } : partner)
       : previousPartners;
     if (touch) {
       setTouches(nextTouches);

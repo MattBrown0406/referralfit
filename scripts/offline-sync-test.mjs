@@ -508,6 +508,54 @@ await check('persistCache with no connection (valid token) uses the verified bin
   state.org = ORG;
 });
 
+await check('an offline family packet restores its referral and check-in without fabricating partner contact', async () => {
+  await freshAccount();
+  await store.hydrate(U);
+  state.offline = true;
+  const P = '77777777-7777-4777-8777-77777777777b';
+  const R = '77777777-7777-4777-8777-77777777777c';
+  const F = '77777777-7777-4777-8777-77777777777d';
+  await store.finalizeMatchPacket(
+    { id: R, partnerId: P, direction: 'Outbound', date: '2026-10-23', clientLabel: 'Family', outcome: 'Introduced', note: '' },
+    null, null, followUp(F, { partnerId: P, referralId: R }), null, U,
+  );
+  const { snapshot } = await store.hydrate(U);
+  assert.equal(snapshot.referrals[0].id, R);
+  assert.equal(snapshot.followUps[0].referralId, R);
+  assert.deepEqual(snapshot.touches, []);
+  state.offline = false;
+  let sent = false;
+  state.rpcResults = { finalize_match_packet: args => {
+    assert.equal(args.p_touch, null);
+    sent = true;
+    return { data: null, error: null };
+  } };
+  try {
+    assert.equal(await store.flushWriteQueue(U), 1);
+    assert.ok(sent);
+  } finally {
+    state.rpcResults = null;
+  }
+});
+
+await check('a queued touch restores partner cadence after interruption and never rewinds a more recent contact', async () => {
+  await freshAccount();
+  const P = '77777777-7777-4777-8777-77777777777b';
+  const T = '77777777-7777-4777-8777-77777777777a';
+  state.db.partners.push({ id: P, name: 'Hope House', organization: 'Org', types: ['Inpatient'], created_at: '2026-01-01T12:00:00Z', org_id: ORG });
+  await store.hydrate(U);
+  state.offline = true;
+  const occurredAt = new Date(2026, 9, 21, 21).toISOString();
+  await store.createTouch({ id: T, partnerId: P, kind: 'call', note: '', occurredAt }, U);
+  const { snapshot } = await store.hydrate(U);
+  const restored = snapshot.partners.find(p => p.id === P);
+  assert.equal(restored.lastContact, '2026-10-21');
+  assert.equal(restored.contactedAt, occurredAt);
+  const newer = new Date(2026, 9, 22, 12).toISOString();
+  await store.persistCache({ ...snapshot, partners: [{ ...restored, contactedAt: newer, lastContact: '2026-10-22' }] }, U);
+  assert.equal((await store.hydrate(U)).snapshot.partners[0].contactedAt, newer);
+});
+
 await check('a server outage (5xx) queues the change AND saves its copy, so a relaunch shows it', async () => {
   await freshAccount();
   await store.hydrate(U);
