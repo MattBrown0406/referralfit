@@ -185,7 +185,9 @@ assert.match(appSource, /orgId = await fetchCurrentOrgId\(\);\s*\} catch \(error
 // The App renders the saved copy instead of a blocking alert whenever one exists.
 assert.match(appSource, /const load = await loadCaseList\(userId\);[\s\S]{0,500}Alert\.alert\('Case files unavailable'/, 'hydration must load the case list through the cache-aware loader');
 assert.match(appSource, /setCaseListSource\(caseListLoad\)/);
-assert.match(appSource, /loadCaseFile\(userId, caseId\)[\s\S]{0,600}source: 'unavailable'/, 'opening a case must use the cache-aware loader and mark a missing copy');
+assert.match(appSource, /loadCaseFile\(userId, caseId\)[\s\S]{0,1500}source: 'unavailable'/, 'opening a case must use the cache-aware loader and mark a missing copy');
+// An entry saved the instant a case opens (before its read lands) stays on the timeline.
+assert.match(appSource, /loadCaseFile\(userId, caseId\)[\s\S]{0,800}setCaseEvents\(\(current\) => \{\s*const fromRead = new Set/, 'opening a case must keep timeline entries added while it loads');
 assert.match(appSource, /renderSavedCopyNotice\(caseFileSource, 'case file'\)/, 'a cached case file must say it is a saved copy');
 assert.match(appSource, /renderSavedCopyNotice\(caseListSource, 'case list'\)/, 'a cached case list must say it is a saved copy');
 assert.match(appSource, /Showing saved copy from \$\{relativeActivity\(copy\.savedAt\)/);

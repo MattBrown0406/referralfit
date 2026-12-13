@@ -235,7 +235,8 @@ check(() => assert.match(org, /function missingFunction\(error[^)]*\): boolean \
   check(() => assert.match(screen, /const editsPractice = workspace \? canEditPractice\(workspace\.myRole\) : false;/));
   check(() => assert.match(screen, /\{editsPractice \? \(\s*<TouchableOpacity accessibilityRole="button" onPress=\{\(\) => setEditingName/));
   check(() => assert.match(screen, /\{editsPractice \? \(\s*<TouchableOpacity accessibilityRole="button" accessibilityLabel="Make a new intake link"/));
-  check(() => assert.match(screen, /disabled=\{!editsPractice\}/));
+  check(() => assert.match(screen, /disabled=\{!editsPractice(?: \|\| busy)?\}/));
+  check(() => assert.match(screen, /function saveTarget\(\) \{[\s\S]{0,300}if \(busy\) return;[\s\S]{0,200}setEditingTarget\(null\)/, 'a busy workspace keeps the target editor open'));
   check(() => assert.match(read('src/lib/directory.ts'), /const canEdit = roleResult\.data === 'owner' \|\| roleResult\.data === 'admin';/));
   const orgSource = read('src/lib/org.ts');
   check(() => assert.equal((orgSource.match(/if \(Array\.isArray\(data\) && !data\.length\) throw new StoreError\(NOT_SAVED_FOR_ROLE, false\);/g) || []).length, 2, 'an older server that changes nothing says so'));
