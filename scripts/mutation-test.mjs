@@ -152,7 +152,7 @@ assert.match(source, /workspaceVisitRef.current === workspaceVisit;[\s\S]{0,400}
 // The count behind the sheet guards moves on every no-sheet → sheet render.
 assert.match(source, /if \(sheetOpenNow && !anySheetOpenRef\.current\) sheetOpenedCountRef\.current \+= 1;\s*anySheetOpenRef\.current = sheetOpenNow;/, 'every sheet opening is counted before anySheetOpenRef updates');
 assert.match(source, /if \(activeCaseIdRef\.current === paymentCaseId\) setCasePaymentForm\(paymentForm\)/, 'an unconfirmed payment reopens only over its own case file');
-assert.match(source, /function openCase\(caseId: string\) \{[\s\S]{0,1200}setCasePaymentForm\(null\);[\s\S]{0,400}setVobAnswerForm\(null\);[\s\S]{0,200}loadCaseList\(userId\)/, 'opening a case file clears editors left from another case');
+// release-races-test.mjs checks the editor resets at the instant the case list read starts.
 assert.doesNotMatch(source, /setCases\(previousCases\);\s*Alert\.alert\('Assignment not saved'/, 'a failed assignment must not restore a stale whole case list');
 assert.match(source, /if \(!stillCurrent\(\)\) return;\s*localChangeSerialRef\.current \+= 1;\s*setCases\(\(current\) => current\.map\(\(item\) => \(item\.id === caseId \? \{ \.\.\.item, assignedTo: previousAssignee \} : item\)\)\)/, 'a failed assignment reverts that case only, in its own account and workspace, past any refresh in flight');
 assert.match(source, /const saved = await assignCase\(caseId, assignedTo, eventId\);\s*if \(!stillCurrent\(\)\) return;[\s\S]{0,80}localChangeSerialRef\.current \+= 1;/, 'a refresh that started during an assignment never paints the old assignee back');

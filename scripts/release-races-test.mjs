@@ -28,7 +28,12 @@ function openFixture() {
     activeUserId: 'user', activeUserIdRef: { current: 'user' }, activeCaseIdRef: {}, caseFileScrollRef: {},
     pendingCaseFieldsRef: {}, caseLoadGenerationRef: { current: 0 }, localChangeSerialRef: { current: 0 },
     myRoleRef: { current: 'owner' }, mutationActiveRef: { current: false },
-    loadCaseFile: () => file.promise, loadCaseList: () => list.promise, loadCaseBenefits() {}, casesForRole: rows => rows,
+    loadCaseFile: () => file.promise, loadCaseBenefits() {}, casesForRole: rows => rows,
+    loadCaseList() {
+      assert.equal(state.CasePaymentForm, null, 'clear payment editor before reading another case');
+      assert.equal(state.VobAnswerForm, null, 'clear benefits editor before reading another case');
+      return list.promise;
+    },
   };
   for (const key of [
     'Cases', 'CaseEvents', 'CaseDocuments', 'CaseFileSource', 'AllCaseContacts', 'CaseListSource',
