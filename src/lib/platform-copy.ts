@@ -18,7 +18,7 @@ export function packetShareHint(os: Os): string {
 /** "Did you send it?" after the packet was shared. */
 export function packetConfirmLine(os: Os): string {
   const who = os === 'ios' ? 'iOS can’t always tell us' : web(os) ? 'A browser can’t tell us' : 'The phone can’t always tell us';
-  return `${who} whether the packet actually went out. Confirming logs the referral, records the touch, and sets the check-in follow-up.`;
+  return `${who} whether the packet actually went out. Confirming logs the referral and schedules a check-in if needed. Only a packet sent to the partner counts as partner contact.`;
 }
 
 /** The send button of a follow-up text or email. */

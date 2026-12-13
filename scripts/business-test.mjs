@@ -101,6 +101,12 @@ equal('case and revenue snapshot', {
 equal('funnel values', result.funnel.map((item) => item.value), [3, 2, 2, 1]);
 equal('placement and referral rates', [result.placementRate, result.referralPlacementRate], [1 / 3, 1 / 2]);
 equal('integration attention', [result.pendingContracts, result.pendingContractRevenue, result.openInvoices, result.overdueInvoices], [1, 3500, 1, 1]);
+for (const status of ['document.completed', 'paid', 'declined', 'document.voided', 'expired']) {
+  const closed = business.computeBusinessDashboard(cases, referrals, {
+    stages, integrations: integrations.map(item => item.id === 'i2' ? { ...item, status } : item),
+  }, 'all');
+  equal('a replacement marked ' + status + ' does not revive the old proposal', [closed.pendingContracts, closed.pendingContractRevenue], [0, 0]);
+}
 equal('US currency parsing', [
   business.parseOptionalPositiveUsdCents(''),
   business.parseOptionalPositiveUsdCents('1500.00'),
@@ -239,6 +245,9 @@ equal('a tighter target counts fewer leads as answered in time', business.comput
 equal('no leads means no rate and no median', business.computeSpeedToLead([leadCases[5]], 90, 15, leadNow), {
   leads: 0, answered: 0, medianMinutes: null, withinTarget: 0, withinTargetRate: null, targetMinutes: 15,
 });
+const lateSync = { ...leadCases[0], leadCapturedAt: '2026-07-06T12:00:00Z', firstTouchAt: '2026-07-06T12:02:00Z', createdAt: '2026-07-09T12:00:00Z' };
+const periodReport = business.computeBusinessDashboard([lateSync], [], { stages: [], integrations: [] }, 30, leadNow);
+equal('offline captures before the period count as new cases only', [periodReport.casesCreated, periodReport.speedToLead.leads, periodReport.sources[0].leads, periodReport.sources[0].leadsWithinTarget], [1, 0, 0, 0]);
 const leadResult = business.computeBusinessDashboard(leadCases, [], { stages: [], integrations: [] }, 90, leadNow, 15);
 equal('dashboard carries speed to lead', leadResult.speedToLead, business.computeSpeedToLead(leadCases, 90, 15, leadNow));
 equal('per-source lead counts', leadResult.sources.map((item) => [item.source, item.cases, item.leads, item.leadsWithinTarget]), [

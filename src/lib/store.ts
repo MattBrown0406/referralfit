@@ -357,7 +357,7 @@ type QueueOpBody =
   | { kind: 'follow_up.complete_outcome'; completed: Record<string, unknown>; referralId: string; outcome: Record<string, unknown> }
   | { kind: 'match.save_case'; match: Record<string, unknown>; caseId: string }
   | { kind: 'referral.assign_match'; referral: Record<string, unknown>; match: Record<string, unknown> }
-  | { kind: 'packet.finalize'; referral: Record<string, unknown>; match: Record<string, unknown> | null; touch: Record<string, unknown>; followUp: Record<string, unknown>; event: Record<string, unknown> | null }
+  | { kind: 'packet.finalize'; referral: Record<string, unknown>; match: Record<string, unknown> | null; touch: Record<string, unknown> | null; followUp: Record<string, unknown>; event: Record<string, unknown> | null }
   | { kind: 'contact.log_activity'; event: Record<string, unknown> | null; touch: Record<string, unknown> | null }
   | { kind: 'outreach.sent'; completedId: string | null; next: Record<string, unknown>; event: Record<string, unknown> | null; touch: Record<string, unknown> | null }
   | { kind: 'referral.update'; id: string; patch: Record<string, unknown> }
@@ -436,7 +436,7 @@ function isQueueOp(value: unknown): value is QueueOp {
   if (op.kind === 'match.save_case') return Boolean(op.match && typeof op.match === 'object' && typeof op.caseId === 'string');
   if (op.kind === 'referral.assign_match') return Boolean(op.referral && typeof op.referral === 'object' && op.match && typeof op.match === 'object');
   if (op.kind === 'referral.attach_case') return Boolean(op.referral && typeof op.referral === 'object' && op.event && typeof op.event === 'object');
-  if (op.kind === 'packet.finalize') return Boolean(op.referral && typeof op.referral === 'object' && op.touch && typeof op.touch === 'object'
+  if (op.kind === 'packet.finalize') return Boolean(op.referral && typeof op.referral === 'object' && (op.touch === null || (op.touch && typeof op.touch === 'object'))
     && op.followUp && typeof op.followUp === 'object' && (op.match === null || (op.match && typeof op.match === 'object'))
     && (op.event === null || (op.event && typeof op.event === 'object')));
   if (op.kind === 'outreach.sent') return Boolean(
@@ -2726,6 +2726,27 @@ function sameValue(a: unknown, b: unknown): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
+// Mirror the partner timestamp trigger while touches are still in the queue.
+// A refresh may supply a newer contact from a teammate, so only advance it.
+function withPendingContacts(snapshot: Snapshot, pending: Set<string>): Snapshot {
+  if (!pending.size) return snapshot;
+  const latest = new Map<string, string>();
+  for (const touch of snapshot.touches) {
+    if (!pending.has(touch.id.toLowerCase())) continue;
+    const id = touch.partnerId.toLowerCase();
+    const previous = latest.get(id);
+    if (!previous || Date.parse(touch.occurredAt) > Date.parse(previous)) latest.set(id, touch.occurredAt);
+  }
+  let changed = false;
+  const partners = snapshot.partners.map(partner => {
+    const contactedAt = latest.get(partner.id.toLowerCase());
+    if (!contactedAt || (partner.contactedAt && Date.parse(partner.contactedAt) >= Date.parse(contactedAt))) return partner;
+    changed = true;
+    return { ...partner, contactedAt, lastContact: toDateStamp(contactedAt, partner.lastContact) };
+  });
+  return changed ? { ...snapshot, partners } : snapshot;
+}
+
 // Apply every pending op to a saved copy. Returns the same object when no op
 // changes anything. `null` stays null when nothing is pending.
 function overlayPendingOps(snapshot: Snapshot | null, ops: QueueOp[]): Snapshot | null {
@@ -2827,15 +2848,16 @@ function overlayPendingOps(snapshot: Snapshot | null, ops: QueueOp[]): Snapshot 
       case 'placement.insert': break; // not part of the Snapshot
     }
   }
-  if (!dirty.size) return snapshot;
-  return {
+  if (!dirty.size && !snapshot) return null;
+  const result = dirty.size ? {
     ...base,
     partners: dirty.has('partners') ? [...tables.partners.values()] : base.partners,
     referrals: dirty.has('referrals') ? [...tables.referrals.values()] : base.referrals,
     referralMatches: dirty.has('referralMatches') ? [...tables.referralMatches.values()] : base.referralMatches,
     touches: dirty.has('touches') ? [...tables.touches.values()] : base.touches,
     followUps: dirty.has('followUps') ? [...tables.followUps.values()] : base.followUps,
-  };
+  } : base;
+  return withPendingContacts(result, pendingCreatedRows(ops).touches);
 }
 
 // The saved copy as the screen should show it: the cache with every pending
@@ -3051,6 +3073,7 @@ async function mergeAndSave(fence: SessionFence, remote: Snapshot): Promise<Snap
     const pending = pendingCreatedRows(pendingOps);
     const merged = await mergeUnsyncedLocal(remote, latestLocal, pending);
     await assertSessionFence(fence);
+    merged.snapshot = withPendingContacts(merged.snapshot, pending.touches);
     await writeCacheUnlocked(fence, merged.snapshot);
     await assertSessionFence(fence);
     return merged.snapshot;
@@ -3389,14 +3412,14 @@ export async function recordPlacementDecision(decision: PlacementDecision, expec
 export async function finalizeMatchPacket(
   referral: Referral,
   match: ReferralMatch | null,
-  touch: Touch,
+  touch: Touch | null,
   followUp: FollowUp,
   event: PacketCaseEvent | null,
   expectedUserId: string,
 ): Promise<void> {
   const op: QueueOp = {
     kind: 'packet.finalize', referral: referralToRow(referral), match: match ? matchToRow(match) : null,
-    touch: touchToRow(touch), followUp: followUpToRow(followUp), event: event ? packetEventToRow(event) : null,
+    touch: touch ? touchToRow(touch) : null, followUp: followUpToRow(followUp), event: event ? packetEventToRow(event) : null,
   };
   await runOrQueue(expectedUserId, op, (userId) => supabase.rpc('finalize_match_packet', {
     p_expected_owner_id: userId, p_referral: op.referral, p_match: op.match,

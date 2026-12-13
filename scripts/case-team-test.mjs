@@ -140,7 +140,7 @@ check('missing migration', [rules.isMissingTeamSchema({ code: 'PGRST202' }), rul
 
 // ─── (e) The home timeline ───────────────────────────────────────────────────
 const merged = rules.mergeTimeline(
-  [{ id: 'e1', occurredAt: '2026-12-08T10:30:00Z' }, { id: 'e2', occurredAt: '2026-12-08T12:00:00Z' }],
+  [{ id: 'e1', occurredAt: '2026-12-08T10:30:00Z' }, { id: 'e2', occurredAt: '2026-12-08T04:00:00-08:00' }],
   posts,
 );
 check('timeline: entries and posts, newest first', merged.map((item) => item.kind === 'event' ? item.event.id : item.post.id), ['e2', 'p2', 'e1', 'p1']);

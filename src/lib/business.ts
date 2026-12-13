@@ -342,7 +342,7 @@ function periodStart(period: BusinessPeriod, now: Date): number {
 
 const terminalDocumentStatuses = new Set([
   'document.completed', 'document.paid', 'document.declined', 'document.voided',
-  'completed', 'paid', 'declined', 'voided',
+  'completed', 'paid', 'declined', 'voided', 'expired', 'document.expired',
 ]);
 // ─── Square invoice statuses ────────────────────────────────────────────────
 // What the square-webhook stores (Square's invoice status, lowercased) and
@@ -537,7 +537,7 @@ export function computeBusinessDashboard(
     metric.quoted += revenue.quoted;
     metric.collected += revenue.collected;
     if (hasReached(record, stagesOf(record), 'placed')) metric.placed += 1;
-    if (record.leadCapturedAt) {
+    if (record.leadCapturedAt && timestamp(record.leadCapturedAt) >= start) {
       metric.leads += 1;
       const minutes = leadResponseMinutes(record);
       if (minutes != null && minutes <= leadResponseTargetMinutes) metric.leadsWithinTarget += 1;
@@ -561,17 +561,18 @@ export function computeBusinessDashboard(
   const today = localDateStamp(now);
   const squareInvoices = scopedIntegrations.filter((item) => item.provider === 'square' && item.recordType === 'invoice');
   const openInvoices = squareInvoices.filter((item) => invoiceIsOpen(item.status));
-  const pendingContractsByCase = new Map<string, CaseIntegration>();
+  const latestContractsByCase = new Map<string, CaseIntegration>();
   scopedIntegrations
     .filter((item) => item.provider === 'pandadoc'
-      && item.recordType === 'document' && !terminalDocumentStatuses.has(item.status.toLowerCase()))
+      && item.recordType === 'document')
     .forEach((item) => {
-      const current = pendingContractsByCase.get(item.caseId);
-      if (!current || item.updatedAt.localeCompare(current.updatedAt) > 0) pendingContractsByCase.set(item.caseId, item);
+      const current = latestContractsByCase.get(item.caseId);
+      if (!current || timestamp(item.updatedAt) > timestamp(current.updatedAt)) latestContractsByCase.set(item.caseId, item);
     });
   // A reissued proposal replaces an older still-open PandaDoc document for the
   // same case, so pending revenue reflects one current proposal per case.
-  const pendingContractRecords = [...pendingContractsByCase.values()];
+  const pendingContractRecords = [...latestContractsByCase.values()]
+    .filter(item => !terminalDocumentStatuses.has(item.status.trim().toLowerCase()));
 
   return {
     casesCreated: scopedCases.length,

@@ -140,21 +140,21 @@ export function PartnerDetailModal({ app }: { app: AppModel }) {
           <View style={styles.infoCard}>
             <Text style={styles.infoTitle}>Staying in touch</Text>
             <View style={styles.infoLine}><AppIcon name="calendar-outline" size={18} color={COLORS.gray} /><View style={{ flex: 1 }}><Text style={styles.infoLabel}>Cadence</Text><Text style={styles.infoValue}>{selectedPartner.touchCadenceDays ? `Every ${selectedPartner.touchCadenceDays} days` : 'No cadence set'}</Text></View></View>
-            <View style={styles.infoLine}><AppIcon name="time-outline" size={18} color={COLORS.gray} /><View style={{ flex: 1 }}><Text style={styles.infoLabel}>Last contact</Text><Text style={styles.infoValue}>{selectedPartner.lastContact ? shortDate(selectedPartner.lastContact) : 'Not recorded'}</Text></View></View>
+            <View style={styles.infoLine}><AppIcon name="time-outline" size={18} color={COLORS.gray} /><View style={{ flex: 1 }}><Text style={styles.infoLabel}>Last contact</Text><Text style={styles.infoValue}>{selectedPartner.contactedAt ? shortDate(selectedPartner.lastContact) : 'Not recorded'}</Text></View></View>
             {(() => {
               const nextStep = outreachTimeline(partnerTarget(selectedPartner), followUps, [], [])
                 .find((entry): entry is Extract<typeof entry, { kind: 'next' }> => entry.kind === 'next');
               return (
                 <TouchableOpacity
                   accessibilityRole="button"
-                  accessibilityLabel={nextStep ? `Next follow-up ${describeDue(nextStep.followUp.dueOn, nextStep.followUp.dueTime, new Date())}. Draft it now.` : 'No follow-up scheduled. Draft one now.'}
+                  accessibilityLabel={nextStep ? `Next follow-up ${describeDue(nextStep.followUp.snoozedUntil || nextStep.followUp.dueOn, nextStep.followUp.dueTime, new Date())}. Draft it now.` : 'No follow-up scheduled. Draft one now.'}
                   onPress={() => openOutreachForPartner(selectedPartner, 'partner')}
                   style={[styles.infoLine, { borderBottomWidth: 0 }]}
                 >
                   <AppIcon name="sparkles-outline" size={18} color={COLORS.gray} />
                   <View style={{ flex: 1 }}>
                     <Text style={styles.infoLabel}>Next follow-up</Text>
-                    <Text style={styles.infoValue}>{nextStep ? describeDue(nextStep.followUp.dueOn, nextStep.followUp.dueTime, new Date()) : 'None scheduled'}</Text>
+                    <Text style={styles.infoValue}>{nextStep ? describeDue(nextStep.followUp.snoozedUntil || nextStep.followUp.dueOn, nextStep.followUp.dueTime, new Date()) : 'None scheduled'}</Text>
                   </View>
                   <AppIcon name="chevron-forward" size={15} color={COLORS.gray} />
                 </TouchableOpacity>

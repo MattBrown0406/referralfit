@@ -254,6 +254,7 @@ assert.match(appSource, /if \(stillCurrent\(\) && !(?:isNetworkError|isServerUnr
   assert.deepEqual(cache.touchCaseFileIndex([], 'only', 'now', 0).entries.map((entry) => entry.caseId), ['only'], 'a zero limit still keeps the file just saved');
 
   const events = Array.from({ length: 250 }, (_, i) => ({ id: `e-${i}`, caseId: 'c', kind: 'note', body: '', occurredAt: `2026-01-01T00:00:00.${String(i).padStart(3, '0')}Z` }));
+  events[249].occurredAt = '2025-12-31T16:00:00.249-08:00'; // newest, despite earlier local day
   const bounded = cache.boundCaseFile({ events, documents: [{ id: 'd' }] });
   assert.equal(bounded.truncated, true);
   assert.equal(bounded.file.events.length, 200);

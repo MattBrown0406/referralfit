@@ -279,9 +279,11 @@ function loadMail(): MailModule | null {
 
 async function openUrl(url: string): Promise<boolean> {
   try {
-    // The web opens at once: Safari allows a mail window only during the tap.
+    // A release check may outlive the tap. Avoid a new window for mailto:
+    // popup blockers can silently discard it after an asynchronous check.
     if (Platform.OS === 'web') {
-      await Linking.openURL(url);
+      if (url.startsWith('mailto:')) window.location.assign(url);
+      else await Linking.openURL(url);
       return true;
     }
     if (!(await Linking.canOpenURL(url))) return false;

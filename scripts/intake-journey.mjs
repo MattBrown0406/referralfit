@@ -86,6 +86,11 @@ try {
   const calls = data(await practice.from('follow_ups').select('kind,status').eq('case_id', leads[0].id));
   assert.deepEqual(calls, [{ kind: 'first_call', status: 'open' }]);
 
+  const program = data(await practice.from('partners').insert({
+    name:'Intake',organization:'Test program',types:['Inpatient'],insurance:['Cash pay'],state:'CO',
+    email:'intake@example.test',populations:['Adults'],cash_min:5000,cash_max:5000,
+  }).select('id').single());
+  data(await practice.from('referrals').insert({partner_id:program.id,case_id:leads[0].id,direction:'inbound',client_label:'T.F.'}));
   const app = await browser.newPage({viewport,isMobile:mobile,hasTouch:mobile});
   const pageErrors=[];
   app.on('pageerror',error=>pageErrors.push(error.message));
@@ -143,6 +148,49 @@ try {
   await app.getByText(/Test program · confirmed by Intake staff/).waitFor();
   assert.equal(data(await practice.from('case_admission_plans').select('arrival_by').single()).arrival_by,'2026-12-08T21:30:00+00:00');
   assert.ok(await app.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),'No horizontal overflow at the tested width');
+  await app.getByLabel('Close case file',{exact:true}).click();
+  await app.getByRole('tab',{name:/^Referrals( tab)?$/}).click();
+  await app.getByText(/Case plan · Test program/).waitFor();
+  const tab = name=>app.getByRole('tab',{name,exact:true}).click();
+  const button = name=>app.getByRole('button',{name,exact:true}).click();
+  const fits = async()=>assert.ok(await app.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),'Fits window');
+  await fits();
+  await tab('Updates');
+  await app.getByText(/Check the case for a client-signed/).waitFor();
+  assert.equal(await app.getByText('Approve & open email',{exact:true}).count(),0);
+  // Grant attendance for this synthetic case, then skip without opening an external composer.
+  data(await practice.rpc('save_case_release',{p_release:{
+    id:randomUUID(),case_id:leads[0].id,signer_name:'Test client',signer_relationship:'self',client_signed:true,
+    recipient_kind:'partner',recipient_partner_id:program.id,share_attendance:true,purpose:'Coordinate referral',
+    signed_on:new Date().toISOString().slice(0,10),expires_on:new Date(Date.now()+60*86400000).toISOString().slice(0,10),signed_how:'paper',
+  }}));
+  await tab('Pipeline');
+  await tab('Updates');
+  await app.getByText('Approve & open email',{exact:true}).waitFor();
+  await button('Skip milestone');
+  await app.getByText('No updates waiting',{exact:true}).waitFor();
+  await tab('Partners');
+  await button('Partner details for Test program');
+  await button('email');
+  await app.getByLabel('Best times to reach this partner').fill('Weekdays');
+  await button('Save preference');
+  await app.getByText(/Prefers email/).waitFor();
+  await button('Quarterly reviews');
+  await button('Agree on a follow-up');
+  await app.getByLabel('Agreed partner action').fill('Compare intake hours');
+  await button('Save promise to Today');
+  await app.getByText(/Agreed · Compare intake hours/).waitFor();
+  await fits();
+  await tab('Ledger');
+  await app.getByText('Log outbound',{exact:true}).waitFor();
+  await tab('Pipeline');
+  await button('Open case');
+  await app.getByLabel('Find programs for '+caller,{exact:true}).click();
+  await app.getByText(/Readiness ·/).first().click();
+  await app.getByText('Ask about missing items',{exact:true}).first().click();
+  await app.getByText(/What transportation options/).first().waitFor();
+  await fits();
+  console.log('Referral pipeline, gated updates, preferences, review commitment and readiness passed.');
   assert.deepEqual(pageErrors,[],'No uncaught browser errors');
   console.log('Engagement and admission plan persisted through the practice UI.');
   console.log('Family submission committed one lead, one primary contact and one first call accessible from Today.');

@@ -43,7 +43,7 @@ export function parseCachedCaseList(value: unknown, userId: string): CachedCaseL
 // Newest timeline entries only. The full list stays on the server; the saved
 // copy tells the reader it is bounded so a gap is never mistaken for history.
 export function boundCaseFile(file: CaseFile, maxEvents = MAX_CACHED_EVENTS_PER_FILE): { file: CaseFile; truncated: boolean } {
-  const events = file.events.slice().sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
+  const events = file.events.slice().sort((a, b) => Date.parse(b.occurredAt) - Date.parse(a.occurredAt));
   const truncated = events.length > maxEvents;
   return { file: { events: truncated ? events.slice(0, maxEvents) : events, documents: file.documents }, truncated };
 }

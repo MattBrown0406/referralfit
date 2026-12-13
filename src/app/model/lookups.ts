@@ -1,4 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { stepOrder } from '../../lib/referral-work';
+import { withoutCheckInsAfterHandoff } from '../../lib/discharge-rules';
+import type { FollowUp } from '../../lib/store';
 import { Partner } from '../../data';
 import { noStateHiddenCount, rankPrograms, typesForPartner } from '../../lib/matching';
 import { bedsLine } from '../../lib/beds';
@@ -90,6 +93,15 @@ export function useLookups(
   // Id lookups (Today's cards, the referral list): one Map per list instead
   // of a linear find per row per render.
   const partnerById = useMemo(() => new Map(partners.map((item) => [item.id, item])), [partners]);
+  const nextActionByCase = useMemo(() => {
+    const actions = new Map<string, FollowUp>();
+    for (const item of withoutCheckInsAfterHandoff(followUps, networkState.handoffReferralIds)) {
+      if (!item.caseId || item.status !== 'open') continue;
+      const prior = actions.get(item.caseId);
+      if (!prior || stepOrder(item, prior) < 0) actions.set(item.caseId, item);
+    }
+    return actions;
+  }, [followUps, networkState.handoffReferralIds]);
   const caseById = useMemo(() => new Map(cases.map((item) => [item.id, item])), [cases]);
 
   // Case hub (src/lib/case-hub.ts): each case's placement work in one place
@@ -181,7 +193,7 @@ export function useLookups(
 
   return {
     placementAvailable, caseAssessments, matchAssessment, integrityByPartner, directoryChipFor, credentialWatch, bedLineForPartner, matches,
-    partnerById, caseById, handoffCaseNames, primaryContactByCase, referralById, recentPartnerActivity, recentReferrals, filteredReferrals,
+    nextActionByCase, partnerById, caseById, handoffCaseNames, primaryContactByCase, referralById, recentPartnerActivity, recentReferrals, filteredReferrals,
     casePlacements, orphanMatches, noStateHidden,
   };
 }

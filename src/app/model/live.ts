@@ -481,9 +481,9 @@ export function useLiveData(
     let active = true;
     fetchListingBeds(linkedListingIds.split(','))
       .then((next) => { if (active) setListingBeds(Object.fromEntries(next)); })
-      .catch(() => { /* unknown counts never hide a program */ });
+      .catch(() => { if (active) setListingBeds({}); });
     return () => { active = false; };
-  }, [session?.user?.id, linkedListingIds, bedFilterOn]);
+  }, [session?.user?.id, linkedListingIds, bedFilterOn, credentialsNonce, workspaceEpoch]);
 
   const bedOptions = useMemo((): BedOptions => ({ bedFor: bedFilterOn ? bedFor : null, beds: listingBeds }), [bedFilterOn, bedFor, listingBeds]);
 

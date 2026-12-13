@@ -1,3 +1,4 @@
+import { effectiveDue, stepOrder } from '../../lib/referral-work';
 import { isPartnerPurpose, makePartnerPurpose, partnerAgenda } from '../../lib/partner-purpose';
 import { Alert } from 'react-native';
 import { Partner } from '../../data';
@@ -19,7 +20,7 @@ import { createFollowUp, FollowUp, loadCaseFile, logContactActivity, recordOutre
 import { countUse } from '../../lib/usage';
 import { TodayCard } from '../../lib/today';
 import { CaseEvent, CaseRecord } from '../../lib/cases';
-import { localDateStamp } from '../helpers/dates';
+import { localDayOf } from '../helpers/dates';
 import { makeId } from '../helpers/async';
 import type { SessionStateModel, SnapshotSyncModel } from './session';
 import type { NetworkStateModel } from './network';
@@ -55,10 +56,11 @@ export function useOutreachActions(
     setOutreach({ origin, target, callbackPreference: record.callbackPreference, recipients: caseRecipients(contacts), initialRecipientKey: contactId ?? startedFrom?.contactId, startedFrom: startedFrom ?? currentOutreachStep(target) });
   }
 
-  function openOutreachForPartner(partner: Partner, origin: 'root' | 'partner', startedFrom?: FollowUp, initialChannel?: 'call') {
+  function openOutreachForPartner(partner: Partner, origin: 'root' | 'partner', startedFrom?: FollowUp, initialChannel?: 'call' | 'text' | 'email') {
     const recipient = partnerRecipient(partner);
     const target = partnerTarget(partner);
     if (initialChannel === 'call' && !channelAvailable(recipient, 'call')) { Alert.alert('No usable phone number', 'Add a phone number in Edit.'); return; }
+    if (initialChannel && !channelAvailable(recipient, initialChannel)) initialChannel = undefined;
     const prep = partnerAgenda(followUps, partner.id, startedFrom?.id)[0];
     // The call comes from the topic or promise only when it is due (one
     // dated later is shown as something to bring up, not as the step this
@@ -110,8 +112,8 @@ export function useOutreachActions(
     // is settled rather than left to come back on Today later.
     const routineTouch = sent.target.kind === 'partner'
       ? followUps
-        .filter((row) => row.status === 'open' && row.kind === 'touch' && row.partnerId === (sent.target as { partnerId: string }).partnerId && !row.caseId && !row.referralId && row.dueOn <= planned.dueOn)
-        .sort((a, b) => a.dueOn.localeCompare(b.dueOn))[0]
+        .filter((row) => row.status === 'open' && row.kind === 'touch' && row.partnerId === (sent.target as { partnerId: string }).partnerId && !row.caseId && !row.referralId && effectiveDue(row) <= planned.dueOn)
+        .sort(stepOrder)[0]
       : undefined;
     // A send from a saved partner topic or promise leaves the partner's other
     // steps alone, except their routine reach-out, which it still settles.
@@ -152,16 +154,16 @@ export function useOutreachActions(
       ? { ...item, status: 'done' as const, completedAt: sentAtIso, snoozedUntil: undefined }
       : item);
     const nextFollowUps = existing ? followUps.map(settle) : [next, ...followUps.map(settle)];
-    const todayStamp = localDateStamp();
+    const todayStamp = localDayOf(sentAtIso);
     const nextTouches = touch ? [touch, ...touches] : touches;
     const nextPartners = touch
-      ? partners.map((partner) => (partner.id === touch.partnerId ? { ...partner, lastContact: todayStamp } : partner))
+      ? partners.map((partner) => (partner.id === touch.partnerId ? { ...partner, contactedAt: touch.occurredAt, lastContact: todayStamp } : partner))
       : partners;
     setFollowUps(nextFollowUps);
     if (touch) {
       setTouches(nextTouches);
       setPartners(nextPartners);
-      setSelectedPartner((current) => (current && current.id === touch.partnerId ? { ...current, lastContact: todayStamp } : current));
+      setSelectedPartner((current) => (current && current.id === touch.partnerId ? { ...current, contactedAt: touch.occurredAt, lastContact: todayStamp } : current));
     }
     if (event) applyCaseEvent(event);
     const saved = await settleOptimisticWrite(
