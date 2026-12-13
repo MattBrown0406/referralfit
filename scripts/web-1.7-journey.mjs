@@ -103,13 +103,15 @@ async function journey() {
   // ─── Seed ─────────────────────────────────────────────────────────────────
   const owner = await makeUser('owner', 'Hal Owner', 'Harbor Interventions');
   const teammate = await makeUser('staff', 'Sam Teammate', null);
-  const birch = await makeUser('birch', 'Ben Birch', 'Birch Therapy');
+  // Directory entries are shared across test workspaces, including earlier runs.
+  const birchName = 'Birch Therapy ' + run;
+  const birch = await makeUser('birch', 'Ben Birch', birchName);
   const director = await makeUser('director', 'Dana Director', null);
 
   const listing = { cedar: randomUUID(), birch: randomUUID() };
   data(await admin.from('global_partners').insert([
     { id: listing.cedar, name: 'Admissions', organization: 'Cedar House', types: ['Inpatient'], city: 'Bend', state: 'OR', status: 'active', verified_at: new Date().toISOString() },
-    { id: listing.birch, name: 'Ben Birch', organization: 'Birch Therapy', types: ['Therapist'], city: 'Salem', state: 'OR', status: 'active', verified_at: new Date().toISOString(), owner_org_id: birch.orgId },
+    { id: listing.birch, name: 'Ben Birch', organization: birchName, types: ['Therapist'], city: 'Salem', state: 'OR', status: 'active', verified_at: new Date().toISOString(), owner_org_id: birch.orgId },
   ]));
   data(await admin.from('center_members').insert({ user_id: director.id, global_partner_id: listing.cedar, role: 'director', joined_via: 'claim' }));
 
@@ -422,16 +424,16 @@ async function journey() {
     await button(ownerPage, 'Jordan Rivera (self)').click();
     assert.equal(await ownerPage.getByRole('switch', { name: 'The client signed this release' }).isChecked(), true, 'picking the client turns client-signed on');
     await button(ownerPage, 'Directory').click();
-    await ownerPage.getByLabel('Search the Directory', { exact: true }).fill('Birch');
-    await button(ownerPage, 'Birch Therapy · Salem, OR').click();
-    await text(ownerPage, 'Picked: Birch Therapy').waitFor();
+    await ownerPage.getByLabel('Search the Directory', { exact: true }).fill(birchName);
+    await button(ownerPage, birchName + ' · Salem, OR').click();
+    await text(ownerPage, 'Picked: ' + birchName).waitFor();
     await button(ownerPage, 'Attendance and participation').click();
     await button(ownerPage, 'Progress').click();
     await ownerPage.getByLabel('PURPOSE', { exact: true }).fill('Coordinate care with the family therapist');
     await ownerPage.getByLabel('EXPIRES ON (YYYY-MM-DD)', { exact: true }).fill(dayOffset(180));
     await button(ownerPage, 'On paper').click();
     await text(ownerPage, 'Save release').click();
-    await text(ownerPage, 'Birch Therapy').first().waitFor();
+    await text(ownerPage, birchName).first().waitFor();
     await text(ownerPage, 'Active').first().waitFor();
     await text(ownerPage, 'Purpose: Coordinate care with the family therapist').waitFor();
     const saved = data(await admin.from('case_releases').select('id,client_signed,recipient_listing_id,share_attendance,share_progress,expires_on').eq('case_id', kase.rivera));
@@ -440,7 +442,7 @@ async function journey() {
     assert.equal(saved[0].recipient_listing_id, listing.birch);
     assert.equal(saved[0].expires_on, dayOffset(180));
     // Edit it.
-    await button(ownerPage, 'Edit the release for Birch Therapy').click();
+    await button(ownerPage, 'Edit the release for ' + birchName).click();
     await text(ownerPage, 'Edit release').waitFor();
     await ownerPage.getByLabel('PURPOSE', { exact: true }).fill('Coordinate care during treatment');
     await text(ownerPage, 'Save changes').click();
@@ -474,7 +476,7 @@ async function journey() {
     await openCase(ownerPage, titles.rivera);
     await text(ownerPage, 'Case team').waitFor();
     await button(ownerPage, 'Invite a practice to the case team').click();
-    await button(ownerPage, 'Invite Birch Therapy').click();
+    await button(ownerPage, 'Invite ' + birchName).click();
     await text(ownerPage, 'Invited').first().waitFor();
     await ownerPage.getByText(/^The team sees this case as:/).waitFor();
     await closeCase(ownerPage);
@@ -497,7 +499,7 @@ async function journey() {
     await ownerPage.reload();
     await openCase(ownerPage, titles.rivera);
     await text(ownerPage, 'On the team').waitFor();
-    await text(ownerPage, 'From Birch Therapy · Attendance').waitFor();
+    await text(ownerPage, 'From ' + birchName + ' · Attendance').waitFor();
     await text(ownerPage, 'Attended both sessions this week.').waitFor();
     await button(ownerPage, 'Progress').last().click();
     await ownerPage.getByLabel('Update for the case team', { exact: true }).fill('Family meeting set for Friday.');
