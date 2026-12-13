@@ -291,6 +291,10 @@ export default function WorkspaceScreen({ visible, userId, entitlements, onClose
   const isOwner = workspace?.myRole === 'owner';
   // The practice's name, intake link and first-call target: the owner or an admin.
   const editsPractice = workspace ? canEditPractice(workspace.myRole) : false;
+  useEffect(() => {
+    setEditingTarget(null);
+    setEditingName(null);
+  }, [visible, userId, workspace?.orgId, editsPractice]);
   const soloOwner = isOwner && (workspace?.members.length ?? 0) <= 1;
   // Owner and admins run the team (docs/PRACTICE_ROLES.md).
   const managesTeam = workspace ? canManageTeam(workspace.myRole) : false;
@@ -381,7 +385,7 @@ export default function WorkspaceScreen({ visible, userId, entitlements, onClose
   }
 
   function saveName() {
-    if (!workspace || editingName === null) return;
+    if (!workspace || !editsPractice || busy || editingName === null) return;
     const next = editingName.trim();
     setEditingName(null);
     if (!next || next === workspace.name) return;
@@ -436,17 +440,20 @@ export default function WorkspaceScreen({ visible, userId, entitlements, onClose
   }
 
   function saveTarget() {
-    if (!workspace || editingTarget === null) return;
+    if (!workspace || !editsPractice || editingTarget === null) return;
     // Another workspace change is still saving: keep the editor open (Save is
     // dimmed) instead of closing it and silently dropping the new target.
     if (busy) return;
     const text = editingTarget.trim();
     const minutes = Number(text);
-    setEditingTarget(null);
-    // A cleared field keeps the current target; a target is at least a minute.
-    if (!text || !Number.isInteger(minutes) || minutes < 1 || minutes === workspace.leadSettings.leadResponseTargetMinutes) return;
+    if (!text || minutes === workspace.leadSettings.leadResponseTargetMinutes) {
+      setEditingTarget(null);
+      return;
+    }
+    // Keep the draft available for correction or retry if validation or saving fails.
     void run(async () => {
       await updateLeadResponseTarget(workspace.orgId, minutes);
+      setEditingTarget(null);
       await load();
       onLeadSettingsChanged?.();
     }, 'Could not save the target');
@@ -765,11 +772,12 @@ export default function WorkspaceScreen({ visible, userId, entitlements, onClose
                   <Text style={styles.memberName}>First-call target</Text>
                   <Text style={styles.memberRole}>How quickly a new lead should get its first call. Today shows a clock against it; Business reports the share answered in time.</Text>
                 </View>
-                {editingTarget !== null ? (
+                {editsPractice && editingTarget !== null ? (
                   <View style={styles.targetRow}>
                     <TextInput
                       style={styles.targetInput}
                       value={editingTarget}
+                      editable={!busy}
                       onChangeText={setEditingTarget}
                       keyboardType="number-pad"
                       maxLength={4}

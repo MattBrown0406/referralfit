@@ -2,7 +2,7 @@
   "expo": {
     "name": "ReferralFit",
     "slug": "referralfit",
-    "version": "1.7.0",
+    "version": "1.8.0",
     "orientation": "portrait",
     "icon": "./assets/icon-referralfit.png",
     "userInterfaceStyle": "light",

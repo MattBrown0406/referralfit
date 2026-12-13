@@ -230,9 +230,11 @@ export function useCaseFile(
     setTimelineDraft('');
     setTimelineKind('note');
     setDocLabel('');
+    // A slow list read must not roll back a quote, payment or contact edit.
+    const serialBeforeRead = localChangeSerialRef.current;
     loadCaseList(userId)
       .then((load) => {
-        if (!stillCurrent()) return;
+        if (!stillCurrent() || mutationActiveRef.current || localChangeSerialRef.current !== serialBeforeRead) return;
         setCases(casesForRole(load.list.cases, load.source, myRoleRef.current));
         setAllCaseContacts(load.list.contacts);
         setCaseListSource({ userId, source: load.source, savedAt: load.savedAt, truncated: false });
@@ -246,7 +248,7 @@ export function useCaseFile(
         setCaseEvents((current) => {
           const fromRead = new Set(load.file.events.map((item) => item.id));
           return [...load.file.events, ...current.filter((item) => item.caseId === caseId && !fromRead.has(item.id))]
-            .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
+            .sort((a, b) => Date.parse(b.occurredAt) - Date.parse(a.occurredAt));
         });
         setCaseDocuments((current) => {
           const fromRead = new Set(load.file.documents.map((item) => item.id));
@@ -256,8 +258,7 @@ export function useCaseFile(
       })
       .catch(() => {
         if (!stillCurrent()) return;
-        setCaseEvents([]);
-        setCaseDocuments([]);
+        // Opening cleared the previous case. Keep entries added since then.
         setCaseFileSource({ userId, source: 'unavailable', savedAt: '', truncated: false });
       });
     void loadCaseBenefits(caseId);
@@ -1439,7 +1440,10 @@ export function useCaseTimeline(
       };
       await saveDocumentWithEvent(document, event);
       metadataSaved = true;
-      if (activeCaseIdRef.current === document.caseId) setCaseDocuments((current) => [...current, document]);
+      if (activeCaseIdRef.current === document.caseId) {
+        // A concurrent case read can observe the insert before its response reaches us.
+        setCaseDocuments((current) => current.some((item) => item.id === document.id) ? current : [...current, document]);
+      }
       setDocLabel('');
       applyCaseEvent(event);
     } catch (error) {

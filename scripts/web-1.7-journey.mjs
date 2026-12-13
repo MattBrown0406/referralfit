@@ -7,11 +7,11 @@
 //   node scripts/web-1.7-journey.mjs
 //
 // Takes the shared local-DB lock (/tmp/rf-localdb.lock, as ~/repos/rf-dbtest.sh
-// does), resets the local database to this checkout's migrations, starts
+// does), starts
 // `expo start --web` on port 3320 (or reuses one already there), seeds what
 // each feature needs with the service role, and drives Chromium at 1440x960.
 // Fails on uncaught page errors and React "same key" errors.
-// REFERRALFIT_JOURNEY_NO_RESET=1 skips the reset (the lock is still taken).
+// REFERRALFIT_TEST_WORKDIR selects a disposable stack. Reset only with REFERRALFIT_JOURNEY_RESET=1.
 // REFERRALFIT_JOURNEY_ONLY=roles,releases,... runs only those sections.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
@@ -23,6 +23,8 @@ import { createClient } from '@supabase/supabase-js';
 import { chromium } from 'playwright-core';
 
 // ─── The shared local database ──────────────────────────────────────────────
+const workdir = process.env.REFERRALFIT_TEST_WORKDIR;
+const stack = workdir ? ['--workdir', workdir] : [];
 const LOCK = '/tmp/rf-localdb.lock';
 let lockHeld = false;
 async function takeLock() {
@@ -53,9 +55,9 @@ await takeLock();
 const servers = [];
 let browser;
 try {
-  if (process.env.REFERRALFIT_JOURNEY_NO_RESET !== '1') {
+  if (process.env.REFERRALFIT_JOURNEY_RESET === '1' && process.env.REFERRALFIT_JOURNEY_NO_RESET !== '1') {
     console.log('Resetting the local database to this checkout\'s migrations...');
-    execFileSync('supabase', ['db', 'reset', '--local'], { stdio: ['ignore', 'ignore', 'inherit'] });
+    execFileSync('supabase', ['db', 'reset', '--local', ...stack], { stdio: ['ignore', 'ignore', 'inherit'] });
   }
   await journey();
 } finally {
@@ -65,8 +67,8 @@ try {
 }
 
 async function journey() {
-  const config = JSON.parse(execFileSync('supabase', ['status', '-o', 'json'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }));
-  assert.equal(config.API_URL, 'http://127.0.0.1:55421', 'Run against the local referent stack');
+  const config = JSON.parse(execFileSync('supabase', ['status', '-o', 'json', ...stack], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }));
+  assert.ok(['http://127.0.0.1:55421', 'http://127.0.0.1:57421'].includes(config.API_URL), 'Run against a disposable local stack');
   const key = config.PUBLISHABLE_KEY || config.ANON_KEY;
   const auth = { persistSession: false, autoRefreshToken: false };
   const admin = createClient(config.API_URL, config.SERVICE_ROLE_KEY, { auth });
@@ -230,8 +232,7 @@ async function journey() {
   }
   async function openCase(page, title) {
     await tab(page, 'Cases');
-    // Act only after the file's first timeline read is back: an entry added
-    // before it is replaced by that read (not web-only; see the report).
+    // Wait for the initial timeline before checking existing entries.
     const timelineRead = page.waitForResponse((response) => response.url().includes('/rest/v1/case_events?') && response.request().method() === 'GET', { timeout: 30_000 }).catch(() => null);
     await text(page, title).first().click();
     await text(page, 'Case file').waitFor();
@@ -333,8 +334,7 @@ async function journey() {
     await teamPage.locator('input[maxlength="120"]').fill('Harbor Interventions West');
     await button(teamPage, 'Save').first().click();
     await until('practice renamed by the admin', async () => data(await admin.from('orgs').select('name').eq('id', owner.orgId).single()).name === 'Harbor Interventions West');
-    // Wait for the rename's reload to finish: while the screen is busy a target
-    // save is dropped without a word (not web-only; reported, see the report).
+    // The target button stays disabled until the rename finishes.
     await text(teamPage, 'Harbor Interventions West').waitFor();
     await until('workspace screen idle', () => button(teamPage, 'Create invite code').isEnabled());
     await teamPage.getByRole('button', { name: /^First-call target \d+ minutes$/ }).click();
@@ -580,6 +580,7 @@ async function journey() {
   // ─── 5. Outcome reports ─────────────────────────────────────────────────
   await section('outcomes', async () => {
     await tab(ownerPage, 'Referrals');
+    await tab(ownerPage, 'Ledger');
     await button(ownerPage, 'Outcomes by program: where the people you referred ended up').click();
     await text(ownerPage, 'Where the people you referred ended up').waitFor();
     await text(ownerPage, 'Cedar House').first().waitFor();
