@@ -63,33 +63,37 @@ export function Readiness({ app, partner }: { app: AppModel; partner: Partner })
   const vob =
     insurance && insurance.carrier.trim().toLowerCase() === matchInsurance.trim().toLowerCase()
       ? app.matchCaseVobs
-          .filter((v) => v.partnerId === partner.id && Date.parse(v.requestedAt) >= Date.parse(insurance.updatedAt))
+          .filter(
+            (v) => v.partnerId === partner.id && Date.parse(v.requestedAt) >= Date.parse(insurance.updatedAt),
+          )
           .sort((a, b) => Date.parse(b.requestedAt) - Date.parse(a.requestedAt))[0]
       : undefined;
   const beds = app.listingBeds[partner.globalPartnerId || ''];
   const available =
-    beds && !bedsAreStale({ ...beds, bedsStale: null })
+    beds && !beds.bedsStale && !bedsAreStale({ ...beds, bedsStale: null })
       ? bedAvailable(beds, app.bedFilterOn ? app.bedFor : bedForFromPopulation(profile.population))
       : null;
   const latest = placement.state.requests
     .filter(
       (v) =>
-        v.request.status !== 'cancelled' &&
         v.request.matchProfileId === profile.id &&
         v.request.caseId === matchCaseId &&
         v.recipients.some((r) => r.partnerId === partner.id),
     )
     .sort((a, b) => Date.parse(b.request.createdAt) - Date.parse(a.request.createdAt))[0];
   const expected =
-    latest && buildPlacementPayload(profile, latest.request.payload.admit_window, latest.request.payload.note || '');
+    latest &&
+    buildPlacementPayload(profile, latest.request.payload.admit_window, latest.request.payload.note || '');
   const matches =
     expected &&
     (Object.keys(expected) as (keyof typeof expected)[]).every(
       (k) => JSON.stringify(expected[k]) === JSON.stringify(latest.request.payload[k]),
     );
   const answer =
-    matches && !app.matchFormEdited ? latest.recipients.find((r) => r.partnerId === partner.id) : undefined;
-  const checks = readiness(answer, vob, cash, available, plan, Date.now(), app.todayStamp);
+    matches && latest.request.status !== 'cancelled' && !app.matchFormEdited
+      ? latest.recipients.find((r) => r.partnerId === partner.id)
+      : undefined;
+  const checks = readiness(answer, vob, cash, available, plan, Date.now(), app.todayStamp, insurance?.oonBenefits);
   const pending = checks.filter((r) => !r.ok);
   const questions = pending.flatMap((r) => (r.question ? [r.question] : []));
   const message = [
@@ -107,7 +111,9 @@ export function Readiness({ app, partner }: { app: AppModel; partner: Partner })
         style={s.row}
       >
         <AppIcon name="list-outline" color={C.forest} size={17} />
-        <Text style={s.name}>Readiness · {pending.length ? pending.length + ' to check' : 'All items reviewed'}</Text>
+        <Text style={s.name}>
+          Readiness · {pending.length ? pending.length + ' to check' : 'All items reviewed'}
+        </Text>
         <AppIcon name={open ? 'chevron-up' : 'chevron-down'} size={16} />
       </TouchableOpacity>
       {!open && pending.length ? <Text style={s.note}>{pending.map((r) => r.label).join(' · ')}</Text> : null}
@@ -139,7 +145,10 @@ export function Readiness({ app, partner }: { app: AppModel; partner: Partner })
             directly. These checks do not change rank.
           </Text>
           {latest ? (
-            <TouchableOpacity accessibilityRole="button" onPress={() => app.openPlacementCompare(latest.request.id)}>
+            <TouchableOpacity
+              accessibilityRole="button"
+              onPress={() => app.openPlacementCompare(latest.request.id)}
+            >
               <Text style={s.link}>Review program answers</Text>
             </TouchableOpacity>
           ) : null}

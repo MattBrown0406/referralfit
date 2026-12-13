@@ -292,8 +292,8 @@ export function followUpToComplete(
   const candidates = followUps
     .filter((item) => isOutreachStep(item)
       && item.kind !== 'promised_call' && targetMatches(item, target)
-      && item.dueOn <= nextDueOn)
-    .sort((a, b) => `${a.dueOn} ${a.dueTime || ''}`.localeCompare(`${b.dueOn} ${b.dueTime || ''}`));
+      && (item.snoozedUntil || item.dueOn) <= nextDueOn)
+    .sort((a, b) => `${a.snoozedUntil || a.dueOn} ${a.dueTime || '24:00'}`.localeCompare(`${b.snoozedUntil || b.dueOn} ${b.dueTime || '24:00'}`));
   return candidates[0] || null;
 }
 
@@ -635,7 +635,7 @@ export function outreachTimeline(
     .slice(-pastLimit);
   const next: TimelineEntry[] = followUps
     .filter((item) => item.status === 'open' && targetMatches(item, target))
-    .sort((a, b) => `${a.dueOn} ${a.dueTime || ''}`.localeCompare(`${b.dueOn} ${b.dueTime || ''}`))
+    .sort((a, b) => `${a.snoozedUntil || a.dueOn} ${a.dueTime || '24:00'}`.localeCompare(`${b.snoozedUntil || b.dueOn} ${b.dueTime || '24:00'}`))
     .map((item) => ({ kind: 'next' as const, id: item.id, followUp: item, label: item.title }));
   return [...past, ...next];
 }

@@ -147,14 +147,14 @@ export function PartnerDetailModal({ app }: { app: AppModel }) {
               return (
                 <TouchableOpacity
                   accessibilityRole="button"
-                  accessibilityLabel={nextStep ? `Next follow-up ${describeDue(nextStep.followUp.dueOn, nextStep.followUp.dueTime, new Date())}. Draft it now.` : 'No follow-up scheduled. Draft one now.'}
+                  accessibilityLabel={nextStep ? `Next follow-up ${describeDue(nextStep.followUp.snoozedUntil || nextStep.followUp.dueOn, nextStep.followUp.dueTime, new Date())}. Draft it now.` : 'No follow-up scheduled. Draft one now.'}
                   onPress={() => openOutreachForPartner(selectedPartner, 'partner')}
                   style={[styles.infoLine, { borderBottomWidth: 0 }]}
                 >
                   <AppIcon name="sparkles-outline" size={18} color={COLORS.gray} />
                   <View style={{ flex: 1 }}>
                     <Text style={styles.infoLabel}>Next follow-up</Text>
-                    <Text style={styles.infoValue}>{nextStep ? describeDue(nextStep.followUp.dueOn, nextStep.followUp.dueTime, new Date()) : 'None scheduled'}</Text>
+                    <Text style={styles.infoValue}>{nextStep ? describeDue(nextStep.followUp.snoozedUntil || nextStep.followUp.dueOn, nextStep.followUp.dueTime, new Date()) : 'None scheduled'}</Text>
                   </View>
                   <AppIcon name="chevron-forward" size={15} color={COLORS.gray} />
                 </TouchableOpacity>

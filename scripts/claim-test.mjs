@@ -189,7 +189,7 @@ check(() => assert.match(placementApi, /if \(epoch !== answerLinkEpoch\) return 
 check(() => assert.match(placementApi, /answerLinkEpoch \+= 1;/), 'sign-out bumps the epoch');
 check(() => assert.match(placementApi, /linkStorage\(\)\?\.removeItem\(ANSWER_LINKS_STORAGE_KEY\)/), 'sign-out drops the links kept for the tab');
 check(() => assert.match(placementApi, /placementAnswerLink\(link\.split\('#'\)\[1\] \|\| null\) === link/), 'only well-formed links are read back');
-check(() => assert.match(read('src/lib/outreach-api.ts'), /if \(Platform\.OS === 'web'\) \{\s*await Linking\.openURL\(url\);/), 'the web opens Mail without a check first');
+check(() => assert.match(read('src/lib/outreach-api.ts'), /if \(Platform\.OS === 'web'\) \{\s*if \(url\.startsWith\('mailto:'\)\) window\.location\.assign\(url\);/), 'web mail opens in the current window without a popup or canOpenURL probe');
 const round1 = read('supabase/migrations/20261108170000_audit_round1.sql');
 check(() => assert.match(round1, /ORDER BY k\.created_at DESC, k\.token_hash LIMIT 50\);/), 'a program keeps its 50 newest links');
 for (const mod of ['src/lib/email-preferences.ts', 'src/lib/coaching.ts', 'src/lib/claim-requests.ts']) {

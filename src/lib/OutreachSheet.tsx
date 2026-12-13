@@ -656,7 +656,7 @@ export default function OutreachSheet({ request, userId, senderName, touches, ca
   }
 
   function renderDone() {
-    const due = nextFollowUp ? describeDue(nextFollowUp.dueOn, nextFollowUp.dueTime, new Date()) : '';
+    const due = nextFollowUp ? describeDue(nextFollowUp.snoozedUntil || nextFollowUp.dueOn, nextFollowUp.dueTime, new Date()) : '';
     return (
       <View>
         <Text style={styles.consentTitle}>{channel === 'call' ? 'Call logged' : 'Sent and logged'}</Text>

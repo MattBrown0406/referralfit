@@ -11,17 +11,37 @@ export const notes = {
     'Thank you for the introduction. We received it and will coordinate next steps.',
     'Progress',
   ],
-  reached: ['Family reached', 'We connected with the family. Thank you for helping us make contact.', 'Attendance'],
-  consult: ['Consultation complete', 'The consultation is complete. Thank you for helping us connect.', 'Attendance'],
+  reached: [
+    'Family reached',
+    'We connected with the family. Thank you for helping us make contact.',
+    'Attendance',
+  ],
+  consult: [
+    'Consultation complete',
+    'The consultation is complete. Thank you for helping us connect.',
+    'Attendance',
+  ],
   deciding: ['Decision pending', 'We are at the decision stage. Thank you for staying involved.', 'Progress'],
-  engaged: ['Working together', 'Our team is working with the family. Thank you for the introduction.', 'Progress'],
+  engaged: [
+    'Working together',
+    'Our team is working with the family. Thank you for the introduction.',
+    'Progress',
+  ],
   admitted: [
     'Placement',
     'The case has reached placement. Thank you for helping coordinate the referral.',
     'Attendance',
   ],
-  aftercare: ['Continuing care', 'The case has moved into continuing care. Thank you for your support.', 'Discharge'],
-  closed: ['Case closed', 'Our work on this referral has closed. Thank you for collaborating with us.', 'Progress'],
+  aftercare: [
+    'Continuing care',
+    'The case has moved into continuing care. Thank you for your support.',
+    'Discharge',
+  ],
+  closed: [
+    'Case closed',
+    'Our work on this referral has closed. Thank you for collaborating with us.',
+    'Progress',
+  ],
 };
 export type Update = {
   ref_id: string;
@@ -64,7 +84,9 @@ export function effectiveDue(step: FollowUp) {
   return step.snoozedUntil || step.dueOn;
 }
 export function stepOrder(a: FollowUp, b: FollowUp) {
-  return effectiveDue(a).localeCompare(effectiveDue(b)) || (a.dueTime || '24:00').localeCompare(b.dueTime || '24:00');
+  return (
+    effectiveDue(a).localeCompare(effectiveDue(b)) || (a.dueTime || '24:00').localeCompare(b.dueTime || '24:00')
+  );
 }
 export const stages = [
   'New inquiry',
@@ -93,6 +115,8 @@ export function pipeline(
   const live = cases.filter((c) => !c.isSample && c.status !== 'closed' && c.status !== 'lost');
   const known = new Map(live.map((c) => [c.id, c]));
   const linked = new Set<string>();
+  const planned = new Set<string>();
+  const collapsed = new Map<string, FollowUp>();
   const inbound = new Map<string, Referral>();
   for (const r of referrals)
     if (!r.isSample && r.direction === 'Inbound' && r.caseId && r.date > (inbound.get(r.caseId)?.date || ''))
@@ -107,7 +131,9 @@ export function pipeline(
         ? scheduled
         : undefined;
     const handoff = r && work?.handoffs[r.id];
-    const step = [r && byRef.get(r.id), byCase.get(id)].filter((f): f is FollowUp => !!f).sort(stepOrder)[0];
+    const step = [r ? byRef.get(r.id) : collapsed.get(id), byCase.get(id)]
+      .filter((f): f is FollowUp => !!f)
+      .sort(stepOrder)[0];
     const placed = r ? r.admitted || r.outcome === 'Placed' : c?.status === 'placed' || c?.status === 'aftercare';
     const stage = placed
       ? 5
@@ -120,12 +146,9 @@ export function pipeline(
             : c?.status === 'consult' || c?.firstReachedAt || r?.outcome === 'Consulted'
               ? 1
               : 0;
+    // Activity with another program must not restart this option's waiting clock.
     const last = [
-      c?.stageChangedAt,
-      c?.firstTouchAt,
-      c?.firstReachedAt,
-      c?.createdAt,
-      work?.events[id],
+      ...(r ? [] : [c?.stageChangedAt, c?.firstTouchAt, c?.firstReachedAt, c?.createdAt, work?.events[id]]),
       handoff?.at,
       r?.packetSentAt,
       r?.lastCheckInAt,
@@ -141,12 +164,13 @@ export function pipeline(
           ? 'Verify arrival'
           : due && (due < today || (due === today && step.dueTime && Date.parse(due + 'T' + step.dueTime) < now))
             ? 'Overdue'
-            : !step
-              ? 'No next step'
-              : handoff?.status === 'sent' && now - Date.parse(handoff.at) >= 86400000
-                ? 'No acknowledgment'
-                : stage === 3 && now - Date.parse(last) >= 72 * 3600000
-                  ? 'Waiting 3+ days'
+            : !placed && handoff?.status === 'sent' && now - Date.parse(handoff.at) >= 86400000
+              ? 'No acknowledgment'
+              : stage === 3 &&
+                  (last?.length === 10 ? dayGap(last, today) >= 3 : now - Date.parse(last) >= 72 * 3600000)
+                ? 'Waiting 3+ days'
+                : !step
+                  ? 'No next step'
                   : '';
     return {
       id: r?.id || id,
@@ -166,16 +190,27 @@ export function pipeline(
   const rows: ReturnType<typeof row>[] = [];
   for (const r of referrals) {
     if (r.isSample || (r.caseId && !known.has(r.caseId))) continue;
-    if (r.caseId && (r.direction === 'Inbound' || r.admitted === false)) continue;
-    if (
-      !r.caseId &&
-      (r.admitted === false || r.completed != null || ((r.admitted || r.outcome === 'Placed') && !byRef.has(r.id)))
-    )
+    if (r.caseId && (r.direction === 'Inbound' || r.admitted === false)) {
+      const step = byRef.get(r.id);
+      const prior = collapsed.get(r.caseId);
+      if (step && (!prior || stepOrder(step, prior) < 0)) collapsed.set(r.caseId, step);
       continue;
-    if (r.caseId) linked.add(r.caseId);
-    rows.push(row(known.get(r.caseId || ''), r));
+    }
+    if (!r.caseId && !byRef.has(r.id) && (r.admitted != null || r.completed != null || r.outcome === 'Placed'))
+      continue;
+    const option = row(known.get(r.caseId || ''), r);
+    if (r.caseId) {
+      linked.add(r.caseId);
+      if (option.plan) planned.add(r.caseId);
+    }
+    rows.push(option);
   }
-  for (const c of live) if (!linked.has(c.id)) rows.push(row(c));
+  for (const c of live) {
+    // Preserve the case's own work without attributing it to an unrelated program.
+    if (!linked.has(c.id) || collapsed.has(c.id) || (work?.plans[c.id] && !planned.has(c.id))) {
+      rows.push(row(c));
+    }
+  }
   return rows.sort(
     (a, b) =>
       Number(!!b.reason) - Number(!!a.reason) ||
@@ -191,7 +226,9 @@ export function relationships(
   today: string,
   snoozes: Record<string, string>,
   quarter: string,
+  cases: CaseRecord[] = [],
 ) {
+  const closed = new Set(cases.filter((c) => c.status === 'closed' || c.status === 'lost').map((c) => c.id));
   const next = new Map<string, FollowUp[]>(),
     activity = new Map<string, Referral[]>();
   for (const f of steps)
@@ -214,7 +251,11 @@ export function relationships(
       const cohort = history.filter((r) => r.date >= quarter && r.date < until);
       const decisions = cohort.filter((r) => r.direction === 'Outbound' && r.admitted != null);
       const unanswered = history.filter(
-        (r) => r.direction === 'Outbound' && r.admitted == null && r.outcome !== 'Placed',
+        (r) =>
+          r.direction === 'Outbound' &&
+          r.admitted == null &&
+          r.outcome !== 'Placed' &&
+          !(r.caseId && closed.has(r.caseId)),
       );
       const age = dayGap(p.lastContact, today);
       const cadence = snoozes[p.id] > today ? undefined : p.touchCadenceDays;
@@ -266,11 +307,15 @@ export function readiness(
   plan: Admission | null,
   now: number,
   today: string,
+  oonBenefits?: boolean | null,
 ) {
   const fresh = (at: string | undefined | null, days: number) =>
     !!at && now >= Date.parse(at) && now - Date.parse(at) <= days * 86400000;
   const current = fresh(answer?.respondedAt, 2) ? answer : undefined;
   const verified = !cash && fresh(vob?.answeredAt, 30) ? vob : undefined;
+  const covered =
+    verified?.status === 'in_network' || (verified?.status === 'out_of_network' && oonBenefits === true);
+  const quote = covered ? verified?.quotedOutOfPocket : null;
   const holdExpired = !!plan?.hold_until && Date.parse(plan.hold_until) <= now;
   const booked = !!plan && !holdExpired && !!plan.arrival_by && Date.parse(plan.arrival_by) > now;
   const rows: { label: string; value: string; ok: boolean; question?: string }[] = [];
@@ -292,19 +337,23 @@ export function readiness(
     accepted === 'yes' && current?.status !== 'declined',
     'Can admissions review fit?',
   );
-  const available = current?.bedAvailable || (bed === true ? 'yes' : bed === false ? 'no' : null);
+  const reported = current?.bedAvailable;
+  const conflict = reported && bed != null && (reported === 'yes') !== bed;
+  const available = reported || (bed === true ? 'yes' : bed === false ? 'no' : null);
   add(
     'Bed',
     holdExpired
       ? 'Hold expired'
-      : available === 'yes'
-        ? 'Reported open'
-        : available === 'no'
-          ? 'Full'
-          : available === 'waitlist'
-            ? 'Waitlist'
-            : 'Unconfirmed',
-    available === 'yes' && !holdExpired,
+      : conflict
+        ? 'Reports differ · Recheck'
+        : available === 'yes'
+          ? 'Reported open'
+          : available === 'no'
+            ? 'Full'
+            : available === 'waitlist'
+              ? 'Waitlist'
+              : 'Unconfirmed',
+    available === 'yes' && !conflict && !holdExpired,
     'Is a bed available, and how long can it be held?',
   );
   if (!cash)
@@ -313,22 +362,24 @@ export function readiness(
       verified?.status === 'in_network'
         ? 'In network'
         : verified?.status === 'out_of_network'
-          ? 'Out of network'
+          ? oonBenefits === false
+            ? 'No out-of-network benefits'
+            : 'Out of network'
           : verified?.status === 'not_accepted'
             ? 'Not accepted'
             : vob?.answeredAt
               ? 'Recheck benefits'
               : 'Verify benefits',
-      verified?.status === 'in_network' || verified?.status === 'out_of_network',
+      covered,
     );
   add(
     'Cost',
-    verified?.quotedOutOfPocket != null
-      ? 'Family estimate $' + verified.quotedOutOfPocket
+    quote != null
+      ? 'Family estimate $' + quote
       : current?.dailyRate
         ? 'Quoted $' + current.dailyRate + '/day'
         : 'Request estimate',
-    verified?.quotedOutOfPocket != null || !!(cash && current?.dailyRate),
+    quote != null || !!(cash && current?.dailyRate),
     'What are the current rates and additional fees?',
   );
   add(

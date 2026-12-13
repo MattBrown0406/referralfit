@@ -424,6 +424,14 @@ check('the event body says who and how', () => {
   assert.equal(outreach.outreachEventBody('call', ana, 'voicemail'), 'Called Ana Maria Rivera (mother) — left a voicemail');
 });
 
+check('a snoozed step keeps its new date when outreach selects and orders tasks', () => {
+  const deferred = open({id:'deferred', caseId:'c1', dueOn:'2026-10-15', snoozedUntil:'2026-10-30'});
+  const due = open({id:'due', caseId:'c1', dueOn:'2026-10-21'});
+  assert.equal(outreach.followUpToComplete([deferred],caseTarget,'2026-10-23'),null);
+  assert.equal(outreach.followUpToComplete([deferred,due],caseTarget,'2026-10-31').id,'due');
+  assert.deepEqual(outreach.outreachTimeline(caseTarget,[deferred,due],[],[]).map(e=>e.id),['due','deferred']);
+});
+
 check('the timeline lists recent outreach, oldest first, then the open steps', () => {
   const entries = outreach.outreachTimeline(caseTarget, [open({ id: 'n1', caseId: 'c1', dueOn: '2026-10-23' }), open({ id: 'n0', caseId: 'c1', dueOn: '2026-10-22' })], events, [], 4);
   assert.deepEqual(entries.map((entry) => entry.id), ['e1', 'e3', 'n0', 'n1']);

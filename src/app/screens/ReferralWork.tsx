@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { channelAvailable, partnerRecipient } from '../../lib/outreach';
 import { captureInteractionScope } from '../../lib/interaction-scope';
 import { releaseComposeOverlay, sendEmailMessage } from '../../lib/outreach-api';
 import {
@@ -102,7 +103,7 @@ export function ReferralWork({ app, children }: { app: AppModel; children: React
   const [limit, setLimit] = useState(24);
   const [offset, setOffset] = useState(0);
   const [reload, setReload] = useState(0);
-  const [snapshot, setSnapshot] = useState<{ quarter: string; data: Work } | null>(null);
+  const [snapshot, setSnapshot] = useState<{ org: string | null; quarter: string; data: Work } | null>(null);
   const [error, setError] = useState('');
   const [actionError, setActionError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -116,7 +117,7 @@ export function ReferralWork({ app, children }: { app: AppModel; children: React
   }, []);
   const org = app.activeOrgIdRef.current;
   const quarter = quarterStart(app.todayStamp, offset);
-  const work = snapshot?.quarter === quarter ? snapshot.data : null;
+  const work = snapshot?.quarter === quarter && snapshot.org === org ? snapshot.data : null;
   const refresh = () => setReload((n) => n + 1);
   useEffect(() => {
     if (mode === 'Ledger') return;
@@ -130,7 +131,7 @@ export function ReferralWork({ app, children }: { app: AppModel; children: React
           'Live records unavailable. Check your connection and refresh. Case and partner lists may use saved data.',
         );
       } else {
-        setSnapshot({ data: data as Work, quarter });
+        setSnapshot({ data: data as Work, quarter, org });
         setError('');
       }
     });
@@ -236,7 +237,11 @@ export function ReferralWork({ app, children }: { app: AppModel; children: React
             />
             {query ? <Button label="Clear" on={() => setQuery('')} /> : null}
           </View>
-          {actionError ? <Text accessibilityRole="alert" style={s.warning}>{actionError}</Text> : null}
+          {actionError ? (
+            <Text accessibilityRole="alert" style={s.warning}>
+              {actionError}
+            </Text>
+          ) : null}
           {error ? (
             <Text accessibilityRole="alert" style={s.warning}>
               {error}
@@ -260,6 +265,11 @@ export function ReferralWork({ app, children }: { app: AppModel; children: React
 function Pipeline({ app, work, query, limit, more }: Panel) {
   const [filter, setFilter] = useState(-1);
   const [mine, setMine] = useState(false);
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 30000);
+    return () => clearInterval(timer);
+  }, []);
   const rows = useMemo(
     () =>
       pipeline(
@@ -268,7 +278,7 @@ function Pipeline({ app, work, query, limit, more }: Panel) {
         withoutCheckInsAfterHandoff(app.followUps, app.handoffReferralIds),
         work,
         app.todayStamp,
-        Date.now(),
+        now,
         app.partnerById,
       ),
     [
@@ -279,7 +289,7 @@ function Pipeline({ app, work, query, limit, more }: Panel) {
       app.partnerById,
       work,
       app.todayStamp,
-      app.nowTick,
+      now,
     ],
   );
   const name = (id?: string) =>
@@ -396,8 +406,10 @@ function Pipeline({ app, work, query, limit, more }: Panel) {
             </View>
             <View style={s.row}>
               {x.c ? <Button label="Open case" active on={() => app.openCaseById(x.c!.id)} /> : null}
-              {x.c && !x.step ? <Button label="Schedule next step" on={()=>app.openNextStepForCase(x.c!)} /> : null}
-              {source ? <Button label="Referring partner"  on={() => app.setSelectedPartner(source)} /> : null}
+              {x.c && !x.step ? (
+                <Button label="Schedule next step" on={() => app.openNextStepForCase(x.c!)} />
+              ) : null}
+              {source ? <Button label="Referring partner" on={() => app.setSelectedPartner(source)} /> : null}
               {partner ? <Button label="Partner" on={() => app.setSelectedPartner(partner)} /> : null}
               {x.r?.direction === 'Outbound' ? (
                 <Button label="Handoffs" on={() => app.setShowHandoffs(true)} />
@@ -573,8 +585,17 @@ function Partners({
         app.todayStamp,
         app.partnerSnoozes,
         quarter,
+        app.realCases,
       ),
-    [app.realPartners, app.followUps, app.handoffReferrals, app.todayStamp, app.partnerSnoozes, quarter],
+    [
+      app.realPartners,
+      app.followUps,
+      app.handoffReferrals,
+      app.todayStamp,
+      app.partnerSnoozes,
+      quarter,
+      app.realCases,
+    ],
   );
   const rows = people.filter(
     (x) => includes(query, x.p.organization, x.p.name, x.p.city) && (filter !== 'This week' || x.reason),
@@ -650,8 +671,8 @@ function Partners({
             ) : (
               <>
                 <Text style={s.small}>
-                  {p.contactedAt ? 'Last contact ' + p.lastContact : 'No contact logged'} · {x.promises.length} open
-                  promises · {x.unanswered} pending decisions
+                  {p.contactedAt ? 'Last contact ' + p.lastContact : 'No contact logged'} · {x.promises.length}{' '}
+                  open promises · {x.unanswered} pending decisions
                 </Text>
                 {x.reason ? (
                   <View style={s.box}>
@@ -673,7 +694,8 @@ function Partners({
                     p,
                     'root',
                     undefined,
-                    pref?.channel === 'email' || pref?.channel === 'text' || pref?.channel === 'call'
+                    (pref?.channel === 'email' || pref?.channel === 'text' || pref?.channel === 'call') &&
+                      channelAvailable(partnerRecipient(p), pref.channel)
                       ? pref.channel
                       : undefined,
                   )
@@ -811,7 +833,12 @@ function Quarter({ app, x, work, quarter, write, saving }: DetailProps & { quart
                 maxLength={180}
               />
               <Text style={s.small}>Due date · YYYY-MM-DD · Assigned to you</Text>
-              <TextInput style={s.input} accessibilityLabel="Commitment due date" value={due} onChangeText={setDue} />
+              <TextInput
+                style={s.input}
+                accessibilityLabel="Commitment due date"
+                value={due}
+                onChangeText={setDue}
+              />
               <View style={s.row}>
                 <Button
                   label="Save promise to Today"

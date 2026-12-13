@@ -1,3 +1,4 @@
+import { effectiveDue, stepOrder } from '../../lib/referral-work';
 import { isPartnerPurpose, makePartnerPurpose, partnerAgenda } from '../../lib/partner-purpose';
 import { Alert } from 'react-native';
 import { Partner } from '../../data';
@@ -111,8 +112,8 @@ export function useOutreachActions(
     // is settled rather than left to come back on Today later.
     const routineTouch = sent.target.kind === 'partner'
       ? followUps
-        .filter((row) => row.status === 'open' && row.kind === 'touch' && row.partnerId === (sent.target as { partnerId: string }).partnerId && !row.caseId && !row.referralId && row.dueOn <= planned.dueOn)
-        .sort((a, b) => a.dueOn.localeCompare(b.dueOn))[0]
+        .filter((row) => row.status === 'open' && row.kind === 'touch' && row.partnerId === (sent.target as { partnerId: string }).partnerId && !row.caseId && !row.referralId && effectiveDue(row) <= planned.dueOn)
+        .sort(stepOrder)[0]
       : undefined;
     // A send from a saved partner topic or promise leaves the partner's other
     // steps alone, except their routine reach-out, which it still settles.

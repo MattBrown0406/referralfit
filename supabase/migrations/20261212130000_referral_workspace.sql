@@ -69,9 +69,21 @@ BEGIN
     OR p_quarter IS NULL OR p_quarter<>date_trunc('quarter',p_quarter::timestamp)::date THEN
    RAISE EXCEPTION 'Check workspace and quarter'; END IF;
  SELECT jsonb_build_object(
- 'updates', coalesce((SELECT jsonb_agg(to_jsonb(c) || jsonb_build_object('state',u.state,'at',u.changed_at,'mine',u.actor=auth.uid()))
-   FROM public.partner_update_candidates(p_org) c LEFT JOIN public.partner_updates u
-   ON (u.referral_id,u.case_id,u.partner_id,u.milestone)=(c.ref_id,c.case_id,c.partner_id,c.milestone)), '[]'),
+ -- Keep the original author's outstanding receipt visible after a stage change.
+ -- Never attach the new milestone's release or address to an old draft.
+ 'updates', coalesce((WITH candidates AS (SELECT * FROM public.partner_update_candidates(p_org))
+   SELECT jsonb_agg(item) FROM (
+     SELECT to_jsonb(c) || jsonb_build_object('state',u.state,'at',u.changed_at,'mine',u.actor=auth.uid()) AS item
+     FROM candidates c LEFT JOIN public.partner_updates u
+       ON (u.referral_id,u.case_id,u.partner_id,u.milestone)=(c.ref_id,c.case_id,c.partner_id,c.milestone)
+     UNION ALL
+     SELECT jsonb_build_object('ref_id',c.ref_id,'case_id',c.case_id,'partner_id',c.partner_id,
+       'milestone',u.milestone,'state',u.state,'at',u.changed_at,'mine',true,
+       'email','','release_id',NULL,'version',NULL,'portal',false)
+     FROM candidates c JOIN public.partner_updates u
+       ON (u.referral_id,u.case_id,u.partner_id)=(c.ref_id,c.case_id,c.partner_id)
+     WHERE u.milestone<>c.milestone AND u.actor=auth.uid() AND u.state='review'
+   ) entries), '[]'),
  'plans', coalesce((SELECT jsonb_object_agg(a.case_id,jsonb_build_object('arrival',a.arrival_by,'hold',a.hold_until,'program',a.program))
    FROM public.case_admission_plans a WHERE a.org_id=p_org),'{}'),
  'events', coalesce((SELECT jsonb_object_agg(case_id,at) FROM (

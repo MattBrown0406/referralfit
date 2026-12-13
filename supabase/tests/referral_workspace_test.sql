@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(18);
+SELECT plan(21);
 INSERT INTO auth.users(id,email) VALUES ('a8100000-0000-0000-0000-0000000000f8','ref-work@example.test');
 SELECT set_config('request.jwt.claim.sub','a8100000-0000-0000-0000-0000000000f8',true);
 SET LOCAL ROLE authenticated;
@@ -31,7 +31,14 @@ UPDATE public.partners SET email='elsewhere@example.test';
 SELECT throws_ok($$SELECT pg_temp.act('review')$$,'P0001','Check recipient and release','address changed');
 UPDATE public.partners SET email='intake@example.test';
 SELECT pg_temp.act('review');
+UPDATE public.cases SET status='placed';
+SELECT is(jsonb_array_length(pg_temp.desk()->'updates'),2,'new milestone and outstanding receipt coexist');
+SELECT ok(EXISTS(SELECT FROM jsonb_array_elements(pg_temp.desk()->'updates') AS item
+ WHERE item->>'milestone'='received' AND item->>'state'='review' AND item->>'mine'='true'
+ AND item->>'release_id' IS NULL AND item->>'email'=''),'old review only allows receipt confirmation');
 SELECT pg_temp.act('sent');
+SELECT is(jsonb_array_length(pg_temp.desk()->'updates'),1,'settled old draft leaves the queue');
+UPDATE public.cases SET status='inquiry';
 SELECT pg_temp.act('sent');
 SELECT is((SELECT count(*)::int FROM public.touches),1,'repeat receipt does not double count');
 SELECT is(pg_temp.desk()#>>'{updates,0,state}','sent','review settled');
