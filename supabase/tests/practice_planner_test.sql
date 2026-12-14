@@ -65,5 +65,23 @@ SELECT set_config('request.jwt.claim.sub','bd000000-0000-4000-8000-000000000002'
 SELECT is((SELECT count(*) FROM public.practice_items),0::bigint,'no other practice records');
 SELECT is((SELECT count(*) FROM public.practice_visits),0::bigint,'other practice visits hidden');
 SELECT throws_ok($$SELECT public.conference_choice(public.current_org_id(),auth.uid(),jsonb_build_object('id',current_setting('test.event')),true)$$,'P0001','Select a current conference','foreign conference blocked');
+SELECT set_config('request.jwt.claim.sub','bd000000-0000-4000-8000-000000000001',true);
+INSERT INTO public.case_engagements(id,case_id,kind,goal,purchased)
+VALUES('bd000000-0000-4000-8000-000000000051','bd000000-0000-4000-8000-000000000011','Coaching','Track sessions',1);
+SELECT public.plan_visits(public.current_org_id(),auth.uid(),'bd000000-0000-4000-8000-000000000011',
+ ARRAY[now()+interval '8 days'],'Coaching',60,0,0,true,'bd000000-0000-4000-8000-000000000051');
+SELECT throws_ok($$UPDATE public.case_engagements SET finished=true WHERE id='bd000000-0000-4000-8000-000000000051'$$,
+ 'P0001','This package has booked sessions. Complete or cancel those appointments first.','reserved sessions protected');
+RESET ROLE;
+UPDATE public.practice_visits SET starts=now()-interval '5 min' WHERE engagement_id='bd000000-0000-4000-8000-000000000051';
+SET LOCAL ROLE authenticated;
+SELECT lives_ok($$SELECT public.plan_visits(public.current_org_id(),auth.uid(),'bd000000-0000-4000-8000-000000000011',
+ ARRAY[now()+interval '15 minutes'],'Coaching',60,0,0,false,'bd000000-0000-4000-8000-000000000051')$$,'expired offers release the time and session');
+RESET ROLE;
+UPDATE public.practice_visits SET starts=now()-interval '1 hour' WHERE engagement_id='bd000000-0000-4000-8000-000000000051' AND state='Scheduled';
+SET LOCAL ROLE authenticated;
+SELECT public.change_visit(public.current_org_id(),auth.uid(),id,version,'Completed') FROM public.practice_visits
+ WHERE engagement_id='bd000000-0000-4000-8000-000000000051' AND state='Scheduled';
+SELECT is((SELECT used FROM public.case_engagements WHERE id='bd000000-0000-4000-8000-000000000051'),1,'completion consumes just one session');
 SELECT * FROM finish();
 ROLLBACK;

@@ -220,6 +220,9 @@ AS $$
 BEGIN
   -- The program authorized the original practice only. Re-link after a new authorization.
   DELETE FROM public.kipu_links WHERE practice_id = p_from;
+  DELETE FROM public.visit_access a USING public.practice_visits v WHERE a.visit_id=v.id AND v.org_id=p_from;
+  UPDATE public.practice_visits SET state='Cancelled',version=version+1,changed=now()
+    WHERE org_id=p_from AND state='Offered';
   PERFORM public.sample_delete_rows(p_from);
   UPDATE public.partners              SET org_id = p_to WHERE org_id = p_from;
   UPDATE public.touches               SET org_id = p_to WHERE org_id = p_from;

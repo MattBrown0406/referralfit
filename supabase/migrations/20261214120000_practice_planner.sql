@@ -77,7 +77,9 @@ BEGIN
     (CASE WHEN r.kind='time' THEN 1440 ELSE 100000000 END))
  OR (r.kind='goal' AND (coalesce(r.details->>'track','') NOT IN ('Individual','Family') OR
     coalesce((r.details->>'target')::int,0) NOT BETWEEN 1 AND 1000000))
- OR (r.kind='progress' AND coalesce((r.details->>'value')::int,-1) NOT BETWEEN 0 AND 1000000)
+ OR (r.kind IN ('checkin','goal') AND r.day<parent.day)
+ OR (r.kind='progress' AND (parent.done OR r.day<(SELECT day FROM public.practice_items WHERE id=parent.parent_id)
+   OR coalesce((r.details->>'value')::int,-1) NOT BETWEEN 0 AND 1000000))
  THEN RAISE EXCEPTION 'Check dates and amounts'; END IF;
  IF old.id IS NULL THEN
    r.version:=1; r.created_at:=clock_timestamp();
@@ -161,6 +163,38 @@ REVOKE ALL ON public.practice_visits,public.practice_calendars,public.visit_acce
 GRANT SELECT ON public.practice_visits TO authenticated;
 CREATE POLICY visit_read ON public.practice_visits FOR SELECT TO authenticated USING(org_id=public.current_org_id());
 
+-- A visit occupies a package seat until completion, cancellation or expiry.
+-- Keep a manual package edit from stranding its existing appointments.
+CREATE FUNCTION public.guard_visit_package() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE reserved int;
+BEGIN
+ SELECT count(*) INTO reserved FROM public.practice_visits WHERE engagement_id=OLD.id
+ AND (state IN ('Scheduled','Confirmed') OR (state='Offered' AND starts>now()));
+ IF reserved>0 AND (NEW.kind IS DISTINCT FROM OLD.kind OR NEW.finished OR
+    (NEW.purchased>0 AND NEW.purchased-NEW.used<reserved))
+ THEN RAISE EXCEPTION 'This package has booked sessions. Complete or cancel those appointments first.'; END IF;
+ RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION public.guard_visit_package() FROM PUBLIC,anon,authenticated;
+CREATE TRIGGER guard_visit_package BEFORE UPDATE OF kind,purchased,used,finished ON public.case_engagements
+ FOR EACH ROW EXECUTE FUNCTION public.guard_visit_package();
+CREATE INDEX visit_package ON public.practice_visits(engagement_id) WHERE engagement_id IS NOT NULL;
+
+-- Disable old external links when membership ends, even if the user later returns.
+CREATE FUNCTION public.end_visit_access() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+BEGIN
+ IF TG_OP='UPDATE' AND NEW.org_id=OLD.org_id THEN RETURN NEW; END IF;
+ DELETE FROM public.practice_calendars WHERE org_id=OLD.org_id AND practitioner=OLD.user_id;
+ DELETE FROM public.visit_access a USING public.practice_visits v
+ WHERE v.id=a.visit_id AND v.org_id=OLD.org_id AND v.practitioner=OLD.user_id;
+ UPDATE public.practice_visits SET state='Cancelled',version=version+1,changed=now()
+ WHERE org_id=OLD.org_id AND practitioner=OLD.user_id AND state='Offered';
+ RETURN NULL;
+END $$;
+REVOKE ALL ON FUNCTION public.end_visit_access() FROM PUBLIC,anon,authenticated;
+CREATE TRIGGER end_visit_access AFTER UPDATE OF org_id OR DELETE ON public.org_members
+ FOR EACH ROW EXECUTE FUNCTION public.end_visit_access();
+
 CREATE FUNCTION public.plan_visits(p_org uuid,p_actor uuid,p_case uuid,p_times timestamptz[],p_service text,
  p_minutes int,p_travel int,p_miles numeric,p_offer boolean,p_package uuid DEFAULT NULL,p_contact uuid DEFAULT NULL,p_email text DEFAULT NULL)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
@@ -177,15 +211,17 @@ BEGIN
     AND org_id=p_org AND email=p_email AND email ~ '^[^[:space:],;@]+@[^[:space:],;@]+[.][^[:space:],;@]+$')
  THEN RAISE EXCEPTION 'Refresh the contact address'; END IF;
  IF p_package IS NOT NULL THEN
-   PERFORM 1 FROM public.case_engagements WHERE id=p_package FOR UPDATE;
+   PERFORM 1 FROM public.case_engagements WHERE id=p_package AND org_id=p_org
+     AND case_id=p_case AND NOT finished AND kind=p_service FOR UPDATE;
+   IF NOT FOUND THEN RAISE EXCEPTION 'Refresh the service package'; END IF;
  END IF;
  PERFORM pg_advisory_xact_lock(hashtext('planner'),hashtext(p_actor::text));
  FOREACH t IN ARRAY p_times LOOP
    IF p_package IS NOT NULL AND (SELECT purchased-used FROM public.case_engagements WHERE id=p_package AND purchased>0)
-      <=(SELECT count(*) FROM public.practice_visits WHERE engagement_id=p_package AND state IN ('Offered','Scheduled','Confirmed'))
+      <=(SELECT count(*) FROM public.practice_visits WHERE engagement_id=p_package AND (state IN ('Scheduled','Confirmed') OR (state='Offered' AND starts>now())))
    THEN RAISE EXCEPTION 'Not enough sessions left in this package'; END IF;
    IF t<=now() OR t>now()+interval '5 years' THEN RAISE EXCEPTION 'Choose a future time'; END IF;
-   IF EXISTS(SELECT FROM public.practice_visits v WHERE practitioner=p_actor AND org_id=p_org AND state<>'Cancelled'
+   IF EXISTS(SELECT FROM public.practice_visits v WHERE practitioner=p_actor AND org_id=p_org AND state<>'Cancelled' AND (state<>'Offered' OR starts>now())
      AND tstzrange(v.starts-make_interval(mins=>v.travel),v.starts+make_interval(mins=>v.minutes)) &&
        tstzrange(t-make_interval(mins=>p_travel),t+make_interval(mins=>p_minutes)))
    THEN RAISE EXCEPTION 'Appointment or travel overlaps'; END IF;
@@ -212,11 +248,12 @@ BEGIN
  OR NOT (p_state='Cancelled' OR (p_state='Confirmed' AND v.state<>'Confirmed' AND v.starts>now())
       OR (p_state IN ('Completed','No-show') AND v.starts<=now() AND v.state<>'Offered'))
  THEN RAISE EXCEPTION 'Check appointment status'; END IF;
+ UPDATE public.practice_visits SET state=p_state,version=version+1,changed=now() WHERE id=p_id;
  IF p_state='Completed' AND v.engagement_id IS NOT NULL THEN
    UPDATE public.case_engagements SET used=used+1 WHERE id=v.engagement_id AND (purchased=0 OR used<purchased) AND NOT finished;
    IF NOT FOUND THEN RAISE EXCEPTION 'Renew package before completing'; END IF;
  END IF;
- UPDATE public.practice_visits SET state=p_state,version=version+1,changed=now() WHERE id=p_id;
+
  RETURN 'saved';
 END $$;
 
@@ -253,7 +290,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
  SELECT v.id,v.starts,v.minutes,v.travel,v.version,v.changed FROM public.practice_visits v
  JOIN public.practice_calendars c USING(org_id,practitioner)
  JOIN public.org_members m ON m.org_id=c.org_id AND m.user_id=c.practitioner
- WHERE c.token=p_token AND v.state IN ('Scheduled','Confirmed','Offered') AND v.starts>now()-interval '1 day'
+ WHERE c.token=p_token AND v.state IN ('Scheduled','Confirmed','Offered') AND v.starts>now()-interval '1 day' AND (v.state<>'Offered' OR v.starts>now())
  ORDER BY v.starts
 $$;
 REVOKE ALL ON FUNCTION public.calendar_slots(text) FROM PUBLIC,anon,authenticated;

@@ -56,16 +56,17 @@ const WEB_ACCEPT = '.txt,.md,.vtt,.srt,.docx,.json,text/plain,text/vtt,applicati
 // a new one opens, so no hidden input or promise is left behind.
 let openWebPick: (() => void) | null = null;
 
-function pickOnWeb(): Promise<ConversationFile | null> {
+function pickOnWeb(): Promise<ConversationFile[] | null> {
   openWebPick?.();
   return new Promise((resolve) => {
     if (typeof document === 'undefined') { resolve(null); return; }
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = WEB_ACCEPT;
+    input.multiple = true;
     input.style.display = 'none';
     let settled = false;
-    const settle = (value: ConversationFile | null) => {
+    const settle = (value: ConversationFile[] | null) => {
       if (settled) return;
       settled = true;
       if (openWebPick === cancelThis) openWebPick = null;
@@ -75,8 +76,8 @@ function pickOnWeb(): Promise<ConversationFile | null> {
     const cancelThis = () => settle(null);
     openWebPick = cancelThis;
     input.addEventListener('change', () => {
-      const file = input.files?.[0];
-      settle(file ? { uri: '', name: file.name, mimeType: file.type || null, size: file.size, webFile: file, owned: false } : null);
+      const files = Array.from(input.files || []);
+      settle(files.length ? files.map(file => ({ uri: '', name: file.name, mimeType: file.type || null, size: file.size, webFile: file, owned: false })) : null);
     });
     input.addEventListener('cancel', () => settle(null));
     document.body.appendChild(input);
@@ -85,14 +86,13 @@ function pickOnWeb(): Promise<ConversationFile | null> {
 }
 
 /** Opens the chooser. Null when nothing was chosen. */
-export async function pickConversationFile(): Promise<ConversationFile | null> {
+export async function pickConversationFile(): Promise<ConversationFile[] | null> {
   if (Platform.OS === 'web') return pickOnWeb();
   if (!picker) return null;
   // Any file: a transcript's type (.vtt, .srt) is often not one iOS calls text. Checked by its name after.
-  const result = await picker.getDocumentAsync({ type: '*/*', copyToCacheDirectory: true, multiple: false });
-  const asset = result.canceled ? null : result.assets?.[0];
-  if (!asset?.uri) return null;
-  return { uri: asset.uri, name: asset.name || '', mimeType: asset.mimeType ?? null, size: typeof asset.size === 'number' ? asset.size : null, owned: true };
+  const result = await picker.getDocumentAsync({ type: '*/*', copyToCacheDirectory: true, multiple: true });
+  if (result.canceled || !result.assets?.length) return null;
+  return result.assets.map(asset => ({ uri: asset.uri, name: asset.name || '', mimeType: asset.mimeType ?? null, size: typeof asset.size === 'number' ? asset.size : null, owned: true }));
 }
 
 export function kindOf(file: ConversationFile): ConversationFileKind | null {

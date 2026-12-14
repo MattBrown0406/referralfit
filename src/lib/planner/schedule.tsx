@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Alert, Text, View, SafeAreaView, Platform } from 'react-native';
 import { DropdownField } from '../../app/components/DropdownField';
 import { addDays, isDay } from '../case-release-rules';
@@ -45,7 +45,7 @@ export function Booking() {
         <Text style={s.header}>{state}</Text>
         {slot && (
           <Text style={s.body}>
-            {dated(slot.starts)} · {slot.minutes} min · your time zone
+            {localDayOf(slot.starts)} · {dated(slot.starts)} · {slot.minutes} min · your time zone
           </Text>
         )}
         {state.startsWith('A time') && <Btn label="Book this time" active on={() => load(true)} />}
@@ -71,9 +71,18 @@ export function Schedule() {
   const visits = p.visits.filter(
     (v) => (scope === 'Team' || v.practitioner === p.app.activeUserId) && (!caseId || caseId === v.case_id),
   );
-  const history = (v: Visit) => ['Completed', 'Cancelled', 'No-show'].includes(v.state);
+  const history = (v: Visit) => ['Completed', 'Cancelled', 'No-show'].includes(v.state) ||
+    (v.state === 'Offered' && Date.parse(v.starts) <= Date.now());
   const list = mode === 'History' ? visits.filter(history).reverse() : visits.filter((v) => !history(v));
   const [limit, more] = useState(20);
+  // The Today clock re-renders every 30 seconds. Keep one refresh timer
+  // running across those renders so a booking made elsewhere appears here.
+  const refresh = useRef(p.reload);
+  useEffect(() => { refresh.current = p.reload; }, [p.reload]);
+  useEffect(() => {
+    const timer = setInterval(() => void refresh.current(), 60000);
+    return () => clearInterval(timer);
+  }, []);
   return (
     <View style={s.stack}>
       <Choices
@@ -183,7 +192,7 @@ function Form({ id, done }: { id: string; done: () => void }) {
   const contacts = p.app.allCaseContacts.filter((c) => c.caseId === id && c.email);
   const recipient = contacts.find((c) => c.id === contactId);
   const packages = p.services.filter(
-    (e) => e.case_id === id && !e.finished && e.kind === service && e.purchased > 0,
+    (e) => e.case_id === id && !e.finished && e.kind === service,
   );
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
   async function create() {
@@ -250,7 +259,7 @@ function Form({ id, done }: { id: string; done: () => void }) {
           options={[
             { value: '', label: 'No session package' },
             ...packages.map((e) => ({
-              label: e.goal + ' · ' + (e.purchased - e.used) + ' left',
+              label: e.goal + ' · ' + (e.purchased ? (e.purchased - e.used) + ' left' : 'Open-ended'),
               value: e.id,
             })),
           ]}
@@ -302,6 +311,7 @@ function VisitCard({ visit: v }: { visit: Visit }) {
   const future = Date.parse(v.starts) > Date.now(),
     offer = v.state === 'Offered',
     active = ['Scheduled', 'Confirmed', 'Offered'].includes(v.state);
+  const practitioner = p.app.members.find(m => m.userId === v.practitioner);
   function change(state: string) {
     const current = captureInteractionScope(p.app);
     return p.execute(async () => {
@@ -319,7 +329,8 @@ function VisitCard({ visit: v }: { visit: Visit }) {
   return (
     <View style={s.card}>
       <Text style={s.label}>
-        {localDayOf(v.starts)} · {v.state}
+        {localDayOf(v.starts)} · {offer && !future ? 'Offer expired' : v.state}
+        {p.app.teamWorkspace ? ' · ' + (practitioner?.displayName || 'Former team member') : ''}
       </Text>
       <Text style={s.title}>
         {p.app.caseById.get(v.case_id)?.title || 'Case'} · {v.service}

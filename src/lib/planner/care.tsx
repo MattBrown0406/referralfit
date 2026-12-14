@@ -33,7 +33,7 @@ export function CasePlan({ id }: { id: string }) {
   const [title, name] = useState(''),
     [target, aim] = useState('4'),
     [unit, measure] = useState('times'),
-    [due, setDue] = useState(addDays(p.today, 30));
+    [due, setDue] = useState(addDays(plan && plan.day>p.today ? plan.day : p.today, 30));
   const [note, setNote] = useState(''),
     [minutes, setMinutes] = useState('30'),
     [spent, setSpent] = useState(p.today);
@@ -90,15 +90,19 @@ export function CasePlan({ id }: { id: string }) {
           <Btn
             label="Enable for this case"
             active
-            on={() =>
-              p.save({
+            on={async () => {
+              if (await p.save({
                 kind: 'care',
                 case_id: id,
                 day: start,
                 title: 'Continuing care',
                 details: { days: days.join(',') },
-              })
-            }
+              })) {
+                const base = start > p.today ? start : p.today;
+                setDue(addDays(base,30));
+                setExtraDay(addDays(base,7));
+              }
+            }}
           />
         </>
       )}
@@ -318,6 +322,7 @@ function Goal({ goal: g, rows }: { goal: Item; rows: Item[] }) {
     [notes, note] = useState(''),
     [day, date] = useState(p.today),
     [show, toggle] = useState(false);
+  const start = p.items.find(i => i.id === g.parent_id)?.day || '';
   const last = rows[rows.length - 1],
     value = Number(last?.details.value || 0),
     target = Number(g.details.target);
@@ -369,8 +374,8 @@ function Goal({ goal: g, rows }: { goal: Item; rows: Item[] }) {
                 active
                 label="Save progress"
                 on={async () => {
-                  if (!/^\d{1,6}$/.test(current) || !isDay(day) || day > p.today)
-                    return Alert.alert('Use a whole number and a date through today.');
+                  if (!/^\d{1,6}$/.test(current) || !isDay(day) || day > p.today || day < start)
+                    return Alert.alert('Use a whole number and a date from the plan start through today.');
                   if (
                     await p.save({
                       kind: 'progress',

@@ -364,7 +364,11 @@ try {
     }),
   );
   await btn('Review notes from your day');
-  await fill('Your notes', excerpt + ' Other notes about another family.');
+  const picker = page.waitForEvent('filechooser');
+  await btn('Choose up to five transcripts or one iPhone recording');
+  await (await picker).setFiles(Array.from({length:5}, (_,i)=>({name:'note'+i+'.txt',mimeType:'text/plain',buffer:Buffer.from(i ? 'Other notes about another family number '+i : excerpt)})));
+  await txt('5 transcripts ready. Check the text before starting the review.').waitFor();
+  assert.match(await page.getByLabel('Your notes',{exact:true}).inputValue(), /Transcript 5/);
   await txt("Find what's in it").click();
   await txt('Yes, this case').click();
   await btn('Draft documents');

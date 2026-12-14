@@ -53,8 +53,10 @@ export default function Insights({
     if (i.kind === 'time' && inPeriod(i.day) && i.case_id && ids.has(i.case_id))
       add(i.case_id, +i.details.amount);
   const minutes = sum([...time.values()]);
-  const engaged = new Set(counted.flatMap((r) => (r.engagement_id ? [r.engagement_id] : [])));
-  const assigned = sum(counted.filter((r) => r.engagement_id).map((r) => Number(r.cents)));
+  const byEngagement = new Map<string, number>();
+  for (const r of counted) if (r.engagement_id)
+    byEngagement.set(r.engagement_id, (byEngagement.get(r.engagement_id) || 0) + Number(r.cents));
+  const paid = [...byEngagement.values()].filter(cents => cents > 0);
   const consults = new Map<string, number>();
   for (const x of data.stages)
     if (ids.has(x.caseId) && x.status === 'consult' && inPeriod(localDayOf(x.enteredAt)))
@@ -99,9 +101,9 @@ export default function Insights({
       }),
   );
   const renew = p.services.filter(
-    (e) => ids.has(e.case_id) && !e.finished && e.purchased > 0 && e.purchased - e.used <= 1,
+    (e) => ids.has(e.case_id) && !e.finished && !['closed', 'lost'].includes(p.app.caseById.get(e.case_id)?.status || '') && e.purchased > 0 && e.purchased - e.used <= 1,
   );
-  const outstanding = real.filter((c) => c.status === 'consult' && !converted.has(c.id));
+  const outstanding = real.filter((c) => c.status === 'consult');
   const kpi = (label: string, value: string) => (
     <View style={[s.inset, { flexGrow: 1, flexBasis: 130 }]}>
       <Text style={s.hint}>{label}</Text>
@@ -117,17 +119,16 @@ export default function Insights({
         {kpi('Expenses', money(spent))}
         {kpi('Estimated cash profit', money(cash - spent))}
         {kpi('Receipts per logged hour', minutes ? money(Math.round((cash * 60) / minutes)) : '—')}
-        {kpi('Per paid engagement', engaged.size ? money(Math.round(assigned / engaged.size)) : '—')}
+        {kpi('Per paid engagement', paid.length ? money(Math.round(sum(paid) / paid.length)) : '—')}
         {kpi('Consults converted', consults.size ? converted.size + ' / ' + consults.size : '—')}
       </View>
       <Text style={s.hint}>
-        USD dated receipts after refunds, less logged expenses for profit. Average uses assigned receipts
-        only. Conversion counts cases entering consult this period that reached engagement or placement.
+        USD dated receipts after refunds, less logged expenses for profit. Average uses engagements with positive net receipts. Conversion counts cases entering consult this period that reached engagement or placement.
       </Text>
       <Text style={s.body}>
         {(minutes / 60).toFixed(1)} hours including travel ·{' '}
         {sum(done.map((v) => Number(v.miles))).toFixed(1)} miles ·{' '}
-        {p.visits.filter((v) => v.state === 'No-show' && inPeriod(localDayOf(v.starts))).length} no-shows
+        {p.visits.filter((v) => ids.has(v.case_id) && v.state === 'No-show' && inPeriod(localDayOf(v.starts))).length} no-shows
       </Text>
       <Text style={s.label}>CURRENT OUTLOOK</Text>
       <Text style={s.title}>{money(projected)} potential collections</Text>

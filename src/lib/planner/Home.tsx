@@ -1,5 +1,6 @@
 import { Readiness } from './readiness';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { beginOverlay } from '../overlay';
 import { Modal, SafeAreaView, ScrollView, Text, View } from 'react-native';
 import { localDayOf, clockTime } from '../../app/helpers/dates';
 import { addDays } from '../case-release-rules';
@@ -13,6 +14,7 @@ export function PlannerHome() {
   const [mode, set] = useState(''),
     [event, select] = useState(''),
     [all, expand] = useState(false);
+  useEffect(() => mode ? beginOverlay() : undefined, [mode]);
   function open(tab: string, id = '') {
     select(id);
     set(tab);
@@ -22,7 +24,7 @@ export function PlannerHome() {
   const mine = app.teamWorkspace && app.todayScope === 'mine';
   function caseTask(id: string, day: string, label: string) {
     const c = app.caseById.get(id);
-    if (!c || day > today || (mine && c.assignedTo && c.assignedTo !== app.activeUserId)) return;
+    if (!c || c.status === 'closed' || c.status === 'lost' || day > today || (mine && c.assignedTo && c.assignedTo !== app.activeUserId)) return;
     lines.push({ day, title: c.title + ' · ' + label, on: () => app.openCaseById(id) });
   }
   for (const i of items) {
@@ -76,6 +78,7 @@ export function PlannerHome() {
     if (
       (!mine || v.practitioner === app.activeUserId) &&
       ['Scheduled', 'Confirmed', 'Offered'].includes(v.state) &&
+      (v.state !== 'Offered' || Date.parse(v.starts) > Date.now()) &&
       localDayOf(v.starts) === today
     )
       lines.push({
@@ -124,6 +127,7 @@ export function PlannerHome() {
               <Btn label="Close planner" on={() => set('')} />
             </View>
             <ScrollView
+              automaticallyAdjustKeyboardInsets
               keyboardShouldPersistTaps="handled"
               contentContainerStyle={{
                 alignSelf: 'center',
@@ -139,7 +143,7 @@ export function PlannerHome() {
                 <Readiness
                   open={(id) => {
                     set('');
-                    app.openCaseById(id);
+                    app.afterSheetCloses(() => app.openCaseById(id));
                   }}
                 />
               ) : mode === 'Appointments' ? (

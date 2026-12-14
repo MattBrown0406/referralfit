@@ -603,17 +603,57 @@ export default function DayReviewSheet({
     // earlier one itself (a browser that never says it was cancelled would
     // otherwise leave this held for good).
     pickingRef.current = Platform.OS !== 'web';
-    let file: ConversationFile | null = null;
+    const opening = openingRef.current;
+    let files: ConversationFile[] | null = null;
     try {
-      file = await pickConversationFile();
+      files = await pickConversationFile();
     } catch {
+      if (opening !== openingRef.current) return;
       setMessage({ ok: false, text: 'The file could not be opened. Try again.' });
       return;
     } finally {
       pickingRef.current = false;
     }
-    if (!file) return;
-    void importFile(file, notes);
+    if (!files?.length) return;
+    if (opening !== openingRef.current) {
+      for (const file of files) void discardFile(file);
+      return;
+    }
+    if (files.length === 1) return void importFile(files[0], notes);
+    // Keep separate transcripts labelled and never truncate a batch to fit.
+    const importId = ++importIdRef.current;
+    const current = () => openingRef.current === opening && importIdRef.current === importId;
+    setImporting({name: 'Transcripts', audio: false, words: 0, stopping: false});
+    try {
+      if (files.length > RECORDINGS_PER_REVIEW) {
+        setMessage({ok:false, text:'Choose up to ' + RECORDINGS_PER_REVIEW + ' transcripts at a time.'});
+        return;
+      }
+      const blocks: string[] = [];
+      for (const file of files) {
+        const kind = kindOf(file);
+        if (!kind || kind === 'audio' || fileTooLarge(kind,file.size)) {
+          setMessage({ok:false,text:'Choose supported transcript files together. Import audio one recording at a time on iPhone.'});
+          return;
+        }
+        const text = (await readTranscriptFile(file,kind)).trim();
+        if (!current()) return;
+        if (!text) throw Error();
+        blocks.push('Transcript ' + (blocks.length + 1) + '\n' + text);
+        if ([notes,...blocks].filter(Boolean).join('\n\n').length > REVIEW_TEXT_MAX) {
+          setMessage({ok:false,text:'These transcripts do not fit together. Choose fewer files or import a long transcript by itself.'});
+          return;
+        }
+      }
+      setNotes([notes,...blocks].filter(Boolean).join('\n\n'));
+      setMessage({ok:true,text:blocks.length+' transcripts ready. Check the text before starting the review.'});
+      countUse('conversation_file');
+    } catch {
+      if (current()) setMessage({ok:false,text:'One of the transcripts could not be read. Try the files individually.'});
+    } finally {
+      for (const file of files) void discardFile(file);
+      if (current()) setImporting(null);
+    }
   }
 
   // Reads the file into parts and puts the first in the box (below `before`,
@@ -1784,7 +1824,7 @@ export default function DayReviewSheet({
               <Text style={styles.label}>{recorder.name.toUpperCase()}</Text>
               <Text style={styles.hint}>
                 {onWeb === 'phone'
-                  ? `${recorder.name} connects in the iPhone app.`
+                  ? `${recorder.name} connects in the iPhone app. Here you can choose up to five exported transcripts for review.`
                   : `${recorder.name} connects in the browser soon. For now, connect it in the ReferralFit app on your iPhone, or paste its summary here.`}
               </Text>
             </View>
@@ -1866,12 +1906,12 @@ export default function DayReviewSheet({
         {filePickingSupported && !voiceOn ? (
           <TouchableOpacity
             accessibilityRole="button"
-            accessibilityLabel="Choose a file: a transcript or a recording from any recorder"
+            accessibilityLabel="Choose up to five transcripts or one iPhone recording"
             disabled={busy || voiceActive}
             onPress={() => { void chooseFile(); }}
             style={[styles.secondaryButton, (busy || voiceActive) && styles.off]}
           >
-            <Text style={styles.secondaryButtonText}>Choose a file</Text>
+            <Text style={styles.secondaryButtonText}>Choose files</Text>
           </TouchableOpacity>
         ) : null}
         {voice.supported && !importing ? (
@@ -1942,8 +1982,8 @@ export default function DayReviewSheet({
       {filePickingSupported && !voiceActive && !notes.trim() ? (
         <Text style={styles.hint}>
           {recordingsSupported
-            ? `Choose a file: a transcript from any recorder or meeting app (.txt, .docx, .vtt, .srt, .json), or a recording (.m4a, .mp3, .wav). ${recordingsOnDevice() ? 'A recording is turned into text on this iPhone; the sound never leaves it.' : 'This iPhone cannot turn a recording into text on the phone, so choose its transcript.'}`
-            : 'Choose a file: a transcript from any recorder or meeting app (.txt, .docx, .vtt, .srt, .json). Recordings are turned into text in the iPhone app.'}
+            ? `Choose up to five transcripts from any recorder or meeting app (.txt, .docx, .vtt, .srt, .json), or a recording (.m4a, .mp3, .wav). ${recordingsOnDevice() ? 'A recording is turned into text on this iPhone; the sound never leaves it.' : 'This iPhone cannot turn a recording into text on the phone, so choose its transcript.'}`
+            : 'Choose up to five transcripts from any recorder or meeting app (.txt, .docx, .vtt, .srt, .json). Recordings are turned into text in the iPhone app.'}
         </Text>
       ) : null}
       {voice.supported && !voiceActive ? (
