@@ -30,10 +30,14 @@ try {
     try {
       val(await account.auth.signInWithPassword({email,password}));
       const partner = randomUUID();
-      const seed = 'Workshop planning call';
+      const seed = 'Routine partner check-in';
+      const topic = 'Discuss a separate training workshop';
       const date = await page.evaluate(() => {const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');});
       val(await account.from('partners').insert({id:partner,owner_id:uid,name:'Jordan',organization:'Workshop Partner',phone:'2025550144'}));
       val(await account.from('follow_ups').insert({id:randomUUID(),owner_id:uid,kind:'touch',partner_id:partner,title:seed,due_on:date}));
+      const later = new Date(date + 'T12:00:00Z');
+      later.setUTCDate(later.getUTCDate()+7);
+      val(await account.from('follow_ups').insert({id:randomUUID(),owner_id:uid,kind:'partner_topic',partner_id:partner,title:topic,due_on:later.toISOString().slice(0,10)}));
       async function presence(title,status) { for(let i=0; i<35; i++) {const found=val(await account.from('follow_ups').select('status').eq('partner_id',partner).eq('title',title)); if(found.length===1 && found[0].status===status) return; await delay(130);} assert.fail('Missing '+status+' reminder: '+title); }
       await page.route('**/*', route => { const u = new URL(route.request().url()); return ['127.0.0.1','localhost'].includes(u.hostname) || u.protocol === 'data:' ? route.continue() : route.abort(); });
       await page.goto(origin);
@@ -72,8 +76,11 @@ try {
       await text('Call logged').waitFor();
       await button('Done').last().click();
       await presence(reason,'open');
-      await presence(seed,'open');
-      assert.equal(val(await account.from('follow_ups').select('id').eq('partner_id',partner).eq('status','open')).length,2,'voicemail neither completes another task nor adds a duplicate reminder');
+      // An attempted call settles the routine touch, but only explicit completion
+      // can close the promise or a separately scheduled conversation topic.
+      await presence(seed,'done');
+      await presence(topic,'open');
+      assert.equal(val(await account.from('follow_ups').select('id').eq('partner_id',partner).eq('status','open')).length,2,'voicemail leaves the promise and separate topic open without a duplicate reminder');
       await button('Call — '+reason).click();
       await button('Call Jordan').click();
       await text('I called').click();
@@ -98,6 +105,7 @@ try {
       await text(reason).first().click();
       await button('Complete: '+reason).click();
       await presence(reason,'done');
+      await presence(topic,'open');
       await presence(note,'open');
       assert.deepEqual(errors,[]);
       console.log('PASS '+(mobile?'phone-sized':'desktop')+' web: capture, call prep, cancel, voicemail, date validation, reload, independent completion.');
