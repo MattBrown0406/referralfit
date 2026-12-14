@@ -647,7 +647,7 @@ export default function DayReviewSheet({
       }
       setNotes([notes,...blocks].filter(Boolean).join('\n\n'));
       setMessage({ok:true,text:blocks.length+' transcripts ready. Check the text before starting the review.'});
-      countUse('conversation_file');
+      for (let i = 0; i < blocks.length; i++) countUse('conversation_file');
     } catch {
       if (current()) setMessage({ok:false,text:'One of the transcripts could not be read. Try the files individually.'});
     } finally {

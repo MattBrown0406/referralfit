@@ -325,6 +325,7 @@ what is waiting; back in front it counts a new day's `app_opened`.
 | | `model/session.ts` | the `finishWebConnect(userId).then((done) => {` callback | After its `if (!done \|\| generation !== authGenerationRef.current) return;` (a browser coming back from the recorder's sign-in). |
 | `share_received` | `model/live.ts` | the `useIncomingShare((payload) => {` callback | Inside `readSharedNote(payload).then((note) => {`, after the `if (!note) {`...`return; }` block. |
 | `voice_note` | `src/lib/voice-note.ts` | `finishSession` (in `useVoiceNote`) | After `const text = joinSpoken(`...`)`: `if (text) countUse('voice_note');`. |
+| `conversation_file` | `src/lib/DayReviewSheet.tsx` | `chooseFile` | Once per transcript after the whole batch fits and is added to Review notes. |
 | `conversation_file` | `src/lib/DayReviewSheet.tsx` | `importFile` | After `const { parts, left } = splitTranscript(text);`: `countUse('conversation_file');`. |
 | `assessment_sent` | `src/lib/FamilyAssessmentSheet.tsx` | `send` | After `const sent = await sendFamilyAssessment(`...`)`. |
 | `assessment_received` | (database) | trigger `family_assessments_usage_count` | Nothing to add. The app must not call `countUse` with it (the type does not allow it, and the server ignores it). |

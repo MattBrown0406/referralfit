@@ -1025,7 +1025,12 @@ the "ground-up" list on 2026-11-30 and asked for it in build 1.5.
   (another account) deletes its copy too.
 - Only the words the practitioner sends with Find go to Anthropic on their
   own key, exactly as before.
-- Usage count `conversation_file` (no name, no content).
+- Choose up to five transcript files together on iPhone or web. Each is
+  numbered in Review notes. If any file is unsupported or the combined text
+  is too long, the original notes stay intact. Import audio one file at a time
+  on iPhone.
+- Usage count `conversation_file` records each successfully imported file
+  without its name or content.
 - Website privacy page needs a line for "Files you choose" (referralfit-web).
 
 ### Pieces
