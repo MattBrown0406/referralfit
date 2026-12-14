@@ -1,3 +1,4 @@
+import Insights from './planner/insights';
 import { useRef, useState } from 'react';
 import { Text, View } from 'react-native';
 import { Action } from './PracticeCasePanel';
@@ -122,6 +123,8 @@ export default function PracticeFinance({
     }
   }
   return (
+    <>
+    <Insights cases={cases} data={data} receipts={all} decisions={decisions} open={open} />
     <View style={styles.credentialWatchCard}>
       <Text style={styles.sectionTitle}>
         Cash received {previous ? 'last' : 'this'} {range.toLowerCase()}
@@ -215,5 +218,6 @@ export default function PracticeFinance({
       })}
       {!!error && <Text>{error}</Text>}
     </View>
+    </>
   );
 }

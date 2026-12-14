@@ -38,6 +38,7 @@ jobs:
       PROJECT_REF: ovfafffvcpaahktvlsdm
       FUNCTIONS: >-
           ai-assist
+          practice-calendar
           day-review
           draft-follow-up
           email-dispatch

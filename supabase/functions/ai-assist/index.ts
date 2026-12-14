@@ -29,6 +29,7 @@
 //     card photos for read_card, which the practitioner chose to send);
 //   * neither the input nor the result is logged or stored here.
 
+import { conferenceJob, conferenceSystem } from './conferences.ts';
 import Anthropic from 'npm:@anthropic-ai/sdk@1.1.0';
 import { createClient } from 'npm:@supabase/supabase-js@2.110.8';
 
@@ -64,7 +65,7 @@ type Job = {
   /** The user turn: text, or content blocks (read_card's photos). */
   prompt: string | Record<string, unknown>[];
   schema: Record<string, unknown>;
-  check: (raw: string) => unknown;
+  check: (raw: string, blocks?: unknown[]) => unknown;
 };
 
 type Action = {
@@ -79,6 +80,7 @@ type Action = {
 };
 
 const ACTIONS: Record<string, Action> = {
+  conferences: { kind: 'conferences', system: conferenceSystem, maxTokens: 5400, parse: conferenceJob },
   explain_matches: {
     kind: 'explain_matches',
     system: EXPLAIN_SYSTEM_PROMPT,
@@ -271,6 +273,7 @@ Deno.serve(async (request) => {
   if (claimError) {
     if (claimError.code === '54000') return failure(429, 'daily_limit', 'You have reached today’s limit for this. Try again tomorrow.');
     if (claimError.code === '42501') return failure(403, 'forbidden', 'Join a workspace first.');
+    if (action.kind === 'conferences') return failure(503, 'not_configured', 'Conference search is unavailable.');
     // Not set up yet: 20261109130000_ai_assist.sql not applied (no function),
     // or a kind added later whose migration is not applied yet (22023,
     // "Unknown kind of help": 20261121120000_read_card.sql). Run without the cap.
@@ -290,10 +293,15 @@ Deno.serve(async (request) => {
       max_tokens: action.maxTokens, // thinking is always on for this model; leave it room
       betas: ['server-side-fallback-2026-07-01'],
       fallbacks: 'default',
-      output_config: {
-        effort: 'low',
-        format: { type: 'json_schema', schema: job.schema },
-      },
+      ...(action.kind === 'conferences' ? {
+        tools: [{ type: 'web_search_20250305' as const, name: 'web_search' as const, max_uses: 3 }],
+        output_config: { effort: 'low' as const },
+      } : {
+        output_config: {
+          effort: 'low',
+          format: { type: 'json_schema', schema: job.schema },
+        },
+      }),
       system: action.system,
       messages: [{ role: 'user', content: job.prompt as string | Anthropic.Beta.Messages.BetaContentBlockParam[] }],
     }, { signal: deadline });
@@ -306,7 +314,7 @@ Deno.serve(async (request) => {
   const text = response.content.map((block) => (block.type === 'text' ? block.text : '')).join('');
 
   try {
-    const result = job.check(text);
+    const result = job.check(text, response.content);
     return reply({ result, remaining: typeof remaining === 'number' ? remaining : null });
   } catch (error) {
     if (error instanceof AssistFailure) return failure(error.status, error.code, error.message);

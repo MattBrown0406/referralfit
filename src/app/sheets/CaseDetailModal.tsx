@@ -1,3 +1,4 @@
+import { CasePlan } from '../../lib/planner/care';
 import { effectiveDue, stepOrder } from '../../lib/referral-work';
 import { Alert, KeyboardAvoidingView, Modal, Platform, SafeAreaView, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { formatMoney, shortDate } from '../../data';
@@ -213,6 +214,7 @@ export function CaseDetailModal({ app }: { app: AppModel }) {
 
             {/* Placement: Find programs, the saved match, program answers, referrals and packets — in one place */}
             {CasePlacementSection(app, record)}
+            {!sampleCase && <CasePlan key={'care:' + record.id} id={record.id} />}
             {!sampleCase && <PracticeCasePanel key={`practice:${app.activeUserId}${record.id}${canSeeMoney ? ':money' : ''}`} caseId={record.id} canSeeMoney={canSeeMoney} program={app.partnerById.get(app.casePlacements.get(record.id)?.referral?.partnerId || app.casePlacements.get(record.id)?.match?.assignedPartnerId || '')?.organization || ''}/>}
 
             {/* Discharge and aftercare from the program the client was placed with (docs/DISCHARGE_HANDOFFS.md). Never for a sample case. */}
