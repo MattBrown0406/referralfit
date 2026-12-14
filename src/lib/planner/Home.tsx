@@ -1,3 +1,4 @@
+import { Readiness } from './readiness';
 import { useState } from 'react';
 import { Modal, SafeAreaView, ScrollView, Text, View } from 'react-native';
 import { localDayOf, clockTime } from '../../app/helpers/dates';
@@ -91,6 +92,7 @@ export function PlannerHome() {
     <View style={[s.card, { marginVertical: 10 }]}>
       <Text style={s.label}>PRACTICE MANAGEMENT</Text>
       <View style={s.row}>
+        <Btn label="Case readiness" on={() => open('Case readiness')} />
         <Btn label="Appointments" on={() => open('Appointments')} />
         <Btn label="Conferences" on={() => open('Conferences')} />
         {app.canSeeMoney && app.entitlements.entitlements.pro && (
@@ -117,7 +119,7 @@ export function PlannerHome() {
         <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={() => set('')}>
           <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.cream }}>
             <View style={[s.row, { padding: 14 }]}>
-              <Text style={[s.header, { flex: 1 }]}>{mode}</Text>
+              <Text style={[s.header, { flexGrow: 1, flexBasis: 140 }]}>{mode}</Text>
               <Btn label="Refresh" on={p.reload} />
               <Btn label="Close planner" on={() => set('')} />
             </View>
@@ -133,6 +135,13 @@ export function PlannerHome() {
             >
               {!p.ready ? (
                 <Retry />
+              ) : mode === 'Case readiness' ? (
+                <Readiness
+                  open={(id) => {
+                    set('');
+                    app.openCaseById(id);
+                  }}
+                />
               ) : mode === 'Appointments' ? (
                 <Schedule />
               ) : mode === 'Conversations' ? (

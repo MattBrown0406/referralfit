@@ -463,3 +463,7 @@ enabled = true
 # Revocable, per-member subscription. Only anonymous busy periods.
 [functions.practice-calendar]
 verify_jwt = false
+
+# Checks the caller with Supabase Auth before using the program connection.
+[functions.kipu]
+verify_jwt = false

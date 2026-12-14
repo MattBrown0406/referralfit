@@ -1,3 +1,5 @@
+import { ProgramUpdates } from '../../lib/planner/kipu';
+import { Documentation } from '../../lib/planner/documentation';
 import { CasePlan } from '../../lib/planner/care';
 import { effectiveDue, stepOrder } from '../../lib/referral-work';
 import { Alert, KeyboardAvoidingView, Modal, Platform, SafeAreaView, Text, TextInput, TouchableOpacity, View } from 'react-native';
@@ -214,6 +216,8 @@ export function CaseDetailModal({ app }: { app: AppModel }) {
 
             {/* Placement: Find programs, the saved match, program answers, referrals and packets — in one place */}
             {CasePlacementSection(app, record)}
+            {!sampleCase && <ProgramUpdates key={'program:' + record.id} id={record.id} />}
+            {!sampleCase && <Documentation key={'drafts:' + record.id} id={record.id} />}
             {!sampleCase && <CasePlan key={'care:' + record.id} id={record.id} />}
             {!sampleCase && <PracticeCasePanel key={`practice:${app.activeUserId}${record.id}${canSeeMoney ? ':money' : ''}`} caseId={record.id} canSeeMoney={canSeeMoney} program={app.partnerById.get(app.casePlacements.get(record.id)?.referral?.partnerId || app.casePlacements.get(record.id)?.match?.assignedPartnerId || '')?.organization || ''}/>}
 

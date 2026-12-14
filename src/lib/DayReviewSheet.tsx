@@ -27,6 +27,7 @@ import {
 } from 'react-native';
 
 import type { Partner, Referral } from '../data';
+import { Documentation } from './planner/documentation';
 import { createCaseBundle, leadCallerRelationship, newUuid, type CaseContact, type CaseRecord } from './cases';
 import { initialCaseFollowUp } from './outreach';
 import {
@@ -1564,6 +1565,8 @@ export default function DayReviewSheet({
     const problem = rowProblem(row, context);
     const found = row.found;
     const edit = !readOnly && row.include;
+    const sources = row.kind === 'case_note' ? blocksFor(found.evidence, recorderReadRef.current?.blocks ?? []) : [];
+    const excerpt = sources.length === 1 ? sources[0].text : found.verified ? found.evidence : '';
     const showCase = row.kind === 'case_note' || row.kind === 'follow_up' || row.kind === 'referral';
     const showPartner = row.kind === 'partner_note' || row.kind === 'referral' || row.kind === 'follow_up'
       || (row.kind === 'new_partner' && row.partnerChoices.length > 0);
@@ -1646,6 +1649,9 @@ export default function DayReviewSheet({
         ) : null}
 
         {edit && showCase ? renderChoices(row, 'case') : null}
+        {phase === 'review' && edit && row.kind === 'case_note' && row.caseId && !row.caseUnsure && !!excerpt && (
+          <Documentation key={row.caseId} id={row.caseId} initial={excerpt} />
+        )}
         {edit && showPartner ? renderChoices(row, 'partner') : null}
 
         {edit && row.kind === 'follow_up' && (row.caseChoices.length > 0 || row.partnerChoices.length > 0) ? (

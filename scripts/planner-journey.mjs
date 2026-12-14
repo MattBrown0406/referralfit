@@ -19,10 +19,7 @@ const config = JSON.parse(
     { encoding: 'utf8' },
   ),
 );
-assert.ok(
-  config.API_URL === 'http://127.0.0.1:57421',
-  'Run against a disposable local referent test stack',
-);
+assert.ok(config.API_URL === 'http://127.0.0.1:57421', 'Run against a disposable local referent test stack');
 const key = config.PUBLISHABLE_KEY || config.ANON_KEY;
 const auth = { persistSession: false, autoRefreshToken: false };
 const admin = createClient(config.API_URL, config.SERVICE_ROLE_KEY, { auth });
@@ -72,6 +69,13 @@ try {
       .from('partners')
       .insert({ name: 'Partner One', organization: 'Mock Center', types: ['Inpatient'] }),
   );
+  const caseId = data(await practice.from('cases').select('id').eq('title', 'Test care plan').single()).id;
+  const partnerId = data(await practice.from('partners').select('id').eq('name', 'Partner One').single()).id;
+  data(
+    await practice
+      .from('referrals')
+      .insert({ case_id: caseId, partner_id: partnerId, direction: 'outbound' }),
+  );
   if (!process.env.PLANNER_RUNNING)
     await start(
       '.',
@@ -116,6 +120,19 @@ try {
   const quarters = [];
   await page.route('**/functions/v1/ai-assist', (route) => {
     const payload = route.request().postDataJSON();
+    if (payload.action === 'documentation') {
+      assert.deepEqual(Object.keys(payload).sort(), ['action', 'anthropicKey', 'source']);
+      return route.fulfill({
+        json: {
+          result: {
+            drafts: [
+              { kind: 'Case note', text: 'Review this note.', quote: 'Family met twice' },
+              { kind: 'Family summary', text: 'Two meetings.', quote: 'Family met twice' },
+            ],
+          },
+        },
+      });
+    }
     assert.deepEqual(Object.keys(payload).sort(), ['action', 'anthropicKey', 'focus', 'quarter', 'year']);
     quarters.push(payload.quarter);
     return route.fulfill({
@@ -135,6 +152,19 @@ try {
       },
     });
   });
+  await btn('Case readiness');
+  await txt('Service agreement').waitFor();
+  await page.getByRole('button', { name: 'Review item', exact: true }).first().click();
+  await fill('Review note', 'Waiting for a signed copy');
+  await btn('Mark reviewed until this date');
+  await btn('Reviewed');
+  await txt('Waiting for a signed copy').waitFor();
+  await btn('Review item');
+  await btn('Reopen item');
+  await txt('No items in this view.').waitFor();
+  await fits();
+  await btn('Close planner');
+  console.log('Readiness review and reopening passed');
   await btn('Conferences');
   await btn('Discover');
   await btn('Search all of 2027 with AI');
@@ -153,6 +183,7 @@ try {
   await btn('Add meeting, speaker or topic');
   await btn('Link a partner: No linked partner');
   await txt('Partner One · Mock Center').click();
+  await btn('New relationship');
   await btn('Referrals');
   await btn('Improve our relationship');
   await fill('Agreed follow-up', 'Ask about admissions');
@@ -163,6 +194,15 @@ try {
   await fill('Speaker and session', 'Presenter - Family support');
   await btn('Save to agenda');
   await txt('Presenter - Family support').waitFor();
+  await btn('View results');
+  await txt('0 referred cases').waitFor();
+  await txt('0 of 1 follow-ups completed').waitFor();
+  await btn('12 months');
+  await fill('Conference cost', 'Workshop fee');
+  await fill('Cost in USD', '24');
+  await btn('Add conference expense');
+  await page.getByText(/Conference expenses · .*24/).waitFor();
+  await fits();
   await btn('All conferences');
   await btn('Remove from my shortlist');
   await txt('2027 · 0 conferences').waitFor();
@@ -211,6 +251,49 @@ try {
   console.log('Recurring appointments and private booking passed');
   await tab('Cases');
   await txt('Test care plan').click();
+  await btn('Draft documents');
+  await fill('Conversation excerpt', 'Family met twice to discuss support.');
+  await btn('I have permission to process this excerpt with AI');
+  await btn('Generate drafts');
+  await fill('Edit case note', 'Approved edited note');
+  await btn('Discard family summary');
+  await btn('Approve and save case note');
+  await txt('Saved to the case timeline').waitFor();
+  const notes = data(
+    await practice.from('case_events').select('body').eq('case_id', caseId).eq('kind', 'note'),
+  );
+  assert.equal(notes.filter((n) => n.body.includes('Approved edited note')).length, 1);
+  assert.ok(!notes.some((n) => n.body.includes('Two meetings.')));
+  await btn('Collapse drafts');
+  let step = 0;
+  await page.route('**/functions/v1/kipu', (route) => {
+    const sent = route.request().postDataJSON();
+    assert.equal(sent.id, caseId);
+    assert.equal(sent.attested, true);
+    assert.ok(!('master' in sent));
+    const response = [
+      { status: 'unlinked' },
+      { status: 'preview', note: 'First update' },
+      { status: 'changed', note: 'New update' },
+      { status: 'saved' },
+    ][step++];
+    if (step === 3) assert.equal(sent.approved, 'First update');
+    if (step === 4) assert.equal(sent.approved, 'New update');
+    return route.fulfill({ json: response });
+  });
+  await btn('Kipu updates');
+  assert.ok(await page.getByRole('button', { name: 'Check Kipu', exact: true }).isDisabled());
+  await btn('I verified permission for this exchange');
+  await btn('Check Kipu');
+  await page.getByText(/An authorized program link/).waitFor();
+  await btn('Check Kipu');
+  await txt('First update').waitFor();
+  await btn('Approve program update');
+  await txt('New update').waitFor();
+  await btn('Approve program update');
+  await txt('Reviewed update saved to the case timeline.').waitFor();
+  await btn('Close updates');
+  console.log('Editable drafts, approvals and unlinked Kipu passed');
   await btn('Set up plan');
   await btn('Enable for this case');
   await btn('Peer support check-ins');
@@ -260,8 +343,35 @@ try {
   await btn('By case');
   await page.getByText(/Test care plan · 30 min/).waitFor();
   await fits();
-  assert.deepEqual(errors, []);
   console.log('Relationship, expenses and time per case passed');
+  await page.reload();
+  const excerpt = 'Test family met twice to discuss support.';
+  await page.route('**/functions/v1/day-review', (route) =>
+    route.fulfill({
+      json: {
+        items: [
+          {
+            kind: 'case_note',
+            summary: excerpt,
+            evidence: excerpt,
+            personName: 'Test',
+            regarding: 'family',
+            verified: true,
+            namesFound: true,
+          },
+        ],
+      },
+    }),
+  );
+  await btn('Review notes from your day');
+  await fill('Your notes', excerpt + ' Other notes about another family.');
+  await txt("Find what's in it").click();
+  await txt('Yes, this case').click();
+  await btn('Draft documents');
+  assert.equal(await page.getByLabel('Conversation excerpt', { exact: true }).inputValue(), excerpt);
+  await fits();
+  assert.deepEqual(errors, []);
+  console.log('Day review passes only the matched case excerpt');
 } catch (e) {
   if (page)
     console.error(

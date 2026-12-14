@@ -1,3 +1,4 @@
+import { Results } from './results';
 import { newUuid } from '../cases';
 import { localDayOf } from '../../app/helpers/dates';
 import { useEffect, useRef, useState } from 'react';
@@ -343,6 +344,7 @@ function EventForm({ item, open }: { item?: Item; open: (id: string) => void }) 
 }
 function Agenda({ event }: { event: Item }) {
   const { items, save, attending } = usePlanner(),
+    [results, report] = useState(false),
     [edit, editing] = useState(false),
     [add, set] = useState<Item | null | undefined>(undefined);
   const rows = items
@@ -360,9 +362,15 @@ function Agenda({ event }: { event: Item }) {
           <Attendance event={event} />
           <Source url={event.details.url} />
           <Btn label={edit ? 'Cancel edit' : 'Edit event'} on={() => editing(!edit)} />
-          {!rows.length && !attending.has(event.id) && <Remove item={event} />}
+          <Btn label={results ? 'Hide results' : 'View results'} on={() => report(!results)} />
+          {!rows.length &&
+            !attending.has(event.id) &&
+            !items.some((i) => i.kind === 'expense' && i.details.conference === event.id) && (
+              <Remove item={event} />
+            )}
         </View>
       </View>
+      {results && <Results event={event} rows={rows} />}
       {edit && <EventForm item={event} open={() => editing(false)} />}
       {event.details.url === winter.url && (
         <View style={s.inset}>
@@ -421,6 +429,7 @@ function AgendaForm({ event, item, close }: { event: Item; item: Item | null; cl
   const { app, save, items } = usePlanner();
   const [type, change] = useState(item?.details.type || 'Meeting'),
     [title, name] = useState(item?.title || ''),
+    [newContact, markNew] = useState(item?.details.newContact === 'yes'),
     [partner, link] = useState(item?.partner_id || '');
   const [day, date] = useState(item?.day || event.day),
     [at, time] = useState(item?.details.at || ''),
@@ -464,6 +473,9 @@ function AgendaForm({ event, item, close }: { event: Item; item: Item | null; cl
         value={title}
         set={name}
       />
+      {type === 'Meeting' && (
+        <Btn label="New relationship" active={newContact} on={() => markNew(!newContact)} />
+      )}
       <Field label="Agenda date" value={day} set={date} />
       <Field label="Time at venue" value={at} set={time} hint="HH:MM or leave flexible" />
       <Field label="Meeting spot or room" value={location} set={where} />
@@ -516,6 +528,7 @@ function AgendaForm({ event, item, close }: { event: Item; item: Item | null; cl
                 partner_id: partner || undefined,
                 details: {
                   type,
+                  newContact: type === 'Meeting' && newContact ? 'yes' : '',
                   location,
                   at,
                   topic,

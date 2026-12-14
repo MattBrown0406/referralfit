@@ -25,10 +25,11 @@
 //     against Supabase Auth before anything else happens;
 //   * claim_ai_assist (service-role only) confirms workspace membership and
 //     enforces a daily cap per kind before the model is called;
-//   * the model sees only what the action sends (no names of people; the
-//     card photos for read_card, which the practitioner chose to send);
+//   * the model sees only what the action sends. User-selected documentation
+//     excerpts and insurance card photos may contain private details.
 //   * neither the input nor the result is logged or stored here.
 
+import { documentationJob, documentationSystem } from './documentation.ts';
 import { conferenceJob, conferenceSystem } from './conferences.ts';
 import Anthropic from 'npm:@anthropic-ai/sdk@1.1.0';
 import { createClient } from 'npm:@supabase/supabase-js@2.110.8';
@@ -80,6 +81,7 @@ type Action = {
 };
 
 const ACTIONS: Record<string, Action> = {
+  documentation: { kind: 'documentation', system: documentationSystem, maxTokens: 6500, parse: documentationJob },
   conferences: { kind: 'conferences', system: conferenceSystem, maxTokens: 5400, parse: conferenceJob },
   explain_matches: {
     kind: 'explain_matches',
@@ -273,6 +275,7 @@ Deno.serve(async (request) => {
   if (claimError) {
     if (claimError.code === '54000') return failure(429, 'daily_limit', 'You have reached today’s limit for this. Try again tomorrow.');
     if (claimError.code === '42501') return failure(403, 'forbidden', 'Join a workspace first.');
+    if (action.kind === 'documentation') return failure(503, 'not_configured', 'Drafting is unavailable.');
     if (action.kind === 'conferences') return failure(503, 'not_configured', 'Conference search is unavailable.');
     // Not set up yet: 20261109130000_ai_assist.sql not applied (no function),
     // or a kind added later whose migration is not applied yet (22023,
