@@ -2,16 +2,23 @@ import { Text, View } from 'react-native';
 import type { AppModel } from '../app/useAppModel';
 import { styles } from '../app/styles';
 import { readDueCoaching, usePracticeRead } from './practice-work';
+import { usePlanner } from './planner/core';
 import { Action } from './PracticeCasePanel';
 
 export default function PracticeHome({ app }: { app: AppModel }) {
   // Read again when the account or its practice changes, or a case file
   // opens or closes (where sessions are recorded), not on every sync of the
   // case list; the list on screen stays while it reloads.
+  const { visits } = usePlanner();
+  // Recheck after a package appointment is booked, completed or cancelled.
+  const packageVisits = visits.filter(v => v.engagement_id)
+    .map(v => v.id + ':' + v.version).join(',');
   const data = usePracticeRead(readDueCoaching, [
     app.activeUserId,
     app.teamWorkspace,
     app.activeCaseId,
+    app.activeOrgIdRef.current,
+    packageVisits,
   ], { keepWhileLoading: true });
   const visible = app.cases.filter(
     (c) =>
@@ -31,7 +38,7 @@ export default function PracticeHome({ app }: { app: AppModel }) {
       c.status === 'inquiry',
   );
   const due = (data.data || []).filter((e) =>
-    visible.some((c) => c.id === e.case_id),
+    visible.some((c) => c.id === e.case_id && c.status !== 'closed' && c.status !== 'lost'),
   );
   return (
     <View>

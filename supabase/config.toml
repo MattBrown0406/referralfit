@@ -459,3 +459,11 @@ enabled = true
 # declarative_schema_path = "./database"
 # JSON string passed through to pg-delta SQL formatting.
 # format_options = "{\"keywordCase\":\"upper\",\"indent\":2,\"maxWidth\":80,\"commaStyle\":\"trailing\"}"
+
+# Revocable, per-member subscription. Only anonymous busy periods.
+[functions.practice-calendar]
+verify_jwt = false
+
+# Checks the caller with Supabase Auth before using the program connection.
+[functions.kipu]
+verify_jwt = false

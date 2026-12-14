@@ -174,6 +174,39 @@ async function drain(supabase: ReturnType<typeof serviceClient>): Promise<{ sent
   return totals;
 }
 
+// Explicit opt-in per appointment. A retry uses the same generic content
+// and idempotency key. The address never appears in logs.
+async function visitMail(db: ReturnType<typeof serviceClient>) {
+  const { data, error } = await db.rpc('claim_visit_mail');
+  if (error || !Array.isArray(data)) return;
+  for (const row of data) {
+    await sleep(SEND_SPACING_MS);
+    const subject = row.reminder ? 'Appointment reminder' : 'Appointment confirmation';
+    const when = new Date(row.starts).toUTCString();
+    const result = await fetch(Deno.env.get('EMAIL_RESEND_URL_FOR_TESTS') || RESEND_URL, {
+      method: 'POST',
+      signal: AbortSignal.timeout(6000),
+      headers: {
+        'content-type': 'application/json',
+        authorization: 'Bearer ' + requiredEnv('RESEND_API_KEY'),
+        'idempotency-key': 'visit-' + row.id + '-' + String(row.reminder),
+      },
+      body: JSON.stringify({
+        from: Deno.env.get('EMAIL_FROM') || DEFAULT_FROM,
+        to: [row.address],
+        reply_to: row.reply_to,
+        subject,
+        text:
+          subject +
+          ' for ' +
+          when +
+          '. The time shown is in GMT. Reply to your practitioner to reschedule or stop reminders. Please leave personal details out of email.',
+      }),
+    }).catch(() => null);
+    if (result?.ok) await db.rpc('visit_mail_sent', { p_id: row.id, p_reminder: row.reminder });
+  }
+}
+
 Deno.serve(async (request) => {
   const url = new URL(request.url);
   if (request.method === 'GET') {
@@ -260,7 +293,9 @@ Deno.serve(async (request) => {
   }
 
   try {
-    const totals = await drain(serviceClient());
+    const db = serviceClient();
+    const totals = await drain(db);
+    if (!totals.stopped) await visitMail(db);
     return jsonResponse({ ok: true, ...totals });
   } catch (error) {
     console.error('email-dispatch failed', (error as { code?: string }).code || 'unknown');

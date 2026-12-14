@@ -1,3 +1,4 @@
+import { PlannerHome } from '../../lib/planner/Home';
 import PracticeHome from '../../lib/PracticeHome';
 import DischargesToday from '../../lib/DischargesToday';
 import React from 'react';
@@ -423,6 +424,7 @@ export function HomeScreen({ app }: { app: AppModel }) {
           </View>
         ) : null}
 
+        <PlannerHome />
         <PracticeHome key={'practice-home:' + app.activeUserId} app={app}/>
         {PlacementsInProgressSection({ app })}
 

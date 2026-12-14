@@ -38,6 +38,8 @@ jobs:
       PROJECT_REF: ovfafffvcpaahktvlsdm
       FUNCTIONS: >-
           ai-assist
+          practice-calendar
+          kipu
           day-review
           draft-follow-up
           email-dispatch

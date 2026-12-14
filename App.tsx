@@ -1,3 +1,5 @@
+import { PlannerProvider } from './src/lib/planner/core';
+import { booking, Booking } from './src/lib/planner/schedule';
 import { StatusBar } from 'expo-status-bar';
 import { Alert, SafeAreaView, View } from 'react-native';
 import { describeError } from './src/lib/errors';
@@ -48,6 +50,9 @@ import { SharedCaseSheet } from './src/app/sheets/SharedCaseSheet';
 import { canManageTeam } from './src/lib/roles';
 
 export default function App() {
+  return booking ? <Booking /> : <PracticeApp />;
+}
+function PracticeApp() {
   const app = useAppModel();
   const {
     wideWeb, tab, partners, setPartners, referrals, loaded, session, passwordRecovery, setPasswordRecovery, selectedPartner, followUps, cases,
@@ -89,6 +94,7 @@ export default function App() {
   }
 
   return (
+    <PlannerProvider key={app.activeUserId + app.activeOrgIdRef.current + String(app.canSeeMoney)} app={app}>
     <SafeAreaView style={styles.safeArea}>
       <StatusBar style="dark" />
       <View style={wideWeb ? styles.desktopShell : styles.appShell}>
@@ -279,5 +285,6 @@ export default function App() {
       {RejectedWritesSheet({ app })}
       {AttachCaseSheet({ app })}
     </SafeAreaView>
+    </PlannerProvider>
   );
 }

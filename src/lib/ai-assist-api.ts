@@ -41,7 +41,7 @@ const KEY_CODES = ['key_required', 'key_invalid', 'key_forbidden'];
 // The function answers within about 45 seconds; stop waiting just after.
 const AI_ASSIST_CLIENT_TIMEOUT_MS = 50_000;
 
-async function invokeAssist(action: string, payload: Record<string, unknown>, apiKey: string): Promise<unknown> {
+export async function invokeAssist(action: string, payload: Record<string, unknown>, apiKey: string): Promise<unknown> {
   let result: Awaited<ReturnType<typeof supabase.functions.invoke>>;
   try {
     result = await supabase.functions.invoke('ai-assist', {

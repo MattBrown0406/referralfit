@@ -666,6 +666,7 @@ const WIRING = [
   ['recorder_connected', 'src/lib/DayReviewSheet.tsx', 'connect', /const status = await connectRecorder\(recorder, userId, options\);\s*countUse\('recorder_connected'\);/],
   ['recorder_connected', `${MODEL}/session.ts`, null, /void finishWebConnect\(userId\)\.then\(\(done\) => \{\s*if \(!done \|\| generation !== authGenerationRef\.current\) return;\s*countUse\('recorder_connected'\);/],
   ['share_received', `${MODEL}/live.ts`, null, /void readSharedNote\(payload\)\.then\(\(note\) => \{\s*if \(!note\) \{[\s\S]{0,120}return;\s*\}\s*countUse\('share_received'\);/],
+  ['conversation_file', 'src/lib/DayReviewSheet.tsx', 'chooseFile', /setNotes\(\[notes,\s*\.\.\.blocks\][^;]+;\s*setMessage\(\{\s*ok:\s*true,[^;]+;\s*for \(let i = 0; i < blocks\.length; i\+\+\) countUse\('conversation_file'\);/],
   ['conversation_file', 'src/lib/DayReviewSheet.tsx', 'importFile', /const \{ parts, left \} = splitTranscript\(text\);\s*countUse\('conversation_file'\);/],
   ['voice_note', 'src/lib/voice-note.ts', null, /const text = joinSpoken\(session\.committed, session\.interim\);\s*if \(text\) countUse\('voice_note'\);\s*sessionRef\.current = null;/],
   ['assessment_sent', 'src/lib/FamilyAssessmentSheet.tsx', 'send', /const sent = await sendFamilyAssessment\(caseId, who, address, how === 'email'\);\s*countUse\('assessment_sent'\);/],

@@ -1,3 +1,4 @@
+import { PartnerContext } from '../../lib/planner/conferences';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { channelAvailable, partnerRecipient } from '../../lib/outreach';
@@ -738,6 +739,7 @@ function Preferences({ x, work, write, saving, app }: DetailProps) {
         </Text>
       ))}
       <View style={s.line} />
+      <PartnerContext key={x.p.id} id={x.p.id} />
       <Text style={s.label}>CONTACT PREFERENCE</Text>
       <View style={s.row}>
         {['ask', 'call', 'email', 'text'].map((c) => (
