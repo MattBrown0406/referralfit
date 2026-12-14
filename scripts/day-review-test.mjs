@@ -727,10 +727,10 @@ check(() => {
   // A few recordings per review, so truncation is rare; the rest wait.
   const blocks = Array.from({ length: 8 }, (_, index) => ({ id: `b${index}`, text: `[From Fieldy, Nov ${index + 1}]\nNotes ${index}` }));
   const plan = rules.firstRecordings({ text: blocks.map((block) => block.text).join('\n\n'), blocks, later: 1, skipped: ['x'] });
-  assert.equal(rules.RECORDINGS_PER_REVIEW, 3);
-  assert.deepEqual(plan.blocks.map((block) => block.id), ['b0', 'b1', 'b2'], 'the oldest first');
-  assert.equal(plan.text, blocks.slice(0, 3).map((block) => block.text).join('\n\n'), 'the text is only theirs');
-  assert.equal(plan.later, 6, 'the rest are counted as waiting');
+  assert.equal(rules.RECORDINGS_PER_REVIEW, 5);
+  assert.deepEqual(plan.blocks.map((block) => block.id), ['b0', 'b1', 'b2', 'b3', 'b4'], 'the oldest first');
+  assert.equal(plan.text, blocks.slice(0, 5).map((block) => block.text).join('\n\n'), 'the text is only theirs');
+  assert.equal(plan.later, 4, 'three more recordings plus one already waiting');
   assert.deepEqual(plan.skipped, ['x']);
   const few = { text: 'x', blocks: blocks.slice(0, 2), later: 0 };
   assert.equal(rules.firstRecordings(few), few, 'a short read is unchanged');
@@ -970,14 +970,17 @@ check(() => {
   assert.match(findFn, /const waitingBefore = read \? read\.later \?\? 0 : linked && kept\.length \? linked\.waiting : 0;/);
   assert.doesNotMatch(sheet, /setMessage\(\(current\) => current \?\?/, 'the waiting line never gives way to another');
   assert.match(sheet, /later: read\.later \}\);/);
-  // 6 calls x 4 items: the first 3 read, truncated; the oldest read alone; the 2 others and the 3 not read wait.
+  // Six calls: the first five can narrow to two, then one, within the retry budget.
   const blocks = Array.from({ length: 6 }, (_, index) => ({ id: `c${index}`, text: `[From Fieldy, Nov ${index + 1}]\nCall ${index}` }));
   const plan = rules.firstRecordings({ text: '', blocks, later: 0 });
-  assert.equal(plan.blocks.length, 3);
-  assert.equal(plan.later, 3);
+  assert.equal(plan.blocks.length, 5);
+  assert.equal(plan.later, 1);
   const narrowed = rules.olderHalf(plan.blocks);
-  assert.deepEqual(narrowed.map((block) => block.id), ['c0']);
-  assert.deepEqual(rules.recordingsHeld(['c0', 'c1', 'c2'], [['c0'], ['c1'], ['c2']], true), ['c0', 'c1', 'c2'], 'never narrowed (notes typed beside): none settles');
+  assert.deepEqual(narrowed.map((block) => block.id), ['c0', 'c1']);
+  assert.deepEqual(rules.olderHalf(narrowed).map((block) => block.id), ['c0']);
+  assert.match(rules.narrowedMessage(5, 2, { name: 'Plaud', noun: 'recording' }), /the oldest 2 on their own\.$/);
+  const ids = plan.blocks.map((block) => block.id);
+  assert.deepEqual(rules.recordingsHeld(ids, ids.map((id) => [id]), true), ids, 'never narrowed (notes typed beside): none settles');
 }, 'a review of several recordings that stopped at its cap is read again with fewer');
 
 check(() => {
@@ -1183,14 +1186,17 @@ check(() => {
   const readNextFn = /async function readNext\(\) \{[^]*?\n  \}\n/.exec(sheet)?.[0] || '';
   assert.match(readNextFn, /if \(!rows\.every\(\(row\) => rowDecided\(row, saved\)\)\) return;/, 'and readNext refuses past an undecided row');
   assert.match(sheet, /const nextLabel = !nextRead \|\| !nextCount \? '' : nextReadLabel\(heldCount, nextRead\.waiting, nextRead\.recorder\.noun\);/, 'held recordings: read again, not "the next"');
-  // Round 5: the button names what the read takes (up to 3, the held ones first).
-  assert.equal(rules.nextReadLabel(0, 4, 'conversation'), 'Read the next 3 conversations now');
+  // The button names up to five recordings, including unfinished ones first.
+  assert.equal(rules.nextReadLabel(0, 4, 'conversation'), 'Read the next 4 conversations now');
+  assert.equal(rules.nextReadLabel(0, 5, 'conversation'), 'Read the next 5 conversations now');
+  assert.equal(rules.nextReadLabel(0, 8, 'recording'), 'Read the next 5 recordings now');
   assert.equal(rules.nextReadLabel(0, 1, 'conversation'), 'Read the next conversation now');
   assert.equal(rules.nextReadLabel(2, 0, 'conversation'), 'Read the 2 conversations not read in full again now');
-  assert.equal(rules.nextReadLabel(1, 5, 'recording'), 'Read the recording not read in full again, and the next 2 recordings, now');
+  assert.equal(rules.nextReadLabel(1, 5, 'recording'), 'Read the recording not read in full again, and the next 4 recordings, now');
   assert.equal(rules.nextReadLabel(2, 1, 'conversation'), 'Read the 2 conversations not read in full again, and the next conversation, now');
-  assert.equal(rules.nextReadLabel(3, 2, 'conversation'), 'Read the 3 conversations not read in full again now', 'three held fill the read');
-  assert.equal(rules.nextReadLabel(5, 2, 'conversation'), 'Read 3 of the 5 conversations not read in full again now');
+  assert.equal(rules.nextReadLabel(3, 2, 'conversation'), 'Read the 3 conversations not read in full again, and the next 2 conversations, now');
+  assert.equal(rules.nextReadLabel(5, 2, 'conversation'), 'Read the 5 conversations not read in full again now');
+  assert.equal(rules.nextReadLabel(6, 2, 'conversation'), 'Read 5 of the 6 conversations not read in full again now');
   assert.equal(rules.nextReadLabel(0, 0, 'conversation'), '');
   // 5. Carried urgent items come back on Find again.
   const findFn = /async function find\(read[^]*?\n  \}\n/.exec(sheet)?.[0] || '';

@@ -87,10 +87,11 @@ OAuth (`src/lib/fieldy.ts` has both; `src/lib/fieldy-api.ts` the calls).
   API's `GET /conversations?startTime&endTime&pageSize&cursor`).
   Conversations not yet reviewed, from the last week at most (the first
   time: since the start of today), oldest first, each under a header
-  ("From Fieldy, Nov 9, 2:15 PM · title"), up to the review's 12,000
-  characters and three recordings (so one review rarely finds more than the
-  20 items it lists; when it does, it reads fewer, below); each summary is kept to 6,000 characters (its start
-  and end).
+  ("From Fieldy, Nov 9, 2:15 PM · title"). Fieldy and Plaud reviews take
+  up to five recordings at a time. Long recordings may fill the 12,000-character
+  review limit sooner. Each summary keeps up to 6,000 characters from its
+  start and end combined. A review that reaches 20 suggested items can
+  retry with fewer recordings.
   The rest wait for the next read, as does one still in progress or not
   summarized yet. One with no summary is read from its transcript; one with
   neither a day after it ended is skipped, and the review says so.
@@ -595,11 +596,11 @@ Six findings, all fixed:
    reworded by the model on the re-read, can bring that one back switched
    on; the practitioner sees it and can switch it off.
 2. **No items lost past 20 when every recording got a row.** A read takes at
-   most three recordings now (`RECORDINGS_PER_REVIEW`). When a review of
+   most five recordings (`RECORDINGS_PER_REVIEW`). When a review of
    several comes back stopped at 20 and the box is only the recordings, the
    older half is read again on its own before any row is shown (`olderHalf`,
-   at most `NARROWED_READS` = 2 extra reads; with three recordings it is one,
-   down to one recording), and the rest wait for the next read. The box then
+   at most `NARROWED_READS` = 2 extra reads, from five recordings to two
+   and then one), and the rest wait for the next read. The box then
    holds what was read, and the review says so ("Your 3 Fieldy
    conversations held more than one review can show (20 items), so this
    review reads the oldest conversation on its own. 2 more Fieldy
@@ -796,9 +797,9 @@ An audit of the server-synced marks (275e2b4) and of the web sign-in
    `recording-marks-api.ts`) before it is tried again, so a refusal never
    repeats the full copy-up at every read.
 5. **"Read the next N now" names what the read takes** when held and waiting
-   recordings both exist, up to 3, the held ones first (`nextReadLabel`):
+   recordings both exist, up to 5, the held ones first (`nextReadLabel`):
    "Read the 2 conversations not read in full again, and the next
-   conversation, now"; "Read 3 of the 5 conversations not read in full again
+   conversation, now"; "Read 5 of the 6 conversations not read in full again
    now".
 6. **Sign-out during a refresh** (web). The sweep that removes Fieldy
    sign-ins at sign-out did not wait for a refresh on its way, which then

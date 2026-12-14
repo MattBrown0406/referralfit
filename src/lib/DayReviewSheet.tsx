@@ -1789,7 +1789,7 @@ export default function DayReviewSheet({
             <Text style={styles.label}>{recorder.name.toUpperCase()}</Text>
             {status.state === 'on' ? (
               <>
-                <Text style={styles.hint}>Connected{status.email ? ` as ${status.email}` : ''}. ReferralFit reads your new {recorder.noun}s here; you approve each item.</Text>
+                <Text style={styles.hint}>Connected{status.email ? ` as ${status.email}` : ''}. Review up to {RECORDINGS_PER_REVIEW} new {recorder.noun}s at a time. You approve each item.</Text>
                 {keyMissing ? null : (
                   <TouchableOpacity accessibilityRole="button" disabled={busy || voiceActive} onPress={() => readRecorderAsking(recorder)} style={[styles.primaryButton, (busy || voiceActive) && styles.off]}>
                     <Text style={styles.primaryButtonText}>Read new {recorder.name} {recorder.noun}s</Text>

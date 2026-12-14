@@ -1126,7 +1126,7 @@ export function notesBesides(notes: string, blocks: BlockLike[]): string {
  * one review rarely finds more than it can list (20 items); the rest wait
  * for the next read and are counted with those already waiting.
  */
-export const RECORDINGS_PER_REVIEW = 3;
+export const RECORDINGS_PER_REVIEW = 5;
 
 /**
  * The "Read the next N now" button, naming what that read takes: up to
@@ -1208,10 +1208,10 @@ export function readAgainLine(count: number, recorder: { name: string; noun: str
  * back incomplete, was turned down, took too long: 'failed').
  */
 export function narrowedMessage(from: number, read: number, recorder: { name: string; noun: string }, why: 'cap' | 'failed' = 'cap'): string {
-  const oldest = read === 1 ? `the oldest ${recorder.noun}` : `the oldest ${read}`;
+  const oldest = read === 1 ? `the oldest ${recorder.noun} on its own` : `the oldest ${read} on their own`;
   return why === 'failed'
-    ? `Your ${from} ${recorder.name} ${recorder.noun}s could not be reviewed together, so this review reads ${oldest} on its own.`
-    : `Your ${from} ${recorder.name} ${recorder.noun}s held more than one review can show (20 items), so this review reads ${oldest} on its own.`;
+    ? `Your ${from} ${recorder.name} ${recorder.noun}s could not be reviewed together, so this review reads ${oldest}.`
+    : `Your ${from} ${recorder.name} ${recorder.noun}s held more than one review can show (20 items), so this review reads ${oldest}.`;
 }
 
 /** "1 urgent item already found in the Fieldy conversations that wait is shown here too." ('' for none). */
