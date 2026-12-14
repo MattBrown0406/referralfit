@@ -23,8 +23,8 @@ export function WelcomeModal({ app }: { app: AppModel }) {
   };
   return (
     <Modal visible transparent animationType="fade" onRequestClose={dismiss}>
-      <Pressable style={styles.dropdownOverlay} onPress={dismiss}>
-        <Pressable style={styles.dropdownSheet} onPress={(event) => event.stopPropagation()}>
+      <Pressable accessible={false} style={styles.dropdownOverlay} onPress={dismiss}>
+        <Pressable accessible={false} style={styles.dropdownSheet} onPress={(event) => event.stopPropagation()}>
           <View style={styles.dropdownSheetHandle} />
           <ScrollView style={styles.keyboardSheetScroll} contentContainerStyle={styles.prePromptBody} keyboardShouldPersistTaps="handled">
             <View style={styles.prePromptIcon}><AppIcon name="lock-closed-outline" size={24} color={COLORS.forest} /></View>
@@ -33,7 +33,7 @@ export function WelcomeModal({ app }: { app: AppModel }) {
               Cases, contacts, and notes stay in your practice’s workspace. You choose what to share with a program.
               You can manage your practice’s shared directory profile in Workspace.
             </Text>
-            <TouchableOpacity style={styles.primaryButton} onPress={dismiss}><Text style={styles.primaryButtonText}>Got it</Text></TouchableOpacity>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Got it" style={styles.primaryButton} onPress={dismiss}><Text style={styles.primaryButtonText}>Got it</Text></TouchableOpacity>
           </ScrollView>
         </Pressable>
       </Pressable>
