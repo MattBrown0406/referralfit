@@ -387,7 +387,7 @@ export default function LoginScreen({ onSignedIn }: Props) {
 
             {notice ? renderNotice(notice) : renderForm()}
 
-            <Text style={styles.footnote}>Free for your practice. Create an account in a minute. Your practice's data is private to your workspace — other practices can never see it, and it is not sold or shared with advertisers. {Platform.OS === 'web'
+            <Text style={styles.footnote}>Free for your practice. Create an account in a minute. Your work is private to your workspace by default. Deletion requests include your Directory contributions. Shared records require review. We do not sell it or share it with advertisers. {Platform.OS === 'web'
               ? 'You stay signed in in this browser until you sign out, so sign out when you finish on a shared computer.'
               : 'Your session stays on this device in secure storage.'}</Text>
             <View style={styles.legalLinks}>

@@ -80,11 +80,7 @@ Facts the answer rests on (all verifiable in this repo):
 - Sign-in is email/password. The sign-in screen also offers self-serve
   "Create account" (practice name, your name, email, password) and "Forgot
   password?" (`src/lib/LoginScreen.tsx`). Accounts are free.
-- In-app account deletion (guideline 5.1.1(v)): Workspace and settings (the
-  gear icon at the top of every screen) → "Delete account…" → two
-  confirmations → `public.delete_own_account()` RPC deletes
-  the auth user (and the whole workspace when the user is its sole owner).
-  See `docs/SELF_SERVE_ACCOUNTS.md`.
+- In-app deletion request draft (guideline 5.1.1(v)). Workspace and settings → Delete account → Continue → Request deletion. Check deletion status shows pending work. The reviewed workflow in [the deletion plan](docs/google-play/deletion/README.md) requires separate infrastructure and approval before use. Do not submit this draft as evidence of deployed behavior.
 - `react-native-purchases` is **not** installed. No RevenueCat products,
   prices, paywalls, or external purchase links exist anywhere in the app.
 - Square and PandaDoc references are optional record links a practice can
@@ -121,7 +117,7 @@ Suggested reply — paste into the App Store Connect message thread:
 >
 > **6. How do users obtain an account? Is there a fee?** Anyone can create an
 > account from the sign-in screen ("Create account") at no charge, and can
-> delete it in the app (Workspace and settings, the gear icon at the top of
+> request its deletion in the app (Workspace and settings, the gear icon at the top of
 > the screen). ReferralFit also sets up accounts for a
 > practice's staff on request. There is no fee to create an account or to use
 > the app. The demo account provided in App
@@ -152,9 +148,8 @@ never write it here.
 >
 > ACCOUNT DELETION (5.1.1(v)): tap the gear icon at the top right of any
 > screen (Workspace and settings) → scroll to "Delete account…" → two
-> confirmations. This deletes the sign-in and, for a sole owner, the whole
-> workspace. Please do not delete the demo account; create a throwaway account
-> if you want to test deletion.
+> confirmations to submit a request. Check deletion status in Settings. Use a
+> separate test account for review and leave the demo account available.
 >
 > SHARED DIRECTORY: the Directory tab lists treatment programs and
 > professionals. A practice can submit one of its own partners for review;

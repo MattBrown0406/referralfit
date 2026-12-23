@@ -1,3 +1,4 @@
+import { SafetyMenu } from './ContentSafety';
 // Day review: paste notes from the day (a recorder's summary from Fieldy or
 // Plaud, call notes, text shared from another app, a voice note, a
 // transcript or recording file from any recorder: "Add a conversation"), and
@@ -599,7 +600,7 @@ export default function DayReviewSheet({
 
   async function chooseFile() {
     if (busy || voiceActive || pickingRef.current) return;
-    // On the iPhone one chooser at a time. On the web the chooser settles an
+    // On native devices one chooser at a time. On the web the chooser settles an
     // earlier one itself (a browser that never says it was cancelled would
     // otherwise leave this held for good).
     pickingRef.current = Platform.OS !== 'web';
@@ -1906,7 +1907,7 @@ export default function DayReviewSheet({
         {filePickingSupported && !voiceOn ? (
           <TouchableOpacity
             accessibilityRole="button"
-            accessibilityLabel="Choose up to five transcripts or one iPhone recording"
+            accessibilityLabel={Platform.OS === 'android' ? 'Choose up to five transcripts' : 'Choose up to five transcripts or one iPhone recording'}
             disabled={busy || voiceActive}
             onPress={() => { void chooseFile(); }}
             style={[styles.secondaryButton, (busy || voiceActive) && styles.off]}
@@ -2033,6 +2034,7 @@ export default function DayReviewSheet({
             {phase === 'review' || phase === 'saving' || phase === 'done' ? (
               <View pointerEvents={locked ? 'none' : 'auto'}>
                 {rows.length ? <Text style={styles.label}>FROM YOUR NOTES · {countLine(rows.map((row) => row.kind)).replace(/\.$/, '').toUpperCase()}</Text> : null}
+                {rows.length > 0 && <SafetyMenu target={{ kind: 'ai' }} initialFeature="other" />}
                 {rows.map(renderRow)}
                 {phase === 'review' ? (
                   <TouchableOpacity accessibilityRole="button" onPress={() => { setPhase('paste'); setMessage(null); setPicker(null); }} style={styles.secondaryButton}>

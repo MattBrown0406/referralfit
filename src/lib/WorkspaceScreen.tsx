@@ -1,3 +1,4 @@
+import { SafetyMenu } from './ContentSafety';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -47,7 +48,8 @@ import {
   type PersonViewPeriod,
 } from './roles';
 import { INTAKE_LINK_ENABLED, intakeLinkUrl, intakeShareMessage } from './intake-link';
-import { openPrivacyPolicy, openTermsOfUse } from './privacy';
+import { DELETION_EMAIL, draftDeletionRequest } from './deletion-email';
+import { openDeletionHelp, openPrivacyPolicy, openTermsOfUse } from './privacy';
 import { SUPABASE_URL, supabase } from './supabase';
 import { type Entitlement, type EntitlementState } from './entitlements';
 import { fetchIsPlatformAdmin, fetchOrgDirectoryProfile, fetchPendingDirectorySubmissions, type OrgDirectoryProfileState } from './directory';
@@ -64,7 +66,7 @@ import { fetchProgramClaimRequests } from './claim-requests';
 import ProgramReferralSettingsCard from './ProgramReferralSettingsCard';
 import { fetchPendingListingCredentials } from './credentials';
 import { prepareForWorkspaceChange } from './store';
-import { deleteOwnAccount } from './account';
+import { accountDeletionStatus, requestAccountDeletion } from './account';
 import { AiDraftsCard } from './AiDraftKey';
 import {
   APP_LOCK_GRACE_OPTIONS,
@@ -79,6 +81,7 @@ import {
 import { removeAnthropicKey } from './outreach-api';
 import { forgetRecorders } from './fieldy-api';
 import {
+  androidRemotePushUnavailable,
   enablePush,
   fetchNotificationPreferences,
   NOTIFICATION_KIND_ROWS,
@@ -118,7 +121,6 @@ type Props = {
   onEditDirectoryProfile: () => void;
   // The account and its local session are already gone when this fires; the
   // caller resets in-memory state and lets the auth listener show sign-in.
-  onAccountDeleted: () => void;
   onSignOut: () => void;
   // Lead settings (intake token, first-call target) changed; the caller
   // refreshes what Today and the Business dashboard use.
@@ -162,7 +164,7 @@ function profileStatusLabel(profile: NonNullable<OrgDirectoryProfileState['profi
   return profile.verifiedAt ? `Live · Verified ${profile.verifiedAt.slice(0, 10)}` : 'Live in the directory';
 }
 
-export default function WorkspaceScreen({ visible, userId, entitlements, onClose, onWorkspaceChanged, onRoleChanged, onEditDirectoryProfile, onAccountDeleted, onLeadSettingsChanged, onSignOut }: Props) {
+export default function WorkspaceScreen({ visible, userId, entitlements, onClose, onWorkspaceChanged, onRoleChanged, onEditDirectoryProfile, onLeadSettingsChanged, onSignOut }: Props) {
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [editingTarget, setEditingTarget] = useState<string | null>(null);
   const [linkCopied, setLinkCopied] = useState(false);
@@ -345,43 +347,64 @@ export default function WorkspaceScreen({ visible, userId, entitlements, onClose
     );
   }
 
-  // App Store guideline 5.1.1(v): in-app account deletion. Two confirmations,
-  // each spelling out exactly what goes away for this account's situation.
-  const otherMembers = Math.max(0, (workspace?.members.length ?? 1) - 1);
+  // A failed workspace read must not hide the request route. Unknown scope
+  // goes to review without authorization to remove any workspace.
   function confirmDeleteAccount() {
-    if (isOwner && otherMembers > 0) {
-      Alert.alert(
-        'Remove your team first',
-        `Your workspace still has ${otherMembers} other member${otherMembers === 1 ? '' : 's'}. Make one of them the owner (tap their name above), or remove them (each keeps a workspace of their own). Then you can delete your account.`,
-      );
-      return;
-    }
-    const whatIsDeleted = soloOwner
-      ? 'Your sign-in and your entire workspace are deleted permanently: partners, activity, referrals, cases, case documents, follow-ups, invites, and favorites. Any directory listing your practice claimed stays public but becomes unclaimed.'
-      : 'Your sign-in is deleted permanently. Work you added for your practice stays in the practice workspace, no longer attributed to you.';
-    Alert.alert('Delete your account?', `${whatIsDeleted}\n\nThis cannot be undone.`, [
+    if (busy) return;
+    const current = loadError || loading ? null : workspace;
+    const sole = Boolean(current && soloOwner);
+    const scope = !current
+      ? 'Support must verify your practice membership before processing.'
+      : sole
+        ? 'This includes your sole practice workspace, private partners, cases and files.'
+        : isOwner
+          ? 'Transfer ownership or remove the other members before deletion can finish. You can submit the request now.'
+          : 'Your membership will end. Other members’ independent records stay with the practice.';
+    Alert.alert('Request account deletion?', scope + '\n\nThis covers your sign-in, associated data and Directory contributions, including copies. We review mixed records before removing your information. Sync any pending work first.', [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Continue', style: 'destructive', onPress: () => {
-        Alert.alert('Delete permanently?', 'You will be signed out on this device immediately and the account cannot be recovered.', [
-          { text: 'Keep my account', style: 'cancel' },
-          { text: 'Delete account', style: 'destructive', onPress: () => run(async () => {
-            try {
-              await deleteOwnAccount({ userId, removeWorkspaceFiles: soloOwner });
-            } catch (error) {
-              // A refusal (the server's own message is shown by run) may mean
-              // the workspace changed meanwhile: show it as it is now.
-              void load();
-              throw error;
-            }
-            await removeAnthropicKey(userId); // the account's AI key leaves this phone with it
-            // Fieldy and Plaud are revoked and forgotten too; a slow recorder
-            // finishes in the background rather than holding the screen.
-            await Promise.race([forgetRecorders(userId).catch(() => undefined), new Promise((done) => setTimeout(done, 8000))]);
-            onAccountDeleted();
-          }, 'Could not delete the account') },
+      { text: 'Continue', onPress: () => {
+        Alert.alert('Submit deletion request?', 'Deletion is permanent once processed. Review takes time. Check status here or contact support for timing. This device will try to remove your AI key and disconnect recorders after receipt. Your account may remain active during review.', [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Request deletion', style: 'destructive', onPress: () => run(async () => {
+            const message = await requestAccountDeletion({ userId, orgId: current?.orgId ?? null, soleOwner: sole });
+            // These cleanups are local and best effort. No workspace files or
+            // pending edits are removed on the strength of a queue receipt.
+            void removeAnthropicKey(userId).catch(() => undefined);
+            void forgetRecorders(userId).catch(() => undefined);
+            Alert.alert('Deletion request', message + ' Check connected services on your other devices and sign out when finished.');
+          }, 'Check deletion status') },
         ]);
       } },
     ]);
+  }
+
+  function deletionCard() {
+    return (
+      <View style={styles.card}>
+        <Text style={styles.cardLabel}>Delete account</Text>
+        <Text style={styles.helpText}>
+          Request permanent deletion of your account and associated data, including Directory contributions. Shared records may need review. Email works even when the in-app service is unavailable. The status below only covers in-app requests.
+        </Text>
+        <Text selectable style={styles.helpText}>
+          Email {DELETION_EMAIL} from your sign-in address. Opening the draft does not send it. Send it yourself and follow up by email for receipt or status. Leave out client details.
+        </Text>
+        <TouchableOpacity accessibilityRole="link" onPress={draftDeletionRequest} style={styles.linkButton}>
+          <Text style={styles.linkButtonText}>Email a deletion request</Text>
+        </TouchableOpacity>
+        <TouchableOpacity accessibilityRole="link" onPress={openDeletionHelp} style={styles.linkButton}>
+          <Text style={styles.linkButtonText}>Account and data deletion help</Text>
+        </TouchableOpacity>
+        <TouchableOpacity accessibilityRole="button" disabled={busy} style={styles.linkButton}
+          onPress={() => run(async () => Alert.alert('Deletion status', await accountDeletionStatus(userId)), 'Could not check status')}>
+          <Text style={styles.linkButtonText}>Check deletion status</Text>
+        </TouchableOpacity>
+        <TouchableOpacity accessibilityRole="button" accessibilityLabel="Delete account"
+          accessibilityState={{ disabled: busy, busy }} disabled={busy} onPress={confirmDeleteAccount}
+          style={[styles.dangerButton, busy && { opacity: 0.55 }]}>
+          <Text style={styles.dangerButtonText}>Delete account…</Text>
+        </TouchableOpacity>
+      </View>
+    );
   }
 
   function saveName() {
@@ -693,14 +716,15 @@ export default function WorkspaceScreen({ visible, userId, entitlements, onClose
         </View>
 
         {loading && !workspace ? (
-          <View style={styles.centered}><ActivityIndicator color={COLORS.blue} /></View>
+          <ScrollView contentContainerStyle={styles.content}><ActivityIndicator color={COLORS.blue} />{deletionCard()}</ScrollView>
         ) : loadError ? (
-          <View style={styles.centered}>
+          <ScrollView contentContainerStyle={styles.content}>
             <Text accessibilityRole="alert" style={styles.errorText}>{loadError}</Text>
             <TouchableOpacity accessibilityRole="button" accessibilityState={{ busy: loading }} style={styles.retryButton} onPress={() => void load()}>
               <Text style={styles.retryText}>Try again</Text>
             </TouchableOpacity>
-          </View>
+            {deletionCard()}
+          </ScrollView>
         ) : workspace ? (
           // The join code and AI key fields sit low on a long page: keep the
           // focused one above the keyboard (as the review queue does).
@@ -896,6 +920,8 @@ export default function WorkspaceScreen({ visible, userId, entitlements, onClose
               <Text style={styles.cardLabel}>Notify me about...</Text>
               {Platform.OS === 'web' ? (
                 <Text style={styles.helpText}>Push notifications go to the ReferralFit iPhone app; turn them on there. In a browser, everything due is on Home, and Refresh brings in new answers.</Text>
+              ) : androidRemotePushUnavailable ? (
+                <Text style={styles.helpText}>Remote notifications are unavailable in this Android version. Open Home and refresh to see new activity. You can still schedule reminders on this phone.</Text>
               ) : notify === null ? (
                 notifyError ? <Text style={styles.helpText}>Notification settings could not be loaded: {notifyError}</Text> : <ActivityIndicator color={COLORS.blue} />
               ) : !notify.available ? (
@@ -1144,10 +1170,10 @@ export default function WorkspaceScreen({ visible, userId, entitlements, onClose
             <View style={styles.card}>
               <Text style={styles.cardLabel}>Your data is private</Text>
               <Text style={styles.helpText}>
-                Everything in this workspace — partners, cases, referrals, notes, and documents — is private to your workspace. Other practices using ReferralFit cannot see it, and ReferralFit does not sell it or share it with advertisers or data brokers. Only people you invite with a code can join this workspace.
+                Your work is private to your workspace by default. Other practices can receive information through sharing features you use. ReferralFit does not sell workspace data or share it with advertisers or data brokers. Only people you invite with a code can join this workspace.
               </Text>
               <Text style={[styles.helpText, styles.helpTextSpaced]}>
-                The only shared space is the Directory: your own profile if you build one, and one of your partners only when you choose to submit it and ReferralFit approves it. Benchmarks use anonymized totals and never identify a practice.
+                The Directory can include your practice profile and published partner contributions. Shared records can also include messages sent to other practices on a case team. Benchmarks use anonymized totals and never identify a practice.
               </Text>
               <View style={styles.legalLinks}>
                 <TouchableOpacity accessibilityRole="link" accessibilityLabel="Privacy policy" accessibilityHint="Opens the ReferralFit privacy policy in your browser" onPress={openPrivacyPolicy} style={styles.linkButton}>
@@ -1257,30 +1283,17 @@ export default function WorkspaceScreen({ visible, userId, entitlements, onClose
             </View>
 
             <View style={styles.card}>
-              <Text style={styles.cardLabel}>Delete account</Text>
-              <Text style={styles.helpText}>
-                {isOwner && otherMembers > 0
-                  ? 'Your workspace has other members. Make one of them the owner (tap their name, then Make owner) or remove them, then delete your account.'
-                  : soloOwner
-                    ? 'Permanently deletes your sign-in and this workspace, including every partner, case, and document.'
-                    : 'Permanently deletes your sign-in. Work you added for your practice stays with the practice.'}
-              </Text>
-              <TouchableOpacity
-                accessibilityRole="button"
-                accessibilityLabel="Delete account"
-                accessibilityState={{ disabled: busy, busy }}
-                disabled={busy}
-                onPress={confirmDeleteAccount}
-                style={[styles.dangerButton, styles.helpTextSpaced]}
-              >
-                <Text style={styles.dangerButtonText}>Delete account…</Text>
-              </TouchableOpacity>
+              <Text style={styles.cardLabel}>Safety and feedback</Text>
+              <Text style={styles.helpText}>Use Report or block on a team post or Directory listing. Report a concern about an AI suggestion here.</Text>
+              <SafetyMenu target={{ kind: 'ai' }} />
             </View>
+            {deletionCard()}
           </ScrollView>
         ) : (
-          <View style={styles.centered}>
+          <ScrollView contentContainerStyle={styles.content}>
             <Text style={styles.errorText}>No workspace found for this account yet. Sign out and back in, then try again.</Text>
-          </View>
+            {deletionCard()}
+          </ScrollView>
         )}
         </>
         )}
@@ -1304,7 +1317,6 @@ const styles = StyleSheet.create({
   headerTitle: { fontSize: 18, fontWeight: '700', color: COLORS.ink },
   closeButton: { paddingVertical: 4, paddingHorizontal: 8 },
   closeText: { fontSize: 16, fontWeight: '600', color: COLORS.blue },
-  centered: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32, gap: 12 },
   errorText: { fontSize: 15, color: COLORS.coral, textAlign: 'center' },
   retryButton: { paddingVertical: 8, paddingHorizontal: 16, backgroundColor: COLORS.blueSoft, borderRadius: 8 },
   retryText: { color: COLORS.blue, fontWeight: '600' },

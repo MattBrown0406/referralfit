@@ -175,26 +175,20 @@ assert.ok(resetSource.includes('supabase.auth.updateUser({ password })'), 'Reset
 assert.ok(!/console\.(log|warn|error)/.test(resetSource), 'ResetPasswordScreen must not log');
 
 const accountSource = readFileSync(path.join(repoRoot, 'src/lib/account.ts'), 'utf8');
-for (const text of [
-  "supabase.rpc('delete_own_account')",
-  'await prepareForWorkspaceChange(userId)',
-  "supabase.auth.signOut({ scope: 'local' })",
-  'if (removeWorkspaceFiles) {',
-]) assert.ok(accountSource.includes(text), `account.ts missing: ${text}`);
-// Cache wipe and file cleanup must happen before the RPC deletes the user.
-assert.ok(accountSource.indexOf('prepareForWorkspaceChange(userId)') < accountSource.indexOf("rpc('delete_own_account')"), 'wipe caches before the RPC');
-assert.ok(accountSource.indexOf('removeWorkspaceCaseFiles()') < accountSource.indexOf("rpc('delete_own_account')"), 'remove files before the RPC');
-assert.ok(accountSource.indexOf("rpc('delete_own_account')") < accountSource.indexOf("signOut({ scope: 'local' })"), 'sign out after the RPC');
-
+assert.match(accountSource, /rpc\('request_account_erasure'/);
+assert.match(accountSource, /rpc\('account_erasure_status'/);
+assert.doesNotMatch(accountSource, /delete_own_account|prepare_account_deletion|storage\.from|auth\.signOut/);
 const workspaceSource = readFileSync(path.join(repoRoot, 'src/lib/WorkspaceScreen.tsx'), 'utf8');
 for (const text of [
-  "import { deleteOwnAccount } from './account';",
-  'deleteOwnAccount({ userId, removeWorkspaceFiles: soloOwner })',
-  'onAccountDeleted();',
-  "Alert.alert('Delete your account?'",
-  "Alert.alert('Delete permanently?'",
-  'Remove your team first',
+  'requestAccountDeletion({ userId, orgId: current?.orgId ?? null, soleOwner: sole })',
+  "Alert.alert('Request account deletion?'",
+  "Alert.alert('Submit deletion request?'",
+  'Check deletion status',
+  'accountDeletionStatus(userId)',
+  'You can submit the request now.',
 ]) assert.ok(workspaceSource.includes(text), `WorkspaceScreen missing: ${text}`);
+assert.equal(workspaceSource.match(/\{deletionCard\(\)\}/g).length, 4, 'entry survives loading, error and no workspace');
+assert.ok(workspaceSource.indexOf('await requestAccountDeletion') < workspaceSource.indexOf('forgetRecorders(userId)'));
 
 const appSource = readAppSource();
 for (const text of [
@@ -207,7 +201,7 @@ for (const text of [
   'supabase.auth.setSession({ access_token: redirect.accessToken, refresh_token: redirect.refreshToken })',
   'supabase.auth.exchangeCodeForSession(redirect.code)',
   '<ResetPasswordScreen email=',
-  'onAccountDeleted={() => {',
+  'onSignOut={confirmSignOut}',
   'resetAccountState();',
 ]) assert.ok(appSource.includes(text), `App.tsx missing: ${text}`);
 

@@ -26,7 +26,9 @@ export async function openCallOrText(kind: 'call' | 'text', phone: string, who: 
   }
   const url = `${kind === 'call' ? 'tel' : 'sms'}:${digits}`;
   try {
-    if (!(await Linking.canOpenURL(url))) return 'failed';
+    // Android can launch an external activity even when package visibility
+    // hides it from canOpenURL. A missing handler rejects openURL below.
+    if (Platform.OS !== 'android' && !(await Linking.canOpenURL(url))) return 'failed';
     if (!current()) return 'declined';
     await Linking.openURL(url);
     await untilAppInFront();

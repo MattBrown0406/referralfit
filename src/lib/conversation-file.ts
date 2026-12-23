@@ -1,21 +1,20 @@
-// Add a conversation, the device side: choosing a file (iPhone: the Files
-// sheet; web: the browser's file chooser), reading a transcript's words, and
-// making the copy of a recording that audio-transcribe.ts reads. Every copy
+// Choose a file with the system or browser picker, read a transcript, and
+// make the copy of a recording that audio-transcribe.ts reads. Every copy
 // made here is deleted once read; the file is never uploaded. Rules for the
 // words: conversation-import.ts. docs/DAY_REVIEW.md ("Add a conversation").
 //
-// The iPhone picker only on a build that has its native module: a JS update
+// Only enable the picker on a build that has its native module: a JS update
 // reaching an older build never loads expo-document-picker (its import would
 // need the module).
 import { requireOptionalNativeModule } from 'expo';
 import * as FileSystem from 'expo-file-system/legacy';
 import { Platform } from 'react-native';
 
-import { bytesFromBase64, conversationFileKind, extensionOf, textFromDocxBytes, transcriptFromText, type ConversationFileKind } from './conversation-import';
+import { bytesFromBase64, conversationFileKind, extensionOf, fileTooLarge, textFromDocxBytes, transcriptFromText, type ConversationFileKind } from './conversation-import';
 import { newUuid } from './cases';
 
 export type ConversationFile = {
-  /** file:// on the iPhone (a copy this app may delete); '' on the web. */
+  /** file:// for native picker copies, '' on the web. */
   uri: string;
   name: string;
   mimeType: string | null;
@@ -34,7 +33,7 @@ type PickerModule = {
 };
 
 function nativePicker(): PickerModule | null {
-  if (Platform.OS !== 'ios') return null;
+  if (Platform.OS !== 'ios' && Platform.OS !== 'android') return null;
   try {
     if (!requireOptionalNativeModule('ExpoDocumentPicker')) return null;
     return require('expo-document-picker') as PickerModule;
@@ -45,7 +44,7 @@ function nativePicker(): PickerModule | null {
 
 const picker = nativePicker();
 
-/** This build can choose a file (the web, or an iPhone build with the picker in it). */
+/** This build can choose a file. */
 export const filePickingSupported = Platform.OS === 'web' || Boolean(picker);
 
 /** What the web chooser offers: transcripts only (a browser cannot turn a recording into text here). */
@@ -90,9 +89,19 @@ export async function pickConversationFile(): Promise<ConversationFile[] | null>
   if (Platform.OS === 'web') return pickOnWeb();
   if (!picker) return null;
   // Any file: a transcript's type (.vtt, .srt) is often not one iOS calls text. Checked by its name after.
-  const result = await picker.getDocumentAsync({ type: '*/*', copyToCacheDirectory: true, multiple: true });
+  const type = Platform.OS === 'android'
+    ? ['text/*', 'application/json', 'application/x-subrip', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document']
+    : '*/*';
+  const result = await picker.getDocumentAsync({ type, copyToCacheDirectory: true, multiple: true });
   if (result.canceled || !result.assets?.length) return null;
   return result.assets.map(asset => ({ uri: asset.uri, name: asset.name || '', mimeType: asset.mimeType ?? null, size: typeof asset.size === 'number' ? asset.size : null, owned: true }));
+}
+
+function androidPickerCopy(uri: string): boolean {
+  const base = FileSystem.cacheDirectory;
+  if (!base || !uri.startsWith(base + 'DocumentPicker/')) return false;
+  const name = uri.slice((base + 'DocumentPicker/').length);
+  return /^[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]*)?$/.test(name);
 }
 
 export function kindOf(file: ConversationFile): ConversationFileKind | null {
@@ -101,6 +110,14 @@ export function kindOf(file: ConversationFile): ConversationFileKind | null {
 
 /** A transcript file's words (not a recording: see copyRecordingForReading). */
 export async function readTranscriptFile(file: ConversationFile, kind: Exclude<ConversationFileKind, 'audio'>): Promise<string> {
+  if (Platform.OS === 'android') {
+    // Document providers can omit the size. Check the actual copy before decoding.
+    if (!file.owned || !androidPickerCopy(file.uri)) throw new Error('Missing picker copy');
+    const info = await FileSystem.getInfoAsync(file.uri);
+    if (!info.exists || info.isDirectory || !Number.isFinite(info.size) || fileTooLarge(kind, info.size)) {
+      throw new Error('Cannot read this transcript');
+    }
+  }
   if (kind === 'docx') {
     const bytes = file.webFile
       ? new Uint8Array(await file.webFile.arrayBuffer())
@@ -128,6 +145,7 @@ export async function copyRecordingForReading(file: ConversationFile): Promise<s
 /** Deletes a copy ReferralFit made or was handed (never a file the person owns elsewhere). */
 export async function discardCopy(uri: string | null | undefined): Promise<void> {
   if (!uri || Platform.OS === 'web' || !uri.startsWith('file://')) return;
+  if (Platform.OS === 'android' && !androidPickerCopy(uri)) return;
   await FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => undefined);
 }
 

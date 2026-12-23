@@ -57,6 +57,8 @@ export type CaseTeamView =
     };
 
 export type TeamPost = {
+  blocked?: boolean;
+  blockable?: boolean;
   id: string;
   scope: TeamScope;
   body: string;

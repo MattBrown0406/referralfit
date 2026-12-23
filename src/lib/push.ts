@@ -17,6 +17,12 @@ import { supabase } from './supabase';
 // Workspace screen calls when the member turns push on. Sign-in refreshes a
 // registration silently and never prompts.
 
+// The first Android release has no Firebase client configuration. Enable
+// registration only after FCM delivery is verified in a native build.
+// Local scheduled reminders use a separate permission and scheduling flow.
+export const androidRemotePushUnavailable = Platform.OS === 'android';
+const androidPushReason = 'Remote notifications are unavailable in this Android version. Open Home and refresh to see new activity.';
+
 export type NotificationKind = 'new_lead' | 'assigned_to_me' | 'overdue_mine' | 'directory_decision' | 'directory_submission' | 'bed_opened' | 'placement_response' | 'discharge_handoff' | 'case_team_post';
 
 export type NotificationPreferences = {
@@ -315,6 +321,7 @@ async function expoPushToken(): Promise<string> {
 // permission must already be granted. `userId` (optional) names the account;
 // without it the signed-in session's user is used.
 export async function registerThisDevice(userId?: string): Promise<PushRegistration> {
+  if (androidRemotePushUnavailable) return { ok: false, reason: androidPushReason };
   if (Platform.OS === 'web') return { ok: false, reason: 'Push notifications are not available on the web.' };
   if (await getNotificationPermissionState() !== 'authorized') {
     return { ok: false, reason: 'Notifications are off for ReferralFit in your phone’s Settings.' };
@@ -345,6 +352,7 @@ export async function registerThisDevice(userId?: string): Promise<PushRegistrat
 // The user-initiated path from Workspace settings: ask the OS (once), then
 // register. Returns the reason when it cannot be turned on.
 export async function enablePush(userId?: string): Promise<PushRegistration> {
+  if (androidRemotePushUnavailable) return { ok: false, reason: androidPushReason };
   if (Platform.OS === 'web') return { ok: false, reason: 'Push notifications are not available on the web.' };
   const granted = await requestNotificationPermission();
   if (!granted) return { ok: false, reason: 'Notifications are off for ReferralFit in your phone’s Settings. Turn them on there, then try again.' };

@@ -153,36 +153,6 @@ connection an expired link (`retryWhileOffline` in `src/lib/auth-flows.ts`,
 the link handler in `App.tsx`). Before this, 1.0.4 (2) and earlier showed
 "That link has expired" and the person needed a new email.
 
-**Delete account** (`src/lib/WorkspaceScreen.tsx` → `src/lib/account.ts` →
-`public.prepare_account_deletion()` → files → `public.delete_own_account()`):
+**Account deletion proposal** — Workspace and settings on iOS, Android and web uses a two-step request and a separate status check. The app does not erase workspace files on submission. Read the [review, deployment and rollback plan](google-play/deletion/README.md) before using this change. The original RPCs remain in the released migration history. The local proposal is intentionally excluded from automatic migrations.
 
-`prepare_account_deletion()` (20261024120000 section 13) runs before the
-app removes any case-document file. It makes the same checks and raises the
-same errors as `delete_own_account()` (28000 no session, P0002 account gone,
-22023 "Your workspace still has N other member(s)..."), and returns nothing.
-For an owner it first deletes the workspace's unused invites under a lock on
-the workspace row, so no colleague can join between the preflight and the
-deletion; an accept already in flight is waited for and then counted. A
-refusal rolls that back. For a member it changes nothing.
-
-| Who | What happens |
-| --- | --- |
-| Sole owner (no other members) | The whole workspace is deleted: partners, activity, referrals, match profiles, follow-ups, cases, case contacts/events/documents/stage history, invites, entitlements, favorites. Case-document files are removed from the private bucket by the app before the RPC runs. Any directory listing the practice claimed stays public but becomes unclaimed. Then the auth user is deleted. |
-| Owner with other members | Refused with a message: remove the other members first (each keeps their own workspace via the existing Remove action) or contact ReferralFit to transfer ownership. |
-| Member of a shared practice | Only their sign-in is deleted. Work they created stays with the practice, no longer attributed to them. |
-| Treatment-center staff (`center_members`) | Their membership row is removed; the center listing is untouched. |
-
-The device's caches for the account are wiped before the RPC (pending offline
-changes are synced first, so deletion is refused while offline), and the
-local session is cleared afterwards.
-
-## 5. Not covered
-
-- **Ownership transfer** does not exist as a self-serve action. An owner with
-  a team must remove members or ask ReferralFit.
-- Storage files are only removed when the app's pre-delete step succeeds. If
-  it fails the RPC still deletes the rows; orphaned files under the deleted
-  user's folder in the `case-documents` bucket can be purged from the
-  Supabase dashboard.
-- The Center Portal (`portal/`) does not offer account deletion; center staff
-  delete from the mobile app.
+The standalone center portal has no equivalent settings action. Center staff can use the practice app or request help through the public support page. Verify that routing and program membership rules before rollout.

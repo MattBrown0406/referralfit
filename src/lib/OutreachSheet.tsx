@@ -1,3 +1,4 @@
+import { SafetyMenu } from './ContentSafety';
 import { PartnerPurposeFields } from '../app/components/PartnerPurposeFields';
 import { emptyPartnerPurpose, isPartnerPurpose, purposeDate, purposeError, purposeLabel, type PartnerPurposeDraft } from './partner-purpose';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -564,6 +565,7 @@ export default function OutreachSheet({ request, userId, senderName, touches, ca
           </TouchableOpacity>
         ) : null}
 
+        {!!draft && <SafetyMenu target={{ kind: 'ai' }} initialFeature="draft" />}
         {renderDraftEditor()}
 
         <TouchableOpacity accessibilityRole="button" disabled={sending} onPress={() => { void send(); }} style={[styles.primaryButton, sending && styles.buttonBusy]}>

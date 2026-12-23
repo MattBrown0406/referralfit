@@ -1,3 +1,5 @@
+import { SafetyMenu } from '../../lib/ContentSafety';
+import { refreshBlockedAuthors } from '../../lib/case-team';
 import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import {
@@ -345,6 +347,12 @@ export function TeamPostRow({ caseId, post, last, label }: { caseId: string; pos
   const [editing, setEditing] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const editable = canStillEdit(post);
+  const safety = <SafetyMenu target={{ kind: 'post', id: post.id, caseId }} blocked={post.blocked}
+    postOnly={!post.blockable} onBlock={refreshBlockedAuthors} />;
+  if (post.blocked) return <View style={styles.followUpCard}>
+    <Text style={styles.touchLogNote}>Team post hidden · {relativeActivity(post.createdAt)}</Text>
+    {safety}
+  </View>;
 
   async function save() {
     if (editing === null || saving) return;
@@ -381,6 +389,7 @@ export function TeamPostRow({ caseId, post, last, label }: { caseId: string; pos
           />
         )}
         <Text style={styles.touchLogNote}>{postByline(post)} · {relativeActivity(post.createdAt)}</Text>
+        {!post.mine && safety}
         {editing !== null ? (
           <View style={{ flexDirection: 'row', gap: 16 }}>
             <TouchableOpacity accessibilityRole="button" disabled={saving} onPress={() => { void save(); }} style={{ minHeight: 44, justifyContent: 'center' }}>

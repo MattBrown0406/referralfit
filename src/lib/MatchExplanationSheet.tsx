@@ -1,3 +1,4 @@
+import { SafetyMenu } from './ContentSafety';
 // Why these programs: a plain-language explanation of the Match screen's
 // ranking for the family, ready to send by Messages or Mail. It explains
 // the order; it never changes it (src/lib/match-explanation.ts). With the
@@ -296,6 +297,7 @@ export default function MatchExplanationSheet({ visible, userId, profile, ranked
                 <Text style={[styles.noticeText, message.ok && styles.noticeTextOk]}>{message.text}</Text>
               </View>
             ) : null}
+            {!!rewrite && <SafetyMenu target={{ kind: 'ai' }} initialFeature="planning" />}
             <TextInput
               value={text}
               onChangeText={(value) => { setText(value); setEdited(true); }}
