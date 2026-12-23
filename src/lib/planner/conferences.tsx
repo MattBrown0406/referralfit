@@ -1,3 +1,4 @@
+import { SafetyMenu } from '../ContentSafety';
 import { Results } from './results';
 import { newUuid } from '../cases';
 import { localDayOf } from '../../app/helpers/dates';
@@ -248,6 +249,7 @@ function Discover({ open }: { open: (id: string) => void }) {
               </>
             )}
             <Btn active label={'Search all of ' + year + ' with AI'} disabled={busy} on={search} />
+            {list.length > 0 && <SafetyMenu target={{ kind: 'ai' }} initialFeature="planning" />}
             <Text style={s.hint}>{status}</Text>
           </>
         ) : (

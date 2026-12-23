@@ -1,0 +1,21 @@
+# Android test and capture plan · planning only
+
+**Start with the [isolated Android source and verification checklist](android-isolation.md).** The lab is a separate test-only configuration. Never use the normal preview for synthetic testing. The lab rejects debug and EAS and excludes file transfer, sharing, notifications, recovery links and realtime.
+
+**Shortest path** — use a dedicated Android 16 phone and an approved, isolated APK. Android Studio and an emulator are optional with a physical phone and the [command-line tools](https://developer.android.com/build/building-cmdline). An existing installable APK requires no local compiler. A local native build requires the matching platform SDK. A physical device must be available or a suitable emulator must already exist.
+
+## Evidence on this Mac
+
+* The Homebrew SDK at /opt/homebrew/share/android-commandlinetools has platforms/android-36/android.jar, Build Tools 36.0.0 including aapt2 and platform-tools/adb. SDK and AVD managers are on PATH. adb was outside PATH. No default Android Studio app, emulator executable, local AVD or connected test device was established. No daemon was started. A Homebrew OpenJDK 21 binary and EAS CLI exist. Java/Gradle compatibility is unverified.
+* Installed Expo CNG template and React Native catalog indicate min 24, compile and target 36. The SDK platform is present. There is no generated android directory or proven APK. Template wrapper requests Gradle 9.3.1-bin. The inspected default cache showed only 8.14.3-all. The SDK root did not show the catalog NDK 27.1.12297006 or CMake. No offline build can be assumed. Even Gradle --offline cannot stop an uncached wrapper bootstrap. Do not start one or let tooling acquire missing packages.
+* The release candidate uses com.mattbrown.referralfit, code 1 and EAS signing. A separate test identity, signing arrangement and update isolation are required for the lab. Neither Android Studio nor API 36 on its own resolves this.
+
+## Future run only with separate approval
+
+1. Complete the gateway, native guard, device isolation and tooling prerequisites in the linked checklist. The original app's development override falls back to production if either setting is absent and preview uses production. Do not run the normal project, a debug dev client or the preview profile to test isolation.
+2. After separate approval, a local lab build would need an embedded bundle, a separate existing test signing path, a non-debug test-only binary and the full verified offline dependency cache. The lab's reserved identifier is never a release choice. No native artifact was generated.
+3. Full parity, screenshots or a future EAS build require a separate release-equivalent environment with independently verified nonproduction routing for every disabled surface. Keep the lab banner and test-only controls intact. An AAB is not directly installable. [Expo Android APKs](https://docs.expo.dev/build-reference/apk/)
+4. With an authorized clean test phone or AVD, check `adb devices -l`, select its serial explicitly, and only later install the approved APK. Inspect the compiled artifact with the installed aapt2 dump badging and merged manifest. Verify package, target, permissions, backup rules, architecture, API 36 UI and back navigation. Only in that separate parity environment, exercise auth, recovery deep links, member isolation, offline writes and reconnection, five-file transcript import, attachments, sharing, notifications and verified deletion retries. Recheck older Android, backup/restore and real-device integrations separately.
+5. For genuine screenshots, use a release-equivalent build with invented data, clean status bar, no debug menus and no private notifications. Use the phone’s screenshot buttons or `adb -s <serial> exec-out screencap -p > home.png` once per visible screen with unique filenames. Check each PNG and its dimensions. Aim for four to six portrait images including Home, Cases, Directory, Referrals and Conferences. Capture tablet layouts separately if offered. Never substitute generated or iOS screens. [ADB capture](https://developer.android.com/tools/adb) [Play asset guidance](https://support.google.com/googleplay/android-developer/answer/9866151)
+
+This lab plan does not apply to the production EAS bundle. No emulator run, phone connection or Android capture was performed.

@@ -1,3 +1,4 @@
+import { SafetyMenu } from './ContentSafety';
 import { Ionicons } from '@expo/vector-icons';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -255,7 +256,7 @@ export default function LevelOfCareSheet({ caseId, seed = null, names, previous,
         <Text style={styles.lead}>Six short questions, each rated 0 to 4, give a recommended level of care with a written rationale for the program's packet and for insurance authorization.</Text>
         <View style={styles.supportBox}>
           <Ionicons name="hand-left-outline" size={18} color={COLORS.forest} />
-          <Text style={styles.supportText}>Decision support, not a diagnosis. The recommendation is a starting point for your clinical judgment: you can always choose a different level and say why.</Text>
+          <Text style={styles.supportText}>Decision support, not a diagnosis. Use clinical judgment and explain any change in level. Consult a qualified healthcare professional for medical advice, diagnosis or treatment.</Text>
         </View>
 
         <Text style={styles.label}>FIRST: IS ANYONE IN IMMEDIATE DANGER RIGHT NOW?</Text>
@@ -317,6 +318,7 @@ export default function LevelOfCareSheet({ caseId, seed = null, names, previous,
           <View style={styles.seedBox}>
             <Text style={styles.seedTitle}>AI SUGGESTED {seed.ratings[key]} · {info.ratings[seed.ratings[key]!].label.toUpperCase()}</Text>
             {seed.notes?.[key] ? <Text style={styles.seedText}>{seed.notes[key]}</Text> : null}
+            <SafetyMenu target={{ kind: 'ai' }} initialFeature="assessment" />
             {seed.evidence?.[key] ? <Text style={styles.seedQuote}>“{seed.evidence[key]}”</Text> : null}
           </View>
         ) : null}

@@ -1,3 +1,4 @@
+import { checkedContent } from './content-safety';
 import { newUuid } from './cases';
 import { currentAuthSessionIdentity } from './auth-session';
 import { mapListingBeds, type BedGender, type ListingBeds, type ListingBedsRow } from './beds';
@@ -14,6 +15,7 @@ import { stayPriceFromRow, type StayLength } from './directory-submission';
 // nothing, so the UI should gate on the entitlement first for a clear message.
 
 export type GlobalPartner = {
+  blocked?: boolean;
   id: string;
   name: string;
   organization: string;
@@ -134,7 +136,7 @@ function mapListing(row: GlobalPartnerRow): GlobalPartner {
 
 // Server-side, paged directory search (trigram + full-text + array filters).
 // RLS still governs visibility, so an unentitled workspace gets an empty page.
-export async function searchGlobalDirectory(params: DirectorySearchParams = {}): Promise<GlobalPartner[]> {
+export async function searchGlobalDirectory(params: DirectorySearchParams = {}, showBlockedPlaceholders = false): Promise<GlobalPartner[]> {
   const { data, error } = await supabase.rpc('search_global_partners', {
     p_query: params.query?.trim() || null,
     p_state: params.state || null,
@@ -147,7 +149,8 @@ export async function searchGlobalDirectory(params: DirectorySearchParams = {}):
     p_bed_for: params.bedFor ?? null,
   });
   if (error) throw new StoreError(error.message || 'Could not search the directory.', false);
-  return ((data || []) as GlobalPartnerRow[]).map(mapListing);
+  const checked = await checkedContent(((data || []) as GlobalPartnerRow[]).map(mapListing), null);
+  return showBlockedPlaceholders ? checked : checked.filter(row => !row.blocked);
 }
 
 // ─── Bed availability ────────────────────────────────────────────────────────
@@ -446,8 +449,8 @@ export async function fetchGlobalDirectory(): Promise<GlobalPartner[]> {
   } catch (error) {
     throw directoryReadError(error, 'Could not load the directory.');
   }
-  return rows
-    .slice()
+  return (await checkedContent(rows, null))
+    .filter(row => !row.blocked)
     .sort((a, b) => (a.state || '').localeCompare(b.state || '')
       || (a.organization || '').localeCompare(b.organization || '')
       || a.id.localeCompare(b.id))

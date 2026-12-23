@@ -22,8 +22,21 @@
       "autoIncrement": false,
       "channel": "production",
       "node": "22.22.3",
+      "android": {
+        "buildType": "app-bundle"
+      },
       "ios": {
         "image": "macos-tahoe-26.5-xcode-26.6"
+      }
+    },
+    "phone": {
+      "extends": "production",
+      "distribution": "internal",
+      "environment": "production",
+      "android": {
+        "buildType": "apk",
+        "credentialsSource": "remote",
+        "resourceClass": "medium"
       }
     }
   },

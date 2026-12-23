@@ -1,3 +1,4 @@
+import { checkedContent } from './content-safety';
 import { useCallback, useEffect, useState } from 'react';
 
 import { asOfflineError, withHttpStatus } from './errors';
@@ -51,7 +52,10 @@ export async function fetchCaseTeam(caseId: string): Promise<CaseTeamData> {
   if (!view || (view.role === 'team' && (view.paused || view.status === 'invited'))) return { available: true, view, posts: [] };
   const posts = await supabase.rpc('list_case_team_posts', { p_case_id: caseId });
   if (posts.error) throw failure(posts.error, posts.status, 'Case team posts could not be loaded.');
-  return { available: true, view, posts: postsFromRows(posts.data) };
+  const checked = await checkedContent(postsFromRows(posts.data), caseId);
+  return { available: true, view, posts: checked.map(post => post.blocked
+    ? { ...post, body: '', authorName: 'Blocked user', authorOrgName: '', canEdit: false }
+    : post) };
 }
 
 export async function fetchSharedCases(): Promise<{ available: boolean; cases: SharedCase[] }> {
@@ -122,8 +126,14 @@ function emit(caseId: string) {
   for (const listener of Array.from(listeners.get(caseId) ?? [])) listener();
 }
 
+// Never re-use a generation after a sign-out, block, or screen remount.
+let sequence = 0;
+export function refreshBlockedAuthors(): void {
+  clearCaseTeams();
+  for (const id of listeners.keys()) reloadCaseTeam(id);
+}
 export function reloadCaseTeam(caseId: string): void {
-  const generation = (inflight.get(caseId) ?? 0) + 1;
+  const generation = ++sequence;
   inflight.set(caseId, generation);
   const before = entries.get(caseId);
   entries.set(caseId, { data: before?.data ?? null, error: '', loading: true });
@@ -136,7 +146,7 @@ export function reloadCaseTeam(caseId: string): void {
     })
     .catch((error: unknown) => {
       if (inflight.get(caseId) !== generation) return;
-      entries.set(caseId, { data: entries.get(caseId)?.data ?? null, error: (error as Error).message || 'Could not load.', loading: false });
+      entries.set(caseId, { data: null, error: (error as Error).message || 'Could not load.', loading: false });
       emit(caseId);
     });
 }

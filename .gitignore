@@ -13,6 +13,10 @@ expo-env.d.ts
 .kotlin/
 *.orig.*
 *.jks
+*.keystore
+credentials.json
+*-firebase-adminsdk-*.json
+google-play-service-account*.json
 *.p8
 *.p12
 *.key

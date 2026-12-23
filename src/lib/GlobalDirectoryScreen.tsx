@@ -1,3 +1,4 @@
+import { SafetyMenu } from './ContentSafety';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -190,19 +191,23 @@ export default function GlobalDirectoryScreen({ visible, entitled, entitlementKn
   // Server-side search, debounced. Each keystroke supersedes the previous
   // request; stale responses are dropped by generation.
   useEffect(() => {
-    if (!visible || !entitled) return;
     const generation = ++searchGenerationRef.current;
+    if (!visible || !entitled) {
+      setListings(null);
+      setHasMore(false);
+      return;
+    }
     setLoadError('');
     const timer = setTimeout(() => {
-      searchGlobalDirectory({ query: search, state: stateFilter, types: typeFilterTypes, bedFor: bedFilter || undefined, limit: PAGE_SIZE, offset: 0 })
+      searchGlobalDirectory({ query: search, state: stateFilter, types: typeFilterTypes, bedFor: bedFilter || undefined, limit: PAGE_SIZE, offset: 0 }, true)
         .then((page) => {
           if (generation !== searchGenerationRef.current) return;
           setListings(page);
           setHasMore(page.length === PAGE_SIZE);
-          fetchListingCredentials(page.map((listing) => listing.id))
+          fetchListingCredentials(page.filter(item => !item.blocked).map((listing) => listing.id))
             .then((next) => { if (generation === searchGenerationRef.current) setCredentials(next.available ? next.byListing : null); })
             .catch(() => { if (generation === searchGenerationRef.current) setCredentials(null); });
-          return fetchGlobalPartnerStats(page.map((listing) => listing.id))
+          return fetchGlobalPartnerStats(page.filter(item => !item.blocked).map((listing) => listing.id))
             .then((next) => { if (generation === searchGenerationRef.current) setStats(next); })
             .catch(() => { /* stats are decoration */ });
         })
@@ -237,7 +242,7 @@ export default function GlobalDirectoryScreen({ visible, entitled, entitlementKn
   useEffect(() => {
     if (!listings) return;
     const ids = listings
-      .filter((listing) => isIndividualProfessional(listing.types) && !coachingAskedRef.current.has(listing.id))
+      .filter((listing) => !listing.blocked && isIndividualProfessional(listing.types) && !coachingAskedRef.current.has(listing.id))
       .map((listing) => listing.id);
     if (!ids.length) return;
     ids.forEach((id) => coachingAskedRef.current.add(id));
@@ -250,20 +255,20 @@ export default function GlobalDirectoryScreen({ visible, entitled, entitlementKn
     if (loadingMore || !hasMore || listings === null) return;
     const generation = searchGenerationRef.current;
     setLoadingMore(true);
-    searchGlobalDirectory({ query: search, state: stateFilter, types: typeFilterTypes, bedFor: bedFilter || undefined, limit: PAGE_SIZE, offset: listings.length })
+    searchGlobalDirectory({ query: search, state: stateFilter, types: typeFilterTypes, bedFor: bedFilter || undefined, limit: PAGE_SIZE, offset: listings.length }, true)
       .then((page) => {
         if (generation !== searchGenerationRef.current) return;
         const seen = new Set(listings.map((listing) => listing.id));
         const fresh = page.filter((listing) => !seen.has(listing.id));
         setListings([...listings, ...fresh]);
         setHasMore(page.length === PAGE_SIZE);
-        fetchListingCredentials(fresh.map((listing) => listing.id))
+        fetchListingCredentials(fresh.filter(item => !item.blocked).map((listing) => listing.id))
           .then((next) => {
             if (generation !== searchGenerationRef.current || !next.available) return;
             setCredentials((current) => (current ? { ...current, ...next.byListing } : current));
           })
           .catch(() => { /* chips are decoration */ });
-        return fetchGlobalPartnerStats(fresh.map((listing) => listing.id))
+        return fetchGlobalPartnerStats(fresh.filter(item => !item.blocked).map((listing) => listing.id))
           .then((next) => {
             if (generation !== searchGenerationRef.current) return;
             setStats((current) => new Map([...current, ...next]));
@@ -468,6 +473,17 @@ export default function GlobalDirectoryScreen({ visible, entitled, entitlementKn
                     : 'Nothing matches this search.'}
                 </Text>
               ) : filtered.map((listing) => {
+                const safety = <SafetyMenu target={{ kind: 'listing', id: listing.id }} blocked={listing.blocked}
+                  onBlock={(blocked) => {
+                    searchGenerationRef.current += 1;
+                    setLoadingMore(false);
+                    setListings(current => current?.map(item => item.id === listing.id ? { ...item, blocked } : item) ?? null);
+                    setRetryNonce(n => n + 1);
+                  }} />;
+                if (listing.blocked) return <View key={listing.id} style={styles.card}>
+                  <Text style={styles.cardContact}>Blocked Directory listing</Text>
+                  {safety}
+                </View>;
                 const imported = importedGlobalIds.has(listing.id);
                 const isFavorite = favoriteIds.has(listing.id);
                 const usage = statsLine(stats.get(listing.id));
@@ -621,6 +637,7 @@ export default function GlobalDirectoryScreen({ visible, entitled, entitlementKn
                           : <Text style={styles.addButtonText}>Add to my network</Text>}
                       </TouchableOpacity>
                     )}
+                    {safety}
                   </View>
                 );
               })}

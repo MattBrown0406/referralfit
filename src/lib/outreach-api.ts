@@ -286,7 +286,9 @@ async function openUrl(url: string): Promise<boolean> {
       else await Linking.openURL(url);
       return true;
     }
-    if (!(await Linking.canOpenURL(url))) return false;
+    // On Android, resolve tel/sms/mailto by launching the external app.
+    // Package visibility can make a preflight query return a false negative.
+    if (Platform.OS !== 'android' && !(await Linking.canOpenURL(url))) return false;
     await Linking.openURL(url);
     return true;
   } catch {

@@ -162,6 +162,7 @@ exports.supabase = {
     const failure = s.failOn && s.failOn({ op: 'rpc', table: name, payload: args });
     if (failure) return { data: null, error: failure };
     s.rpcCalls.push({ name, args });
+    if (name === 'content_safety_flags') return { data: args.p_ids.map(id => ({ id, blocked: false, blockable: true })), error: null };
     if (name === 'current_org_id') return { data: s.org, error: null };
     s.log.push('rpc ' + name);
     if (name === 'assign_match_referral') {
@@ -2120,74 +2121,31 @@ await check('the snapshot a refresh just saved is not written again by persistCa
   });
 }
 
-// ─── account.ts: every document is removed, past the 1,000-row cap ──────────
-
+// ─── account.ts: a request must never pre-delete files or offline changes ──
 {
   const accountDir = path.join(tmpDir, 'account');
   transpile('src/lib/account.ts', 'account.js', accountDir);
-  writeFileSync(path.join(accountDir, 'errors.js'), "module.exports = require('../errors.js');");
-  writeFileSync(path.join(accountDir, 'paging.js'), "module.exports = require('../paging.js');");
   writeFileSync(path.join(accountDir, 'supabase.js'), "module.exports = require('../supabase.js');");
-  writeFileSync(path.join(accountDir, 'org.js'), `exports.fetchCurrentOrgId = async () => '${ORG}';`);
-  writeFileSync(path.join(accountDir, 'auth-session.js'), 'exports.forceLocalSignOut = async () => { globalThis.__offlineSyncState.forcedSignOut = (globalThis.__offlineSyncState.forcedSignOut || 0) + 1; };');
-  writeFileSync(path.join(accountDir, 'store.js'), `
-const { RejectedWritesError } = require('../errors.js');
-const s = globalThis.__offlineSyncState;
-exports.prepareForWorkspaceChange = async (userId, options) => {
-  s.prepared.push({ userId, options });
-  if (s.refuseFirstPrepare && s.prepared.length === 1) throw new RejectedWritesError('1 queued change could not be saved', 1);
-};
-exports.rejectedWriteCount = async () => (s.refuseFirstPrepare ? 1 : 0);
-exports.waitingWriteCount = async () => (s.waitingOnPrepare ? 1 : 0);
-exports.forgetWorkspaceBinding = async (userId) => { s.forgotBinding = userId; };
-`);
   const account = require(path.join(accountDir, 'account.js'));
-  await check('account deletion removes every case document, paged', async () => {
+  await check('review receipt and offline retry leave all files and pending edits alone', async () => {
     resetDb();
     signIn();
-    for (let i = 0; i < 2350; i += 1) {
-      state.db.case_documents.push({ id: `doc-${String(i).padStart(5, '0')}`, storage_path: `${U}/case/${i}.jpg`, org_id: ORG });
-    }
     state.removed = [];
-    state.prepared = [];
-    state.refuseFirstPrepare = false;
-    await account.deleteOwnAccount({ userId: U, removeWorkspaceFiles: true });
-    const removed = state.removed.flatMap((call) => call.paths);
-    assert.equal(removed.length, 2350, 'no document left behind in storage');
-    assert.equal(new Set(removed).size, 2350);
-    assert.ok(state.removed.every((call) => call.bucket === 'case-documents' && call.paths.length <= 100));
-    assert.deepEqual(state.prepared, [{ userId: U, options: undefined }]);
-  });
-  await check('account deletion is not blocked by changes the server already refused', async () => {
-    state.removed = [];
-    state.prepared = [];
-    state.refuseFirstPrepare = true;
-    await account.deleteOwnAccount({ userId: U, removeWorkspaceFiles: false });
-    assert.deepEqual(state.prepared, [{ userId: U, options: undefined }, { userId: U, options: { discardRejected: true } }]);
-    state.refuseFirstPrepare = false;
-  });
-  await check('account deletion removes the local session even when signOut fails offline', async () => {
-    state.prepared = [];
-    state.forcedSignOut = 0;
-    state.signOutError = { name: 'AuthRetryableFetchError', message: 'Network request failed' };
-    await account.deleteOwnAccount({ userId: U, removeWorkspaceFiles: false });
-    assert.equal(state.forcedSignOut, 1);
-    assert.equal(state.forgotBinding, U, 'the workspace binding goes with the account');
-    state.signOutError = null;
-  });
-  await check('account deletion is not blocked by changes waiting on a record that never arrives', async () => {
-    state.prepared = [];
-    state.waitingOnPrepare = true;
-    const real = require(path.join(accountDir, 'store.js'));
-    const original = real.prepareForWorkspaceChange;
-    real.prepareForWorkspaceChange = async (userId, options) => {
-      state.prepared.push({ userId, options });
-      if (!options) throw new errors.StoreError('1 change on this device is waiting for a record that never reached the server.', true);
-    };
-    await account.deleteOwnAccount({ userId: U, removeWorkspaceFiles: false });
-    assert.deepEqual(state.prepared.map((call) => call.options), [undefined, { discardRejected: true }]);
-    real.prepareForWorkspaceChange = original;
-    state.waitingOnPrepare = false;
+    const originals = state.rpcResults;
+    state.rpcResults = { request_account_erasure: () => ({
+      data: {status:'pending', requested_at:'2026-12-01T00:00:00Z'}, error:null,
+    }) };
+    const scope = { userId: U, orgId: ORG, soleOwner: true };
+    state.storage.set('pending-edits-fixture', 'unsynced');
+    const before = [...state.storage];
+    state.offline = true;
+    await assert.rejects(account.requestAccountDeletion(scope), /Receipt could not be confirmed/);
+    state.offline = false;
+    assert.match(await account.requestAccountDeletion(scope), /not complete/);
+    assert.deepEqual([...state.storage], before);
+    assert.deepEqual(state.removed, []);
+    state.storage.delete('pending-edits-fixture');
+    state.rpcResults = originals;
   });
 }
 
@@ -2195,6 +2153,7 @@ exports.forgetWorkspaceBinding = async (userId) => { s.forgotBinding = userId; }
 
 {
   const directoryDir = path.join(tmpDir, 'directory');
+  transpile('src/lib/content-safety.ts', 'content-safety.js', directoryDir);
   transpile('src/lib/directory.ts', 'directory.js', directoryDir);
   for (const name of ['errors', 'paging', 'supabase', 'auth-session', 'cases', 'directory-submission']) {
     writeFileSync(path.join(directoryDir, `${name}.js`), `module.exports = require('../${name}.js');`);

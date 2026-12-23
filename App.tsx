@@ -1,3 +1,4 @@
+import { SharingRules } from './src/lib/ContentSafety';
 import { PlannerProvider } from './src/lib/planner/core';
 import { booking, Booking } from './src/lib/planner/schedule';
 import { StatusBar } from 'expo-status-bar';
@@ -17,7 +18,6 @@ import HandoffsSheet from './src/lib/HandoffsSheet';
 import PartnerImportSheet from './src/lib/PartnerImportSheet';
 import { refreshSnapshot } from './src/lib/store';
 import { countUse } from './src/lib/usage';
-import { cancelReferralFitNotifications } from './src/lib/notifications';
 import { styles } from './src/app/styles';
 import { useAppModel } from './src/app/useAppModel';
 import { SideNav, BottomNav } from './src/app/screens/Navigation';
@@ -61,7 +61,7 @@ function PracticeApp() {
     setShowPartnerImport, showDayReview, setShowDayReview, dayReviewRecorder, setDayReviewRecorder, showMatchExplanation, setShowMatchExplanation,
     setWorkspaceEpoch, businessData, businessLoading, businessError, placementSheet, setPlacementSheet, placementCompareId, setPlacementCompareId,
     activeUserId, activeUserIdRef, refreshFieldyWaiting, lowerRecordingsWaiting, localChangeSerialRef, refreshBusiness, applySnapshot,
-    resetAccountState, refreshAfterServerChange, refreshFromServer, pendingShares, setPendingShares, pendingShare, lastShareRef, draftMatchProfile,
+    refreshAfterServerChange, refreshFromServer, pendingShares, setPendingShares, pendingShare, lastShareRef, draftMatchProfile,
     placement, integrityByPartner, matches, partnerById, handoffCaseNames, placementLabelFor, placementCostLine, placementMatchSaved,
     choosePlacementProgram, afterSheetCloses, openCase, senderName, scheduleFirstPartnerFollowUp, reloadLeadSettings, saveNewLead, closeNewLeadSheet,
     confirmSignOut, openOrgProfileForm, closePlacementCompare, handoffReferrals,
@@ -94,6 +94,7 @@ function PracticeApp() {
   }
 
   return (
+    <SharingRules key={session.user.id} user={session.user.id} signOut={confirmSignOut}>
     <PlannerProvider key={app.activeUserId + app.activeOrgIdRef.current + String(app.canSeeMoney)} app={app}>
     <SafeAreaView style={styles.safeArea}>
       <StatusBar style="dark" />
@@ -237,11 +238,6 @@ function PracticeApp() {
         onRoleChanged={(role) => app.applyOwnRoleChange(activeUserId, role)}
         onEditDirectoryProfile={() => { void openOrgProfileForm(); }}
         onLeadSettingsChanged={() => { void reloadLeadSettings(); }}
-        onAccountDeleted={() => {
-          setShowWorkspace(false);
-          cancelReferralFitNotifications().catch(() => undefined);
-          resetAccountState();
-        }}
       />
       <PlacementRequestSheet
         request={placementSheet}
@@ -286,5 +282,6 @@ function PracticeApp() {
       {AttachCaseSheet({ app })}
     </SafeAreaView>
     </PlannerProvider>
+    </SharingRules>
   );
 }

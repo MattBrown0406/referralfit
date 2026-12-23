@@ -1290,7 +1290,8 @@ export function useCaseTimeline(
     if (kind === 'email') {
       try {
         const url = `mailto:${target}`;
-        const supported = await Linking.canOpenURL(url);
+        // Android may filter app visibility even when a mail handler exists.
+        const supported = Platform.OS === 'android' || await Linking.canOpenURL(url);
         if (!viewing()) return;
         if (!supported) throw new Error('Unsupported contact action');
         await Linking.openURL(url);

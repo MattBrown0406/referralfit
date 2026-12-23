@@ -221,13 +221,9 @@ assert.match(workspaceScreenSource, /await load\(\);\s*(\/\/[^\n]*\n\s*)*if \(!v
 // ─── Round 11: account deletion asks the server first ───────────────────────
 {
   const account = await readFile(new URL('../src/lib/account.ts', import.meta.url), 'utf8');
-  const body = account.slice(account.indexOf('export async function deleteOwnAccount('));
-  const prepare = body.indexOf("supabase.rpc('prepare_account_deletion')");
-  assert.ok(prepare > 0, 'deletion calls prepare_account_deletion');
-  assert.ok(prepare < body.indexOf('await prepareForWorkspaceChange(userId)'), 'refusals come before caches and queued changes are touched');
-  assert.ok(prepare < body.indexOf('await removeWorkspaceCaseFiles()'), 'refusals come before any file is removed');
-  assert.ok(body.indexOf('await removeWorkspaceCaseFiles()') < body.indexOf("supabase.rpc('delete_own_account')"), 'files go before the account');
-  assert.match(body, /throw new StoreError\(serverMessage\(prepareError, /, 'the server message is what the user sees');
+  assert.match(account, /supabase\.rpc\('request_account_erasure'/);
+  assert.doesNotMatch(account, /supabase\.storage|delete_own_account|prepare_account_deletion|forgetWorkspaceBinding/);
+  assert.match(account, /p_expected_user: userId, p_expected_org: orgId, p_sole_owner: soleOwner/);
 }
 
 // ─── Round 11: privacy and App Store ────────────────────────────────────────
@@ -419,8 +415,9 @@ assert.match(workspaceScreenSource, /await load\(\);\s*(\/\/[^\n]*\n\s*)*if \(!v
   }
   assert.match(casesSource, /\.from\('case_contacts'\)\.update\(\{ relationship: callerSide \}\)\.eq\('id', input\.contactId\)\.eq\('relationship', about\)/, 'a lead caller gets their own relationship before the migration does it');
   const accountSource = await readFile(new URL('../src/lib/account.ts', import.meta.url), 'utf8');
-  const order = ['prepare_account_deletion', 'if (prepareError && removeWorkspaceFiles) await checkBeforeRemovingFiles(userId);', 'await removeWorkspaceCaseFiles();', "supabase.rpc('delete_own_account')"].map((needle) => accountSource.indexOf(needle));
-  assert.ok(order.every((at) => at >= 0) && order.every((at, i) => i === 0 || at > order[i - 1]), 'without the preflight, the old-server checks run before any file is removed');
+  assert.match(accountSource, /Deletion is not complete/);
+  assert.match(accountSource, /Receipt could not be confirmed/);
+
 }
 
 console.log('optimistic mutation serialization/dependency invariants: ok');

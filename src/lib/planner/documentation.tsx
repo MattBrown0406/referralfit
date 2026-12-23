@@ -1,3 +1,4 @@
+import { SafetyMenu } from '../ContentSafety';
 import { useState, useEffect, useRef } from 'react';
 import { Alert, Text, View } from 'react-native';
 import { captureInteractionScope } from '../interaction-scope';
@@ -80,6 +81,7 @@ export function Documentation({ id, initial = '' }: { id: string; initial?: stri
               These notes save separately from Day review. Skip a duplicate in the original review.
             </Text>
           )}
+          {drafts.length > 0 && <SafetyMenu target={{ kind: 'ai' }} initialFeature="other" />}
           {drafts.length === 0 ? (
             <>
               {busy ? (

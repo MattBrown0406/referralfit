@@ -20,3 +20,7 @@ export function openPrivacyPolicy(): void {
 export function openTermsOfUse(): void {
   openPage(TERMS_OF_USE_URL, 'terms of use');
 }
+
+export function openDeletionHelp(): void {
+  openPage(SUPPORT_URL + '#delete-account', 'account deletion instructions');
+}
