@@ -4,8 +4,12 @@
 
 - Play accepted the bundle. The last preview showed one missing deobfuscation file warning. Complete Data safety and verify the service before submission. No Play approval is implied.
 - The new clients require [moderation](moderation/20261221170000_content_safety.sql) for shared content. It is deliberately outside automatic migrations. Publishing a client before the endpoints exist prevents shared reads. Keep the current production clients in place. Test restricted reviewer access, scoped blocks, triage and actual remedies in an isolated environment first. Use the [metadata check](moderation/verify-safety.sql) and [empty rollback](moderation/rollback-empty.sql) only as appropriate. Never discard existing reports.
-- Local rehearsal on a Mac with Xcode and Homebrew PostgreSQL 16 uses `/usr/bin/python3 -IBS docs/google-play/moderation/run-db.py`. Auth and Storage are stubs. Real user access, stored files, processors, backup handling, and hosted migration compatibility require independent evidence. [Deletion](deletion/README.md) remains a proposal. Email requests are available.
+- Local rehearsal on a Mac with Xcode and Homebrew PostgreSQL 16 uses `/usr/bin/python3 -IBS review/google-play/moderation/run-db.py`. Auth and Storage are stubs. Real user access, stored files, processors, backup handling, and hosted migration compatibility require independent evidence. [Deletion](deletion/README.md) remains a proposal. Email requests are available.
 - Coordinate the policy release with the service. The current website source is in referralfit-web. Older planning notes and draft diffs below are historical and do not establish current behavior.
+
+**Account deletion proposal** — Workspace and settings on iOS, Android and web uses a two-step request and a separate status check. The app does not erase workspace files on submission. Read the [review, deployment and rollback plan](deletion/README.md) before using this change. The original RPCs remain in the released migration history. The local proposal is intentionally excluded from automatic migrations.
+
+The standalone center portal has no equivalent settings action. Center staff can use the practice app or request help through the public support page. Verify that routing and program membership rules before rollout.
 
 ## Historical preparation notes
 

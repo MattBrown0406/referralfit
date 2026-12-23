@@ -4,7 +4,7 @@ Historical results from the previous proposal only. See [current results](../REA
 
 ## SQL and operator workflow
 
-Run from the app repo with `PATH="/opt/homebrew/opt/postgresql@16/bin:$PATH" python3 docs/google-play/deletion/test.py`. The harness initializes and removes a fresh Unix-socket-only PostgreSQL cluster under /tmp. Auth tables, session claims, identities, refresh tokens, Storage catalog, NOLOGIN groups and simulated operator sessions are local fixtures. No hosted account, real token or external delivery participates. The non-logical WAL warning is expected. Replication is not tested.
+Run from the app repo with `PATH="/opt/homebrew/opt/postgresql@16/bin:$PATH" python3 review/google-play/deletion/test.py`. The harness initializes and removes a fresh Unix-socket-only PostgreSQL cluster under /tmp. Auth tables, session claims, identities, refresh tokens, Storage catalog, NOLOGIN groups and simulated operator sessions are local fixtures. No hosted account, real token or external delivery participates. The non-logical WAL warning is expected. Replication is not tested.
 
 * Initial integration had three unsuccessful SQL parsing runs. Generated function delimiters and regex endings were corrupted by JavaScript replacement syntax. Fixed in the actual SQL. Baseline, old retention reproduction, reviewed deletion and rollback then passed.
 * First workflow audit passed restricted queue access, distinct roles, stale/revoked JWT and staff privileges, duplicate request, concurrent locks in separate psql processes, changed membership, stale revisions, late Auth rollback, retries, delayed upload, delivery failure and closed-receipt purge. Active requests prevented rollback.

@@ -80,7 +80,7 @@ Facts the answer rests on (all verifiable in this repo):
 - Sign-in is email/password. The sign-in screen also offers self-serve
   "Create account" (practice name, your name, email, password) and "Forgot
   password?" (`src/lib/LoginScreen.tsx`). Accounts are free.
-- In-app deletion request draft (guideline 5.1.1(v)). Workspace and settings → Delete account → Continue → Request deletion. Check deletion status shows pending work. The reviewed workflow in [the deletion plan](docs/google-play/deletion/README.md) requires separate infrastructure and approval before use. Do not submit this draft as evidence of deployed behavior.
+- In-app deletion request draft (guideline 5.1.1(v)). Workspace and settings → Delete account → Continue → Request deletion. Check deletion status shows pending work. The reviewed workflow in [the deletion plan](review/google-play/deletion/README.md) requires separate infrastructure and approval before use. Do not submit this draft as evidence of deployed behavior.
 - `react-native-purchases` is **not** installed. No RevenueCat products,
   prices, paywalls, or external purchase links exist anywhere in the app.
 - Square and PandaDoc references are optional record links a practice can

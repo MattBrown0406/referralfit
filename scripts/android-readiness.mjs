@@ -40,7 +40,7 @@ for (const sourceSet of ['debug', 'debugOptimized']) {
 }
 assert.equal(expo.android.allowBackup,undefined);
 for (const [file,width,height,type] of [['icon-512.png',512,512,6],['feature-1024x500.png',1024,500,2]]) {
-  const bytes = readFileSync('docs/google-play/assets/'+file);
+  const bytes = readFileSync('review/google-play/assets/'+file);
   assert.equal(bytes.subarray(0,8).toString('hex'),'89504e470d0a1a0a');
   assert.deepEqual([bytes.readUInt32BE(16),bytes.readUInt32BE(20),bytes[24],bytes[25]],[width,height,8,type]);
   if (type===6) assert.ok(bytes.length<=1024*1024);

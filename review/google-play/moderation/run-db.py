@@ -6,9 +6,9 @@ pg=Path('/opt/homebrew/opt/postgresql@16/bin')
 assert (pg/'pg_ctl').exists()
 with tempfile.TemporaryDirectory(prefix='rf-sql-',dir='/private/tmp') as work:
     t=Path(work)
-    for rel in ['docs/google-play/deletion','supabase/migrations']:
+    for rel in ['review/google-play/deletion','supabase/migrations']:
         shutil.copytree(base/rel,t/'backend'/rel)
-    runner=t/'backend/docs/google-play/deletion/test.py'
+    runner=t/'backend/review/google-play/deletion/test.py'
     fixture=runner.read_text().replace("dir='/tmp'", "dir=os.environ['TMPDIR']").replace("prefix='rf-pg-'","prefix='db-'")
     fixture=fixture.replace("PATH=os.environ['PATH']", "PATH=os.environ['PATH'],HOME=tmp,TMPDIR=tmp")
     fixture=fixture.replace("migrations = sorted", """query(\"\"\"DO $$ BEGIN
