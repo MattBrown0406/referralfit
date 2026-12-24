@@ -4,6 +4,7 @@
 
 - Play accepted the bundle. The last preview showed one missing deobfuscation file warning. Complete Data safety and verify the service before submission. No Play approval is implied.
 - The new clients require [moderation](moderation/20261221170000_content_safety.sql) for shared content. It is deliberately outside automatic migrations. Publishing a client before the endpoints exist prevents shared reads. Keep the current production clients in place. Test restricted reviewer access, scoped blocks, triage and actual remedies in an isolated environment first. Use the [metadata check](moderation/verify-safety.sql) and [empty rollback](moderation/rollback-empty.sql) only as appropriate. Never discard existing reports.
+- [Rehearsal with real Auth and PostgREST](rehearsal/rehearse.mjs) covers moderation and a small [deletion-request inbox](rehearsal/20261224120000_account_erasure_requests.sql). It runs on pull requests against a disposable stack and refuses any other address.
 - Local rehearsal on a Mac with Xcode and Homebrew PostgreSQL 16 uses `/usr/bin/python3 -IBS review/google-play/moderation/run-db.py`. Auth and Storage are stubs. Real user access, stored files, processors, backup handling, and hosted migration compatibility require independent evidence. [Deletion](deletion/README.md) remains a proposal. Email requests are available.
 - Coordinate the policy release with the service. The current website source is in referralfit-web. Older planning notes and draft diffs below are historical and do not establish current behavior.
 

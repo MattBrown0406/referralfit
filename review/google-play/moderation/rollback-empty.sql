@@ -4,7 +4,11 @@ SET LOCAL lock_timeout='3s';
 LOCK TABLE rf_safety.blocks, rf_safety.reports IN ACCESS EXCLUSIVE MODE;
 DO $$ BEGIN
   IF EXISTS(SELECT FROM rf_safety.reports) OR EXISTS(SELECT FROM rf_safety.blocks)
-    OR EXISTS(SELECT FROM pg_auth_members WHERE roleid='rf_content_reviewer'::regrole OR member='rf_content_reviewer'::regrole) THEN
+    -- PostgreSQL 16+ records the creating role as an administrator when that role
+    -- is not a superuser, as on Supabase. That row alone is not an assignment.
+    OR EXISTS(SELECT FROM pg_auth_members WHERE member='rf_content_reviewer'::regrole
+      OR (roleid='rf_content_reviewer'::regrole
+        AND NOT (member=current_user::regrole AND admin_option AND NOT inherit_option AND NOT set_option))) THEN
     RAISE EXCEPTION 'Preserve reports, blocks and role assignments';
   END IF;
 END $$;

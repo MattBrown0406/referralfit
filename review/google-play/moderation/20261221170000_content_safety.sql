@@ -60,7 +60,9 @@ BEGIN
     JOIN public.org_members m ON m.user_id=a.id AND m.org_id=public.current_org_id()
     WHERE a.id=u AND a.deleted_at IS NULL AND (a.banned_until IS NULL OR a.banned_until<=clock_timestamp())
       AND s.id=(claims->>'session_id')::uuid AND (s.not_after IS NULL OR s.not_after>clock_timestamp())
-    FOR SHARE OF a,s,m NOWAIT;
+    -- KEY SHARE: an ordinary token refresh on another device updates these rows
+    -- and must not make this read fail. Deleting the session still conflicts.
+    FOR KEY SHARE OF a,s,m NOWAIT;
   IF NOT FOUND THEN RAISE EXCEPTION 'Sign in again'; END IF;
   RETURN u;
 END $$;
