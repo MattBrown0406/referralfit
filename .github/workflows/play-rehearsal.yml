@@ -1,12 +1,14 @@
 name: Play safeguards rehearsal
 
-# Runs the proposed reporting and deletion-request SQL against a disposable
+# Runs the reporting and deletion-request SQL against a disposable
 # Supabase stack on the runner. No secrets, no production address. It never
 # runs on main, and the Deploy workflow follows only the Quality workflow.
 
 on:
   pull_request:
     paths:
+      - 'supabase/migrations/20261221170000_content_safety.sql'
+      - 'supabase/migrations/20261224120000_account_erasure_requests.sql'
       - 'review/google-play/moderation/**'
       - 'review/google-play/rehearsal/**'
       - '.github/workflows/play-rehearsal.yml'

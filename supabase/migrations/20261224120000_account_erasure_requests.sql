@@ -1,4 +1,3 @@
--- DRAFT, outside automatic migrations. Not approved for production.
 -- Records a deletion request from Android 1.9.0 (3) so the in-app button gives a
 -- receipt. It deletes nothing and grants nobody the right to delete anything.
 -- prepare_account_deletion and delete_own_account, which released iPhone builds

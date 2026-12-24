@@ -24,9 +24,9 @@ const data = result => { if (result.error) throw new Error(result.error.code + '
 const denied = (result, label) => assert.ok(result.error, label + ' must be refused');
 const step = text => console.log('ok  ' + text);
 
-const safety = file('../moderation/20261221170000_content_safety.sql');
+const safety = file('../../../supabase/migrations/20261221170000_content_safety.sql');
 const safetyBack = file('../moderation/rollback-empty.sql');
-const requests = file('./20261224120000_account_erasure_requests.sql');
+const requests = file('../../../supabase/migrations/20261224120000_account_erasure_requests.sql');
 const requestsBack = file('./rollback-empty-requests.sql');
 const routines = `SELECT md5(string_agg(p.oid::regprocedure||md5(p.prosrc)||coalesce(p.proacl::text,'')||p.prosecdef||p.proowner, ',' ORDER BY p.oid))
   FROM pg_proc p WHERE p.pronamespace='public'::regnamespace AND proname IN
@@ -52,13 +52,16 @@ async function available(api, name, args, expected) {
 }
 
 assert.equal(psql("SELECT rolsuper FROM pg_roles WHERE rolname=current_user"), 'f', 'Must match production: not a superuser');
+// The stack starts with the whole migration chain. Remove these two to rehearse
+// the change from what production runs today.
+psql(safetyBack); psql(requestsBack);
 const before = psql(routines);
 const viewer = await person('viewer'), writer = await person('writer'), outsider = await person('outsider');
 const flags = (api, kind, ids, c = null) => api.rpc('content_safety_flags', { p_kind: kind, p_ids: ids, p_case: c });
 const act = (api, user, kind, id, c, action, concern = null, feature = null) => api.rpc('content_safety_action',
   { p_expected_user: user, p_kind: kind, p_id: id, p_case: c, p_action: action, p_concern: concern, p_feature: feature });
-assert.equal((await flags(viewer.api, 'listing', [])).error?.code, 'PGRST202');
-step('before install the endpoints are missing, as in production today');
+await available(viewer.api, 'content_safety_flags', { p_kind: 'listing', p_ids: [], p_case: null }, false);
+step('before install the endpoints are missing, as in production before this change');
 
 // Install, remove, prove the originals came back exactly, install again.
 psql(safety); psql(requests);

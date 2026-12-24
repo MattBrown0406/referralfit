@@ -18,7 +18,10 @@ with tempfile.TemporaryDirectory(prefix='rf-sql-',dir='/private/tmp') as work:
          END $$;\"\"\")
         migrations = sorted""")
     here=Path(__file__).resolve().parent
-    migration=here/'20261221170000_content_safety.sql'
+    migration=base/'supabase/migrations/20261221170000_content_safety.sql'
+    # This harness starts from the schema before the safeguards and adds them itself.
+    for name in ['20261221170000_content_safety.sql','20261224120000_account_erasure_requests.sql']:
+        (t/'backend/supabase/migrations'/name).unlink()
     shutil.copyfile(here/'rollback-empty.sql',runner.with_name('safety-rollback.sql'))
     shutil.copyfile(here/'verify-safety.sql',runner.with_name('verify-safety.sql'))
     shutil.copyfile(migration, runner.with_name('safety.sql'))
