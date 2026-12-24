@@ -100,6 +100,11 @@ try {
   await app.getByPlaceholder('you@yourpractice.com').fill(email);
   await app.getByPlaceholder('Your password').fill(password);
   await app.getByPlaceholder('Your password').press('Enter');
+  // Every fresh launch asks for the sharing rules before any of the workspace shows.
+  const agree = app.getByRole('button', { name: 'I agree to the sharing rules', exact: true });
+  await agree.waitFor();
+  assert.equal(await app.getByText('Got it', { exact: true }).count(), 0, 'Nothing behind the sharing rules is shown');
+  await agree.click();
   await app.getByText('Got it', { exact: true }).click();
   // Refused contact logs must not advance New Leads or offer a note for an unsaved call.
   await app.route('**/rest/v1/rpc/log_contact_activity',route=>route.fulfill({status:400,contentType:'application/json',body:JSON.stringify({code:'23514',message:'Synthetic fixture: contact refused'})}),{times:1});
