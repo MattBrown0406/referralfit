@@ -29,6 +29,7 @@
 //     excerpts and insurance card photos may contain private details.
 //   * neither the input nor the result is logged or stored here.
 
+import { assessmentReviewJob, reviewSystem } from './assessment_review.ts';
 import { documentationJob, documentationSystem } from './documentation.ts';
 import { conferenceJob, conferenceSystem } from './conferences.ts';
 import Anthropic from 'npm:@anthropic-ai/sdk@1.1.0';
@@ -81,6 +82,8 @@ type Action = {
 };
 
 const ACTIONS: Record<string, Action> = {
+  // The optional review uses the existing documentation quota.
+  assessment_review: { kind: 'documentation', maxTokens: 4800, system: reviewSystem, parse: assessmentReviewJob },
   documentation: { kind: 'documentation', system: documentationSystem, maxTokens: 6500, parse: documentationJob },
   conferences: { kind: 'conferences', system: conferenceSystem, maxTokens: 5400, parse: conferenceJob },
   explain_matches: {

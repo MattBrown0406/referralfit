@@ -23,15 +23,25 @@ function fail(error: unknown, fallback: string): never {
   throw new AssessmentError(describeError(error, fallback));
 }
 
-export async function listFamilyAssessments(caseId: string): Promise<FamilyAssessment[]> {
+export async function listFamilyAssessments(caseId: string, limit: 1 | 10 = 10): Promise<FamilyAssessment[]> {
   const { data, error } = await supabase
     .from('family_assessments')
-    .select('*')
+    .select(limit === 1
+      ? 'id,case_id,status,step,urgent,created_at,submitted_at,emailed_at,last_saved_at,expires_at,revoked_at,suicide:answers->>suicideIdeation,homicide:answers->>homicidalIdeation,urgency:answers->>urgencyLevel,concern:answers->>immediateSafetyConcerns,seizure:answers->>seizureHistory,dt:answers->>deliriumTremensHistory'
+      : '*')
     .eq('case_id', caseId)
     .order('created_at', { ascending: false })
-    .limit(10);
+    .limit(limit);
   if (error) fail(error, 'The family assessment could not be loaded.');
-  const list = (data || []).map(assessmentFromRow).filter((item): item is FamilyAssessment => Boolean(item));
+  // The top card only needs status and the inputs to the existing alert rules.
+  const list = (data || []).map(row => {
+    if (limit !== 1) return assessmentFromRow(row);
+    const r = row as unknown as Record<string, unknown>;
+    return assessmentFromRow({ ...r, answers: {
+      suicideIdeation: r.suicide, homicidalIdeation: r.homicide, urgencyLevel: r.urgency,
+      immediateSafetyConcerns: r.concern, seizureHistory: r.seizure, deliriumTremensHistory: r.dt,
+    } });
+  }).filter((item): item is FamilyAssessment => Boolean(item));
   // Which invites could not be delivered (the outbox is not readable from the
   // app). Best effort: an older server without the function shows none.
   if (list.some((item) => (item.status === 'sent' || item.status === 'started') && item.emailedAt)) {
