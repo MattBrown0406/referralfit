@@ -9,6 +9,11 @@
 export type ReleaseStatus = 'not_yet' | 'active' | 'expiring' | 'expired' | 'revoked';
 export type ReleaseRecipientKind = 'partner' | 'listing' | 'practice' | 'other';
 export type ReleaseSignedHow = 'paper' | 'e_signature';
+export const PROGRAM_USES = { clinical: 'Clinical evaluation', insurance: 'Insurance verification', both: 'Both purposes' } as const;
+export type ProgramUse = keyof typeof PROGRAM_USES;
+export function permittedUse(allowed: unknown, requested: ProgramUse) {
+  return allowed === 'both' || allowed === requested;
+}
 export type ReleaseScopeKey = 'attendance' | 'progress' | 'assessment' | 'treatment_plan' | 'discharge';
 
 /** The checkboxes, in the order shown. "Other" is a text field beside them. */
@@ -44,6 +49,7 @@ export type CaseRelease = {
   scopes: Record<ReleaseScopeKey, boolean>;
   shareOther: string;
   purpose: string;
+  programUse?: ProgramUse;
   signedOn: string;
   expiresOn: string | null;
   expiresEvent: string;
@@ -76,6 +82,7 @@ export type ReleaseForm = {
   scopes: Record<ReleaseScopeKey, boolean>;
   shareOther: string;
   purpose: string;
+  programUse?: ProgramUse;
   signedOn: string;
   expiresOn: string;
   expiresEvent: string;
@@ -268,6 +275,7 @@ export function releaseFromRow(row: Record<string, unknown>): CaseRelease {
     },
     shareOther: text(row.share_other),
     purpose: text(row.purpose),
+    programUse: row.program_use === 'insurance' || row.program_use === 'clinical' || row.program_use === 'both' ? row.program_use : undefined,
     signedOn: dayOrNull(row.signed_on) || '',
     expiresOn: dayOrNull(row.expires_on),
     expiresEvent: text(row.expires_event),
@@ -351,6 +359,7 @@ export function formFromRelease(release: CaseRelease): ReleaseForm {
     scopes: { ...release.scopes },
     shareOther: release.shareOther,
     purpose: release.purpose,
+    programUse: release.programUse,
     signedOn: release.signedOn,
     expiresOn: release.expiresOn || '',
     expiresEvent: release.expiresEvent,
@@ -398,6 +407,7 @@ export function validateReleaseForm(form: ReleaseForm, caseId: string, today: st
       share_attendance: form.scopes.attendance,
       share_progress: form.scopes.progress,
       share_assessment: form.scopes.assessment,
+      program_use: form.clientSigned && form.scopes.assessment ? form.programUse ?? null : null,
       share_treatment_plan: form.scopes.treatment_plan,
       share_discharge: form.scopes.discharge,
       share_other: form.shareOther.trim(),

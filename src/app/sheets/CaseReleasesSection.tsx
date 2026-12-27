@@ -3,7 +3,7 @@ import { ActivityIndicator, Alert, Switch, Text, TextInput, TouchableOpacity, Vi
 import {
   REDISCLOSURE_REMINDER,
   RELEASE_DISCLAIMER,
-  RELEASE_SCOPES,
+  RELEASE_SCOPES, PROGRAM_USES, type ProgramUse,
   canEditRelease,
   contactIsClient,
   emptyReleaseForm,
@@ -218,6 +218,7 @@ export function CaseReleasesSection({ caseId, contacts, partners, documents, onV
         <Text style={styles.touchLogNote}>{untilText(release)}</Text>
         <Text style={styles.touchLogNote}>May share: {scopeText(release)}</Text>
         <Text style={styles.touchLogNote}>Purpose: {release.purpose}</Text>
+        {release.scopes.assessment && <Text style={styles.touchLogNote}>Program sharing · {release.programUse ? PROGRAM_USES[release.programUse] : 'Not authorized in ReferralFit'}</Text>}
         {release.note ? <Text style={styles.touchLogNote}>Note: {release.note}</Text> : null}
         {release.documentId ? (
           <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Open the signed copy, ${release.documentLabel}`} onPress={() => onViewDocument(release.documentId as string)}>
@@ -307,7 +308,7 @@ export function CaseReleasesSection({ caseId, contacts, partners, documents, onV
         ) : null}
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 6 }}>
           <Text style={[styles.touchLogTitle, { flex: 1 }]}>The client signed this release</Text>
-          <Switch accessibilityLabel="The client signed this release" value={current.clientSigned} onValueChange={(clientSigned) => update({ clientSigned })} trackColor={{ true: COLORS.forest }} />
+          <Switch accessibilityLabel="The client signed this release" value={current.clientSigned} onValueChange={(clientSigned) => update({ clientSigned, programUse: undefined })} trackColor={{ true: COLORS.forest }} />
         </View>
         <Text style={[styles.caseSectionHint, { maxWidth: undefined }]}>The client's own release is what permits sharing the client's treatment information.</Text>
 
@@ -319,7 +320,7 @@ export function CaseReleasesSection({ caseId, contacts, partners, documents, onV
         </View>
         <Pill label="Selected treatment programs" active={current.recipientKind === 'other' && current.recipientName === 'Treatment programs selected by this practice'}
           onPress={() => update({recipientKind:'other',recipientListingId:'',recipientPartnerId:'',recipientName:'Treatment programs selected by this practice',
-            scopes:{...emptyReleaseForm(current.id, today).scopes, assessment:true}, purpose:'Evaluate clinical appropriateness and verify insurance benefits'})} />
+            scopes:{...emptyReleaseForm(current.id, today).scopes, assessment:true}, programUse: undefined, purpose:''})} />
         {current.recipientName === 'Treatment programs selected by this practice' && <Text style={styles.touchLogNote}>Use only when the signed client release explicitly covers this class and these purposes. Verify applicable requirements. Recording this entry does not obtain a signature.</Text>}
         {current.recipientKind === 'partner' ? (
           <>
@@ -379,12 +380,23 @@ export function CaseReleasesSection({ caseId, contacts, partners, documents, onV
               label={scope.label}
               icon={current.scopes[scope.key] ? 'checkmark' : undefined}
               active={current.scopes[scope.key]}
-              onPress={() => update({ scopes: { ...current.scopes, [scope.key]: !current.scopes[scope.key] } })}
+              onPress={() => update({ programUse: scope.key === 'assessment' ? undefined : current.programUse, scopes: { ...current.scopes, [scope.key]: !current.scopes[scope.key] } })}
             />
           ))}
         </View>
         <FormField label="OTHER (OPTIONAL)" value={current.shareOther} onChangeText={(shareOther) => update({ shareOther })} placeholder="Drug test results" />
         <FormField label="PURPOSE" value={current.purpose} onChangeText={(purpose) => update({ purpose })} placeholder="Coordinate care during treatment" />
+        {current.scopes.assessment && current.clientSigned && <>
+          <Text style={styles.fieldLabel}>PROGRAM SHARING</Text>
+          <Text style={styles.touchLogNote}>Check the signed document. Choose only the purposes it authorizes. Written notes alone do not enable sharing.</Text>
+          <View style={styles.cadenceRow}>
+            <Pill label="No sharing" active={!current.programUse} onPress={() => update({ programUse: undefined })} />
+            {(Object.keys(PROGRAM_USES) as ProgramUse[]).map((use) => (
+              <Pill key={use} label={PROGRAM_USES[use]} active={current.programUse === use}
+                onPress={() => update({ programUse: use })} />
+            ))}
+          </View>
+        </>}
         <FormField label="SIGNED ON (YYYY-MM-DD)" value={current.signedOn} onChangeText={(signedOn) => update({ signedOn })} placeholder={today} />
         <FormField label="EXPIRES ON (YYYY-MM-DD)" value={current.expiresOn} onChangeText={(expiresOn) => update({ expiresOn })} placeholder="Leave blank if it ends on an event" />
         <FormField label="OR ENDS WHEN (EVENT OR CONDITION)" value={current.expiresEvent} onChangeText={(expiresEvent) => update({ expiresEvent })} placeholder="Discharge from treatment" />

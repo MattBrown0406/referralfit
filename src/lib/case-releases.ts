@@ -21,7 +21,11 @@ function failure(error: unknown, status: number | undefined, fallback: string): 
 }
 
 export async function fetchCaseReleases(caseId: string): Promise<{ available: boolean; releases: CaseRelease[] }> {
-  const { data, error, status } = await supabase.rpc('list_case_releases', { p_case_id: caseId });
+  let result = await supabase.rpc('list_case_releases_with_use', { p_case_id: caseId });
+  if (result.error && isMissingReleaseSchema(result.error)) {
+    result = await supabase.rpc('list_case_releases', { p_case_id: caseId });
+  }
+  const { data, error, status } = result;
   if (error) {
     if (isMissingReleaseSchema(error)) return { available: false, releases: [] };
     throw failure(error, status, 'Releases could not be loaded.');

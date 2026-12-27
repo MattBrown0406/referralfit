@@ -4,6 +4,7 @@ import { supabase } from '../../lib/supabase';
 import { SECTIONS, sectionAnswerLines, type Answers } from '../../lib/assessment-schema';
 import type { FamilyAssessment } from '../../lib/family-assessment';
 import { COLORS } from '../theme';
+import { permittedUse, PROGRAM_USES } from '../../lib/case-release-rules';
 const purposes = {
   clinical: 'Evaluate clinical appropriateness',
   insurance: 'Verify insurance benefits',
@@ -16,6 +17,7 @@ type Destination = {
   release_id: string;
   release_updated: string;
   purpose: string;
+  program_use: Purpose;
   class_release: boolean;
   insurance_ready: boolean;
   consent_end: string;
@@ -123,8 +125,9 @@ export function ProgramSharing({ assessment: a }: { assessment: FamilyAssessment
                   {!!a.programPermissionText && <Text>{a.programPermissionText}</Text>}
                   {!status.programs.length && (
                     <Text>
-                      No eligible programs. Under case Releases, record the signed assessment release for the program or
-                      approved class. Use a treatment program with an active Admissions or Director account.
+                      No eligible programs. Under case Releases, record the signed release and select its authorized use
+                      for the program or approved class. Use a treatment program with an active Admissions or Director
+                      account.
                     </Text>
                   )}
                   {!dest ? (
@@ -139,6 +142,7 @@ export function ProgramSharing({ assessment: a }: { assessment: FamilyAssessment
                     <>
                       <Text style={s.label}>{dest.program}</Text>
                       <Text>Recorded release · {dest.purpose}</Text>
+                      <Text>Permitted use · {PROGRAM_USES[dest.program_use] || 'Review release'}</Text>
                       <Text>
                         Access lasts up to seven days, ending sooner if permission or the release ends. No card images,
                         separate contact section, budget, participant list or AI review will be shared. Check written
@@ -146,12 +150,12 @@ export function ProgramSharing({ assessment: a }: { assessment: FamilyAssessment
                       </Text>
                       {!dest.insurance_ready && (
                         <Text accessibilityRole="alert">
-                          Insurance verification requires the individual’s full legal name and valid date of birth. Only
-                          clinical evaluation is available for this assessment.
+                          Insurance verification requires the individual’s full legal name and valid date of birth.
+                          Review the assessment and release before continuing.
                         </Text>
                       )}
                       {(Object.keys(purposes) as Purpose[])
-                        .filter((k) => k === 'clinical' || dest.insurance_ready)
+                        .filter((k) => permittedUse(dest.program_use, k) && (k === 'clinical' || dest.insurance_ready))
                         .map((k) =>
                           button(
                             purposes[k],

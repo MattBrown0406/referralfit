@@ -1,6 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "git": { "deploymentEnabled": { "main": false, "feat/recovery-plan-sharing": false } },
+  "git": { "deploymentEnabled": { "main": false, "feat/placement-family-onboarding": false, "feat/recovery-plan-sharing": false } },
   "framework": "vite",
   "rewrites": [
     { "source": "/(.*)", "destination": "/index.html" }

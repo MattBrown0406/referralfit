@@ -8,6 +8,7 @@ import { requestProgress } from '../../lib/placement-requests';
 import { vobStatusLabel } from '../../lib/insurance';
 import { COLORS } from '../theme';
 import type { AppModel } from '../useAppModel';
+import { PlacementComparison } from './PlacementComparison';
 import { AppIcon } from './AppIcon';
 
 function useLatestIntake(id: string) {
@@ -144,8 +145,12 @@ export function CaseNextActions({ app, record }: { app: AppModel; record: CaseRe
             actions.push(['View request', open(() => app.openCaseAnswers(id, request.request.id))], schedule);
             break;
           }
-          detail = request.request.status === 'cancelled' ? 'Request canceled.'
-            : request.request.status === 'closed' ? 'Request closed.' : 'Response deadline passed.';
+          detail =
+            request.request.status === 'cancelled'
+              ? 'Request canceled.'
+              : request.request.status === 'closed'
+                ? 'Request closed.'
+                : 'Response deadline passed.';
         }
         actions.push([placement ? 'Review programs' : 'Find programs', programs[1]], refer);
         break;
@@ -215,6 +220,18 @@ export function CaseNextActions({ app, record }: { app: AppModel; record: CaseRe
         <Text style={s.body}>
           Benefits · {(pending ?? vobs[0]).programName} · {vobStatusLabel((pending ?? vobs[0]).status)}
         </Text>
+      )}
+      {submitted && !failed && (
+        <PlacementComparison
+          key={submitted.id + app.activeUserId}
+          assessment={submitted.id}
+          review={review}
+          refer={
+            needsIntake
+              ? (listing, program) => open(() => app.openAddCaseReferral(record, { listing, program }))()
+              : undefined
+          }
+        />
       )}
       {actions.map(([label, run], index) => (
         <TouchableOpacity key={label} accessibilityRole="button" onPress={run} style={[s.action, !index && s.main]}>

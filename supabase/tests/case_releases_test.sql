@@ -5,7 +5,7 @@
 -- This file is never pasted into production.
 
 BEGIN;
-SELECT plan(66);
+SELECT plan(69);
 
 -- Actors
 --   a1  owner of practice A          a2  member (staff) of practice A
@@ -179,7 +179,14 @@ SELECT lives_ok($$ SELECT public.save_case_release(pg_temp.rel(jsonb_build_objec
   'id', 'e7a30000-0000-0000-0000-0000000000e7', 'recipient_kind', 'listing', 'recipient_partner_id', NULL,
   'recipient_listing_id', 'e7300000-0000-0000-0000-0000000000e7', 'expires_on', NULL,
   'expires_event', 'Discharge from treatment', 'share_attendance', false, 'share_progress', false,
-  'share_assessment', true, 'signed_how', 'e_signature'))) $$, 'R3 (ends on an event) saved');
+  'share_assessment', true, 'program_use','clinical','signed_how', 'e_signature'))) $$, 'R3 (ends on an event) saved');
+SELECT is((SELECT item->>'program_use' FROM public.list_case_releases_with_use('e7500000-0000-0000-0000-0000000000e7') item
+           WHERE item->>'id'='e7a30000-0000-0000-0000-0000000000e7'),
+           'clinical','explicit purpose is retained by the release editor');
+SELECT throws_ok($$ SELECT public.save_case_release(pg_temp.rel('{"share_assessment":true,"client_signed":false,"program_use":"both"}')) $$,
+                 '22023','Check client signature and authorized assessment use','program access requires a signed client release');
+SELECT throws_ok($$ SELECT public.save_case_release(pg_temp.rel('{"share_assessment":false,"program_use":"insurance"}')) $$,
+                 '22023','Check client signature and authorized assessment use','program access requires the assessment scope');
 SELECT is((SELECT reminder_follow_up_id FROM public.case_releases WHERE id = 'e7a30000-0000-0000-0000-0000000000e7'),
           NULL::uuid, 'no reminder without an expiry date');
 SELECT is(public.case_release_active('e7500000-0000-0000-0000-0000000000e7', current_setting('test.org_c')::uuid, NULL, 'assessment'),
