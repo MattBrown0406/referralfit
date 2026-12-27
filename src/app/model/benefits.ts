@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert } from 'react-native';
 import { Partner } from '../../data';
 import { knownPartnerState } from '../../lib/matching';
@@ -10,7 +10,7 @@ import {
   EMPTY_VOB_COSTS,
   type PartnerPlanStatus,
   type VobRequest,
-  changedVobCostsPatch,
+  changedVobCostsPatch, currentVobs, policyRevision, openVerification, samePolicy,
   isVobAnswered,
   mergePlanCostsChanges,
   memberIdLast4,
@@ -48,7 +48,16 @@ export function useBenefitsState(sessionState: SessionStateModel) {
   // part of the offline copy: a case file opened without a connection shows
   // "needs a connection" on the Benefits card instead.
   const [benefitsByCase, setBenefitsByCase] = useState<Record<string, CaseBenefits | null>>({});
-  const [vobsByCase, setVobsByCase] = useState<Record<string, VobRequest[]>>({});
+  const [allVobsByCase, setVobsByCase] = useState<Record<string, VobRequest[]>>({});
+  const benefitsReads = useRef(new Map<string, number>());
+  function invalidateBenefitsRead(id: string) {
+    const n = (benefitsReads.current.get(id) ?? 0) + 1;
+    benefitsReads.current.set(id, n);
+    return n;
+  }
+  // All placement, cost, packet and readiness consumers see only the current policy.
+  const vobsByCase = useMemo(() => Object.fromEntries(Object.entries(allVobsByCase)
+    .map(([id, rows]) => [id, currentVobs(benefitsByCase[id], rows)] as const)), [benefitsByCase, allVobsByCase]);
   const [benefitsLoadedFor, setBenefitsLoadedFor] = useState<Record<string, 'remote' | 'unavailable'>>({});
   const [benefitsForm, setBenefitsForm] = useState<CaseBenefitsFormState | null>(null);
   const [vobForm, setVobForm] = useState<VobRequestFormState | null>(null);
@@ -87,15 +96,16 @@ export function useBenefitsState(sessionState: SessionStateModel) {
   async function loadCaseBenefits(caseId: string): Promise<void> {
     const userId = activeUserId;
     if (!userId) return;
+    const n = invalidateBenefitsRead(caseId);
     try {
       const file = await fetchCaseBenefits(caseId);
-      if (activeUserIdRef.current !== userId) return;
+      if (activeUserIdRef.current !== userId || benefitsReads.current.get(caseId) !== n) return;
       setBenefitsByCase((current) => ({ ...current, [caseId]: file.plan }));
       setVobsByCase((current) => ({ ...current, [caseId]: file.requests }));
       setBenefitCostsAvailable(file.costsAvailable);
       setBenefitsLoadedFor((current) => ({ ...current, [caseId]: 'remote' }));
     } catch {
-      if (activeUserIdRef.current !== userId) return;
+      if (activeUserIdRef.current !== userId || benefitsReads.current.get(caseId) !== n) return;
       setBenefitsLoadedFor((current) => ({ ...current, [caseId]: 'unavailable' }));
     }
   }
@@ -118,7 +128,7 @@ export function useBenefitsState(sessionState: SessionStateModel) {
   }
 
   return {
-    benefitsByCase, setBenefitsByCase, vobsByCase, setVobsByCase, benefitsLoadedFor, setBenefitsLoadedFor, benefitsForm, setBenefitsForm, vobForm,
+    allVobsByCase, invalidateBenefitsRead, benefitsByCase, setBenefitsByCase, vobsByCase, setVobsByCase, benefitsLoadedFor, setBenefitsLoadedFor, benefitsForm, setBenefitsForm, vobForm,
     setVobForm, vobRowLimit, setVobRowLimit, vobAnswerForm, setVobAnswerForm, vobSaving, setVobSaving, costDaysByCase, setCostDaysByCase,
     benefitCostsAvailable, setBenefitCostsAvailable, planStatuses, setPlanStatuses, directoryPlan, setDirectoryPlan, familyCostFor, loadCaseBenefits,
     loadPlanStatuses,
@@ -144,7 +154,7 @@ export function useBenefitActions(
   const { partners, referrals, referralMatches, touches, followUps, setFollowUps, scorecards } = networkState;
   const { cases, activeCaseId, activeCaseIdRef, setCaseEvents } = caseState;
   const {
-    benefitsByCase, setBenefitsByCase, vobsByCase, setVobsByCase, benefitsLoadedFor, benefitsForm, setBenefitsForm, setVobForm, vobAnswerForm,
+    allVobsByCase, invalidateBenefitsRead, benefitsByCase, setBenefitsByCase, vobsByCase, setVobsByCase, benefitsLoadedFor, benefitsForm, setBenefitsForm, setVobForm, vobAnswerForm,
     setVobAnswerForm, vobSaving, setVobSaving, benefitCostsAvailable, loadCaseBenefits, loadPlanStatuses,
   } = benefitsState;
   const { familyAssessmentCaseId, cardReadRef } = matchFormState;
@@ -279,6 +289,8 @@ export function useBenefitActions(
       ...costs,
       updatedAt: new Date().toISOString(),
     };
+    if (samePolicy(previousPlan, optimistic)) optimistic.planRevision = previousPlan?.planRevision;
+    invalidateBenefitsRead(record.id);
     setBenefitsByCase((current) => ({ ...current, [record.id]: optimistic }));
     setBenefitsForm(null);
     const eventId = makeId('e');
@@ -305,6 +317,7 @@ export function useBenefitActions(
         ...current,
         [record.id]: { ...optimistic, carrier: confirmed.carrier, planName: confirmed.planName, memberIdLast4: confirmed.memberIdLast4, subscriberRelationship: confirmed.subscriberRelationship, updatedAt: confirmed.occurredAt },
       }));
+      void loadCaseBenefits(record.id);
       if (confirmed.eventBody && activeCaseId === record.id) {
         applyCaseEvent({ id: eventId, caseId: record.id, kind: 'system', body: confirmed.eventBody, occurredAt: confirmed.occurredAt, actorId: activeUserId.toLowerCase() });
       }
@@ -317,7 +330,7 @@ export function useBenefitActions(
     const plan = benefitsByCase[record.id];
     const linked = referralMatches.find((item) => item.id === record.matchProfileId) || referralMatches.find((item) => item.caseId === record.id);
     if (plan?.carrier) void loadPlanStatuses(plan.carrier, linked?.state || 'ANY');
-    setVobForm({ caseId: record.id, partnerId, programName: '', note: '' });
+    setVobForm({ caseId: record.id, partnerId, planRevision: policyRevision(plan), programName: '', note: '' });
   }
 
   // Creates the request (status requested), the chase follow-up due the
@@ -341,13 +354,25 @@ export function useBenefitActions(
       Alert.alert('Which program?', 'Pick a partner or type the program name.');
       return;
     }
+    const revision = policyRevision(benefitsByCase[record.id]);
+    if (form.planRevision && form.planRevision !== revision) {
+      setVobForm(null);
+      Alert.alert('Plan changed', 'Review the current plan before requesting verification.');
+      return;
+    }
+    if (openVerification(vobsByCase[record.id] ?? [], partner?.id, programName)) {
+      Alert.alert('Already asked', 'This program has an open verification. Record its answer in Benefits.');
+      return;
+    }
     if (!mutationSlotAvailable('The VOB request')) return;
+    invalidateBenefitsRead(record.id);
     const now = new Date();
     const id = makeId('v');
     const followUpId = makeId('f');
     const eventId = makeId('e');
     const dueOn = nextBusinessDay(localDateStamp());
     const optimistic: VobRequest = {
+      planRevision: revision,
       id,
       caseId: record.id,
       partnerId: partner?.id,
@@ -374,7 +399,7 @@ export function useBenefitActions(
       status: 'open',
       assignedTo: activeUserId.toLowerCase(),
     };
-    const previousVobs = vobsByCase[record.id] || [];
+    const previousVobs = allVobsByCase[record.id] || [];
     const previousFollowUps = followUps;
     const nextFollowUps = [followUp, ...previousFollowUps];
     setVobsByCase((current) => ({ ...current, [record.id]: [optimistic, ...previousVobs] }));
@@ -388,8 +413,9 @@ export function useBenefitActions(
     void settleOptimisticWrite(
       async () => {
         saved = await requestVob({
-          id, caseId: record.id, partnerId: partner?.id, programName, note: optimistic.note, dueOn, followUpId, eventId,
+          id, planRevision: revision, caseId: record.id, partnerId: partner?.id, programName, note: optimistic.note, dueOn, followUpId, eventId,
         });
+        if (saved.id !== id) throw new Error('An existing verification is already open.');
       },
       { partners, referrals, referralMatches, touches, followUps: nextFollowUps, scorecards },
       { partners, referrals, referralMatches, touches, followUps: previousFollowUps, scorecards },
@@ -398,10 +424,17 @@ export function useBenefitActions(
         setFollowUps(previousFollowUps);
         setCaseEvents((current) => current.filter((item) => item.id !== eventId));
       },
-      'The VOB request',
+      'The VOB request', undefined, undefined,
+      { onRejected: () => {
+        void loadCaseBenefits(record.id);
+        if (!saved || saved.id === id) return false;
+        Alert.alert('Already asked', 'An open verification already exists. No duplicate reminder was created.');
+        return true;
+      } },
     ).then((ok) => {
       if (!ok || !saved) return;
       countUse('vob_requested');
+      void loadCaseBenefits(record.id);
       const confirmed = saved as Awaited<ReturnType<typeof requestVob>>;
       setVobsByCase((current) => ({
         ...current,
@@ -433,7 +466,7 @@ export function useBenefitActions(
         `Ask ${partner.organization} to verify benefits for ${record.title}? A reminder to check on it lands on your Today list the next business day.`,
         [
           { text: 'Cancel', style: 'cancel' },
-          { text: 'Request VOB', onPress: () => submitVobRequest({ caseId: targetCaseId, partnerId: partner.id, programName: '', note: '' }) },
+          { text: 'Request VOB', onPress: () => submitVobRequest({ caseId: targetCaseId, planRevision: policyRevision(benefitsByCase[targetCaseId]), partnerId: partner.id, programName: '', note: '' }) },
         ],
       );
     };
@@ -477,7 +510,7 @@ export function useBenefitActions(
   function saveVobAnswer(record: CaseRecord) {
     const form = vobAnswerForm;
     if (!form || vobSaving) return;
-    const current = (vobsByCase[record.id] || []).find((item) => item.id === form.requestId);
+    const current = (allVobsByCase[record.id] || []).find((item) => item.id === form.requestId);
     if (!current) return;
     const quotedParsed = parseWholeDollars(form.quoted);
     if (quotedParsed === undefined) {
@@ -503,7 +536,8 @@ export function useBenefitActions(
       ...(parsedCosts?.ok ? vobCostsFromRow({ ...vobCostsToPatch(current), ...changedVobCostsPatch(form.openedCosts, parsedCosts.value) }) : {}),
       answeredAt: isVobAnswered(form.status) ? (statusChanged || !current.answeredAt ? nowIso : current.answeredAt) : undefined,
     };
-    const previousVobs = vobsByCase[record.id] || [];
+    invalidateBenefitsRead(record.id);
+    const previousVobs = allVobsByCase[record.id] || [];
     const previousFollowUps = followUps;
     const nextFollowUps = statusChanged && isVobAnswered(form.status) && current.followUpId
       ? previousFollowUps.map((item) => item.id === current.followUpId && item.status === 'open' ? { ...item, status: 'done' as const, completedAt: nowIso } : item)

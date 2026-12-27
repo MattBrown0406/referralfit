@@ -4,7 +4,7 @@
 -- This file is never pasted into production.
 
 BEGIN;
-SELECT plan(56);
+SELECT plan(58);
 
 -- Actors
 --   u1  owner of practice P
@@ -196,6 +196,21 @@ SELECT is(
        'partner_id', 'e3000000-0000-0000-0000-00000000d100'))),
   '',
   'repeating the same request id is a no-op'
+);
+
+SELECT is(
+  (SELECT id FROM public.request_vob(jsonb_build_object(
+       'id', gen_random_uuid(), 'case_id', 'a9000000-0000-0000-0000-00000000d100',
+       'partner_id', 'e3000000-0000-0000-0000-00000000d100'))),
+  'c3000000-0000-0000-0000-00000000d100'::uuid,
+  'a new request id for the same partner and policy reuses the open request'
+);
+
+SELECT ok(
+  (SELECT r.plan_revision = b.plan_revision
+    FROM public.vob_requests r JOIN public.case_benefits b USING (org_id, case_id)
+    WHERE r.id='c3000000-0000-0000-0000-00000000d100'),
+  'verification is bound to the policy at request time'
 );
 
 SELECT is(

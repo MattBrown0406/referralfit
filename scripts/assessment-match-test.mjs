@@ -104,7 +104,8 @@ check('needs come from plain answers and are never MAT', () => {
     treatmentPreferences: 'Faith-based, with EMDR and a family program',
     primarySubstances: 'Fentanyl and alcohol',
   } });
-  assert.deepEqual(result.needs, ['Trauma', 'Dual diagnosis', 'Chronic pain', 'Chronic relapse', 'Faith based', 'EMDR', 'Family systems']);
+  assert.deepEqual(result.needs, ['Trauma', 'Dual diagnosis', 'Chronic pain', 'Faith based', 'EMDR', 'Family systems']);
+  assert.ok(result.toCheck.some((line) => /prior treatment/.test(line)));
   assert.ok(!result.needs.includes('MAT'));
   assert.ok(result.toCheck.some((line) => /MAT/.test(line)));
   // "suspected" trauma or one earlier program adds nothing.
@@ -172,7 +173,7 @@ check('the level is only the rated one', () => {
 check('the app wires it to the finished assessment and the Match form', () => {
   const app = readAppSource();
   assert.match(app, /onMatch=\{\(answers\) => startMatchFromAssessment\(record, answers\)\}/);
-  assert.match(app, /function startMatchFromAssessment\(record: CaseRecord, answers: Answers\)/);
+  assert.match(app, /function startMatchFromAssessment\(record: CaseRecord, answers: Answers, level\?: PlacementLevel\)/);
   assert.match(app, /setMatchFromAnswers\(null\);/);
   const sheet = read('src/lib/FamilyAssessmentSheet.tsx');
   assert.match(sheet, /See matches from these answers/);

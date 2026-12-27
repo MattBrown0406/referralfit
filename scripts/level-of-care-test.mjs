@@ -558,7 +558,7 @@ const fit = { networkStatus: 'In-network', verifyBenefits: false, requiredNeeds:
   const app = readAppSource();
   ok('the match memo still ranks through matching.ts alone', /const matches = useMemo\(\s*\(\) => rankPrograms\(draftMatchProfile, partners, scorecards, bedOptions\),\s*\[draftMatchProfile, partners, scorecards, bedOptions\],/.test(app));
   ok('"Find placement with this level" puts the chosen level on the match form (new or saved match)', (app.match(/if \(level\) setMatchType\(level\);/g) || []).length === 2 && /function startMatchForCase\(record: CaseRecord, level\?: PlacementLevel\)/.test(app));
-  ok('the existing find-placement flow is reused, never duplicated', /onFindPlacement=\{\(level\) => startMatchForCase\(record, level\)\}/.test(app) && (app.match(/function startMatchForCase\(/g) || []).length === 1);
+  ok('the existing find-placement flow is reused, never duplicated', /onFindPlacement=\{\(level\) => void findProgramsForCase\(record, level\)\}/.test(app) && (app.match(/function startMatchForCase\(/g) || []).length === 1);
 }
 
 // ─── (k) The match note and the timeline wording ────────────────────────────
@@ -677,7 +677,7 @@ function query(result, seen) {
   const wrapper = app.slice(app.indexOf('function LevelOfCareModal(app: AppModel, record: CaseRecord)'), app.indexOf('function CaseBenefitsModal(app: AppModel, record: CaseRecord)'));
   check('one native Modal around the sheet, at the case sheet\'s place', (wrapper.match(/<Modal\b/g) || []).length, 1);
   ok('the Modal\'s back asks before dropping answers', /onRequestClose=\{\(\) => assessmentBackRef\.current\(\)\}/.test(wrapper));
-  ok('the case file closes (it never presents) on "Find placement with this level"', /onFindPlacement=\{\(level\) => startMatchForCase\(record, level\)\}/.test(wrapper) && /if \(level\) setMatchType\(level\);\s*setTab\('match'\);\s*closeCase\(\);/.test(app));
+  ok('the case file closes (it never presents) on "Find placement with this level"', /onFindPlacement=\{\(level\) => void findProgramsForCase\(record, level\)\}/.test(wrapper) && /if \(level\) setMatchType\(level\);\s*setTab\('match'\);\s*closeCase\(\);/.test(app));
   const body = (name, end) => app.slice(app.indexOf(name), app.indexOf(end, app.indexOf(name)));
   ok('opening a case, closing it, or switching accounts drops the sheet',
     body('function openCase(caseId: string)', 'loadCaseList(userId)').includes('setAssessmentCaseId(null);')

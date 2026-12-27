@@ -1,3 +1,4 @@
+import { programPermission } from './program-permission';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import {
@@ -44,7 +45,7 @@ import { projectUrl, publishableKey, signedOutSupabase as supabase } from './sup
 // server refuses an older one (another tab or another family member saved
 // since), and the page then loads the newest answers instead of writing
 // over them. Answers that suggest danger show 911 and 988. The last step is
-// one consent, signed by checking a box and typing a full name. Once sent,
+// a required submission and separate optional program authorization, signed by checking a box and typing a full name. Once sent,
 // the link shows only "sent": never the answers again.
 
 const TOKEN_KEY = 'referralfit.familyAssessment.v1';
@@ -112,6 +113,7 @@ export default function FamilyAssessment() {
   const [cards, setCards] = useState({ front: false, back: false });
   const [uploading, setUploading] = useState<'' | Side>('');
   const [photoError, setPhotoError] = useState<Record<Side, string>>({ front: '', back: '' });
+  const [sharePrograms, setSharePrograms] = useState(false);
   const [agreed, setAgreed] = useState(false);
   const [signName, setSignName] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -129,6 +131,17 @@ export default function FamilyAssessment() {
   const unconfirmedRef = useRef<Answers[]>([]);
   const editsRef = useRef(0);
   const conflictsRef = useRef(0);
+  const consentContext = useRef('');
+  const refreshConsent = useCallback((next: Extract<AssessmentView, { status: 'open' }>, changed: boolean) => {
+    const context = JSON.stringify([token, next.practiceName, next.consentVersion, next.consentText, next.cardFront, next.cardBack]);
+    if (changed || context !== consentContext.current) {
+      consentContext.current = context;
+      conflictsRef.current += 1;
+      setSharePrograms(false);
+      setAgreed(false);
+      setSignName('');
+    }
+  }, [token]);
 
   // What is waiting to be saved; one save at a time, the newest answers last.
   const dirtyRef = useRef(false);
@@ -156,6 +169,7 @@ export default function FamilyAssessment() {
       if (keepPlace && next.status === 'open' && (editsRef.current !== edits || dirtyRef.current || savingRef.current)) return next;
       setView(next);
       if (next.status === 'open') {
+        refreshConsent(next, !keepPlace || !sameAnswers(answersRef.current, next.answers));
         answersRef.current = next.answers;
         baseRef.current = next.answers;
         revisionRef.current = next.revision;
@@ -176,7 +190,7 @@ export default function FamilyAssessment() {
       setLoad((current) => (current === 'ready' ? current : 'unreachable'));
       return null;
     }
-  }, [token]);
+  }, [token, refreshConsent]);
 
   useEffect(() => {
     // Keep the token out of history entries and screenshots of the address bar.
@@ -220,12 +234,13 @@ export default function FamilyAssessment() {
     setFlagAnswers(merged);
     setCards({ front: fresh.cardFront, back: fresh.cardBack });
     if (!sameAnswers(merged, fresh.answers)) dirtyRef.current = true;
+    setView(fresh);
+    refreshConsent(fresh, !own);
     if (!own) {
-      conflictsRef.current += 1;
       setNotice('Some answers were also changed in another tab or on another device. Both sets of changes are kept; please look this section over.');
     }
     return own ? 'own' : 'merged';
-  }, [token, fetchView]);
+  }, [token, fetchView, refreshConsent]);
 
   // Every save goes with keepalive (when small enough for it), so one made
   // as the page is hidden or closed still arrives after the page is gone.
@@ -366,6 +381,7 @@ export default function FamilyAssessment() {
 
   function goTo(next: number) {
     stepRef.current = next;
+    if (next !== CONSENT_STEP) { setSharePrograms(false); setAgreed(false); setSignName(''); }
     setStep(next);
     setProblem('');
     setNotice('');
@@ -438,13 +454,15 @@ export default function FamilyAssessment() {
     // them over before signing for them.
     if (conflictsRef.current !== conflicts) {
       setSubmitting(false);
-      setNotice('Some answers were changed on another device while you were signing. Please look them over, then sign again.');
+      setNotice('The assessment or consent terms changed while you were signing. Please review them and sign again.');
       return;
     }
     // Answers to questions that are now hidden are not kept.
     const final = pruneHidden(answersRef.current);
     try {
-      const { error } = await supabase.rpc('public_family_assessment_submit', {
+      const { error } = await supabase.rpc('public_family_assessment_submit_v2', {
+        p_program_permission: sharePrograms,
+        p_program_text: programPermission(open.practiceName,final.fullName),
         p_token: token,
         p_answers: final,
         p_agreed: true,
@@ -533,6 +551,7 @@ export default function FamilyAssessment() {
         <div className="card fa-noprint">
           <h2>Thank you. Your assessment was sent to {practice}.</h2>
           <p className="help">{practice} will read it and reach out to you. You can save a copy for your records now: after you leave this page, the link no longer shows your answers.</p>
+          <p>Program sharing {sharePrograms ? 'approved for 90 days, subject to release verification' : 'not approved'}. No program received your assessment at submission.</p>
           <CrisisLine />
           <button type="button" onClick={() => window.print()}>Print or save a copy</button>
         </div>
@@ -549,6 +568,7 @@ export default function FamilyAssessment() {
               </div>
             );
           })}
+          <div className="fa-copy-section"><h3>Optional program sharing · {sharePrograms ? 'Approved' : 'Not approved'}</h3><p>{programPermission(practice,submitted.answers.fullName)}</p></div>
           {open ? <div className="fa-copy-section"><h3>Consent</h3><p className="fa-consent">{open.consentText}</p></div> : null}
         </section>
       </main>
@@ -637,11 +657,20 @@ export default function FamilyAssessment() {
           <p className="help">Please read this, then check the box and type your full name to sign and send your assessment to {practice}.</p>
           <p className="fa-consent">{openView.consentText}</p>
           <label className="fa-check">
-            <input type="checkbox" checked={agreed} onChange={(event) => { setAgreed(event.target.checked); setProblem(''); }} />
+            <input type="checkbox" disabled={submitting} checked={agreed} onChange={(event) => { setAgreed(event.target.checked); setProblem(''); }} />
             <span>I have read this and I agree.</span>
           </label>
+          <fieldset disabled={submitting}>
+            <legend>Sharing with treatment programs (optional)</legend>
+            <p id="fa-program-terms">{programPermission(practice,answers.fullName)}</p>
+            <label className="fa-check"><input type="checkbox" aria-describedby="fa-program-terms" checked={sharePrograms}
+              onChange={event=>setSharePrograms(event.target.checked)} />
+              <span>I approve sharing for these two purposes. My signature below also applies to this choice.</span>
+            </label>
+            <p className="fa-muted">Leave this unchecked to send only to {practice}. Nothing is sent to a program automatically.</p>
+          </fieldset>
           <label htmlFor="fa-sign">Your full name (electronic signature)</label>
-          <input id="fa-sign" value={signName} onChange={(event) => { setSignName(event.target.value); setProblem(''); }} autoComplete="name" maxLength={120} />
+          <input id="fa-sign" disabled={submitting} value={signName} onChange={(event) => { setSignName(event.target.value); setProblem(''); }} autoComplete="name" maxLength={120} />
           <p className="fa-muted">Date: {new Date().toLocaleDateString([], { month: 'long', day: 'numeric', year: 'numeric' })}</p>
           {problem ? <p className="fa-problem" role="alert">{problem}</p> : null}
           <div className="fa-nav">

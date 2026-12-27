@@ -59,7 +59,8 @@ export function VobRequestModal(app: AppModel, record: CaseRecord) {
                   <TouchableOpacity
                     key={item.partnerId}
                     accessibilityRole="button"
-                    accessibilityState={{ selected }}
+                    disabled={!!open}
+                    accessibilityState={{ selected, disabled: !!open }}
                     onPress={() => setVobForm((current) => (current ? { ...current, partnerId: selected ? null : item.partnerId, programName: '' } : current))}
                     style={[styles.caseNextStepRow, index === shownSuggestions.length - 1 && { borderBottomWidth: 0 }]}
                   >

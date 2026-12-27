@@ -16,9 +16,9 @@ export function OutcomeCaptureModal({ app }: { app: AppModel }) {
     partners, referrals, outcomeFollowUp, outcomeAnswer, setOutcomeAnswer, outcomeAdmittedOn, setOutcomeAdmittedOn, outcomeStars, setOutcomeStars,
     outcomeNote, setOutcomeNote, outcomeStatus, setOutcomeStatus, closeOutcomeSheet, saveOutcome, outcomeNotYet,
   } = app;
-  if (!outcomeFollowUp) return null;
-  const referral = referrals.find((item) => item.id === outcomeFollowUp.referralId);
-  const checkIn = outcomeFollowUp.kind === 'check_in';
+  if (!outcomeFollowUp && !app.directAdmissionId) return null;
+  const referral = referrals.find((item) => item.id === (outcomeFollowUp?.referralId ?? app.directAdmissionId));
+  const checkIn = outcomeFollowUp?.kind === 'check_in';
   if (checkIn) {
     const partnerName = partners.find((item) => item.id === (referral?.partnerId || outcomeFollowUp.partnerId))?.organization;
     const intro = [referral?.clientLabel, partnerName ? `at ${partnerName}` : '', referral?.admittedOn ? `· admitted ${shortDate(referral.admittedOn)}` : '']
@@ -69,7 +69,7 @@ export function OutcomeCaptureModal({ app }: { app: AppModel }) {
     );
   }
   // Which program this answer is about: a family can have two referrals out.
-  const admitProgram = partners.find((item) => item.id === (referral?.partnerId || outcomeFollowUp.partnerId))?.organization;
+  const admitProgram = partners.find((item) => item.id === (referral?.partnerId || outcomeFollowUp?.partnerId))?.organization;
   const upcomingCheckIns = outcomeAnswer === 'yes' ? checkInSchedule(outcomeAdmittedOn || localDateStamp(), utcDateStamp()) : [];
   return (
     <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={closeOutcomeSheet}>
@@ -83,7 +83,7 @@ export function OutcomeCaptureModal({ app }: { app: AppModel }) {
           </View>
           <ScrollView contentContainerStyle={styles.formContent} keyboardShouldPersistTaps="handled">
             <Text style={styles.formIntro}>
-              {admitCheckTitle(outcomeFollowUp.title, admitProgram)}{referral ? ` — ${referral.clientLabel}` : ''}
+              {admitCheckTitle(outcomeFollowUp?.title || 'Check in — did they admit?', admitProgram)}{referral ? ` — ${referral.clientLabel}` : ''}
             </Text>
             <Text style={styles.fieldLabel}>{admitProgram ? `DID THEY ADMIT AT ${admitProgram.toUpperCase()}?` : 'DID THEY ADMIT?'}</Text>
             <View style={styles.segmented}>
@@ -94,10 +94,10 @@ export function OutcomeCaptureModal({ app }: { app: AppModel }) {
                 </TouchableOpacity>
               ))}
             </View>
-            <TouchableOpacity onPress={outcomeNotYet} style={styles.outcomeNotYet}>
+            {outcomeFollowUp && <TouchableOpacity onPress={outcomeNotYet} style={styles.outcomeNotYet}>
               <AppIcon name="time-outline" size={15} color={COLORS.blue} />
               <Text style={styles.outcomeNotYetText}>Not yet — snooze this check-in 4 days</Text>
-            </TouchableOpacity>
+            </TouchableOpacity>}
 
             {outcomeAnswer === 'yes' ? (
               <>

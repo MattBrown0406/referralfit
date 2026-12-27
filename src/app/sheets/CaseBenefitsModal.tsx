@@ -39,6 +39,7 @@ export function CaseBenefitsModal(app: AppModel, record: CaseRecord) {
           </View>
           {/* Its own scroll view (the key): it shares one native sheet with the case file, and without a key it would open scrolled to wherever the case file was. */}
           <ScrollView key="case-benefits" contentContainerStyle={styles.formContent} keyboardShouldPersistTaps="handled">
+            <Text style={styles.formIntro}>Changing the carrier, plan, member or subscriber moves prior verifications to history. Check the cost amounts for the new plan before saving.</Text>
             <Text style={styles.formIntro}>Just enough to ask a program for a VOB{benefitCostsAvailable ? ', and the plan’s numbers for an estimate of what the family would pay' : ''}. Only the last four of the member id are kept; no date of birth, no SSN. Keep the card photo under Documents.</Text>
             {benefitsForm.fromCard ? (
               <View style={styles.cardReadNotice} accessibilityRole="summary">

@@ -1,4 +1,6 @@
+import { ProgramSharing } from '../app/components/ProgramSharing';
 import { AssessmentReview } from '../app/components/AssessmentReview';
+import { FamilyStarter } from '../app/components/FamilyStarter';
 // The family assessment on a case (docs/FAMILY_ASSESSMENT.md): send the
 // family a private link in the practice's name (ReferralFit emails it, or
 // the practitioner texts it), see where it stands, and once it is finished,
@@ -74,6 +76,7 @@ const COLORS = {
 };
 
 type Props = {
+  allowStarter?: boolean;
   caseId: string;
   userId: string;
   /** The case's primary contact, to send to. */
@@ -98,7 +101,7 @@ type Props = {
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-export default function FamilyAssessmentSheet({ caseId, userId, recipient, onClose, onRateLevel, onMatch, planCarrier, rated, caseNames, carriers, benefitsBlock, onCardRead }: Props) {
+export default function FamilyAssessmentSheet({ allowStarter, caseId, userId, recipient, onClose, onRateLevel, onMatch, planCarrier, rated, caseNames, carriers, benefitsBlock, onCardRead }: Props) {
   const [practiceName, setPracticeName] = useState('Your practice');
   const [list, setList] = useState<FamilyAssessment[] | null>(null);
   const [loadError, setLoadError] = useState('');
@@ -107,7 +110,7 @@ export default function FamilyAssessmentSheet({ caseId, userId, recipient, onClo
   const [busy, setBusy] = useState<'' | 'email' | 'share' | 'stop' | 'delete' | 'ai' | 'card'>('');
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   // `ready`: the links were asked for (so "cannot be shown" never flashes while they load).
-  const [photos, setPhotos] = useState<{ front: string | null; back: string | null; ready?: boolean }>({ front: null, back: null });
+  const [loadedPhotos, setPhotos] = useState<{ assessmentId?: string; front: string | null; back: string | null; ready?: boolean }>({ front: null, back: null });
   const [openSection, setOpenSection] = useState<string | null>(null);
   const [showConsent, setShowConsent] = useState(false);
   const [hasKey, setHasKey] = useState(false);
@@ -121,7 +124,7 @@ export default function FamilyAssessmentSheet({ caseId, userId, recipient, onClo
   const mountedRef = useRef(true);
   // One action at a time, even with two quick taps before a re-render.
   const busyRef = useRef(false);
-  useEffect(() => () => { mountedRef.current = false; }, []);
+  useEffect(() => { mountedRef.current = true; return () => { mountedRef.current = false; }; }, []);
 
   const load = useCallback(async () => {
     try {
@@ -155,11 +158,13 @@ export default function FamilyAssessmentSheet({ caseId, userId, recipient, onClo
   // Only on the newest assessment: an old stopped or expired one is history, not "reach out today".
   const earlyAlerts = current && current.id === newest?.id && !finished && current.status !== 'revoked' && Object.keys(current.answers).length ? assessmentAlerts(current) : [];
 
+  const photos = finished && loadedPhotos.assessmentId === finished.id
+    ? loadedPhotos : { front: null, back: null, ready: false };
   // Card photos: short-lived links, fetched when a finished assessment has them.
   useEffect(() => {
     if (!finished || (!finished.cardFront && !finished.cardBack)) { setPhotos({ front: null, back: null }); return; }
     let active = true;
-    void cardPhotoUrls(finished).then((urls) => { if (active) setPhotos({ ...urls, ready: true }); });
+    void cardPhotoUrls(finished).then((urls) => { if (active) setPhotos({ ...urls, assessmentId: finished.id, ready: true }); });
     return () => { active = false; };
   }, [finished]);
 
@@ -512,6 +517,11 @@ export default function FamilyAssessmentSheet({ caseId, userId, recipient, onClo
                   <Text style={styles.hint}>Nothing is saved until you save the match. You check every field first.</Text>
                 </View>
               ) : null}
+
+              {!loadError && <ProgramSharing key={'program'+userId+finished.id} assessment={finished} />}
+              {allowStarter && !loadError && finished.id === newest?.id && (
+                <FamilyStarter hasKey={hasKey} key={userId + finished.id} assessment={finished} userId={userId} />
+              )}
 
               {builtBrief ? (
                 <View style={styles.card}>

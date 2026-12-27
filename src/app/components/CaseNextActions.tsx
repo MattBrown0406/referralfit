@@ -4,6 +4,7 @@ import { benefitsNext, caseNext } from '../../lib/case-next';
 import type { CaseRecord } from '../../lib/cases';
 import { assessmentAlerts, currentAssessment, statusLine, type FamilyAssessment } from '../../lib/family-assessment';
 import { listFamilyAssessments } from '../../lib/family-assessment-api';
+import { requestProgress } from '../../lib/placement-requests';
 import { vobStatusLabel } from '../../lib/insurance';
 import { COLORS } from '../theme';
 import type { AppModel } from '../useAppModel';
@@ -54,17 +55,16 @@ export function CaseNextActions({ app, record }: { app: AppModel; record: CaseRe
   const outbound = app.referrals.filter((r) => r.direction === 'Outbound' && r.caseId === id);
   const referral = placement?.referral ?? outbound.find((r) => r.admitted == null) ?? outbound[0];
   const submitted = intake?.status === 'submitted' ? intake : null;
+  const request = app.placementAvailable ? placement?.request : null;
+  const progress = request && request.request.status !== 'cancelled' ? requestProgress(request, new Date()) : null;
   const step = caseNext({
     status: record.status,
     intake: intake ?? null,
     assessedAt: rating?.assessedAt,
     matched: !!placement,
-    comparing: !!(app.placementAvailable && placement?.request),
+    comparing: !!progress?.answered,
     referred: !!referral && referral.admitted == null,
-    admitted:
-      !!placement?.admitted ||
-      outbound.some((r) => r.admitted === true || (r.admitted == null && r.outcome === 'Placed')) ||
-      (referral?.admitted == null && referral?.outcome === 'Placed'),
+    admitted: !!placement?.admitted || outbound.some((r) => r.admitted === true),
     declined: referral?.admitted === false,
     now: Date.now(),
   });
@@ -80,7 +80,10 @@ export function CaseNextActions({ app, record }: { app: AppModel; record: CaseRe
   const schedule: Action = ['Schedule follow-up', open(() => app.openCaseNextStep(record))];
   const programs: Action = [
     'Find programs',
-    open(() => app.startMatchForCase(record, placement ? undefined : rating?.chosenLevel)),
+    open(() => {
+      if (submitted && !placement) void app.findProgramsForCase(record, rating?.chosenLevel, submitted.id);
+      else app.startMatchForCase(record, placement ? undefined : rating?.chosenLevel);
+    }),
   ];
   const refer: Action = ['Record referral', open(() => app.openAddCaseReferral(record))];
   const actions: Action[] = [];
@@ -92,7 +95,9 @@ export function CaseNextActions({ app, record }: { app: AppModel; record: CaseRe
     void app.loadCaseBenefits(id);
   };
   const checkStatus = failed || intake === undefined;
-  if (checkStatus) {
+  if (step === 'ended') return null;
+  const needsIntake = !['placed', 'aftercare', 'admission', 'rematch'].includes(step);
+  if (checkStatus && needsIntake) {
     title = failed ? 'Could not confirm intake status' : 'Checking clinical intake…';
     actions.push(['Open family assessment', review]);
   } else {
@@ -132,14 +137,24 @@ export function CaseNextActions({ app, record }: { app: AppModel; record: CaseRe
       case 'match':
       case 'rematch':
         title = step === 'rematch' ? 'Revisit placement options' : 'Review the shortlist and refer';
+        if (step === 'match' && request) {
+          if (progress?.accepting) {
+            title = 'Waiting for program responses';
+            detail = progress.label;
+            actions.push(['View request', open(() => app.openCaseAnswers(id, request.request.id))], schedule);
+            break;
+          }
+          detail = request.request.status === 'cancelled' ? 'Request canceled.'
+            : request.request.status === 'closed' ? 'Request closed.' : 'Response deadline passed.';
+        }
         actions.push([placement ? 'Review programs' : 'Find programs', programs[1]], refer);
         break;
       case 'admission':
         title = 'Confirm admission';
         detail = 'Check the arrival plan with the program and record the outcome.';
         actions.push(
-          referral?.caseId === id
-            ? ['Review referral', open(() => app.openEditCaseReferral(record, referral))]
+          referral && (referral.caseId === id || placement?.referral?.id === referral.id)
+            ? ['Record admission outcome', open(() => app.openAdmissionOutcome(referral))]
             : ['Review program match', programs[1]],
           schedule,
         );
@@ -149,8 +164,6 @@ export function CaseNextActions({ app, record }: { app: AppModel; record: CaseRe
         title = step === 'placed' ? 'Plan the discharge follow-up' : 'Check aftercare progress';
         actions.push(schedule, ['Contact the family', open(() => app.openOutreachForCase(record, 'case'))]);
         break;
-      case 'ended':
-        return null;
     }
   }
   const vobs = [...(app.vobsByCase[id] ?? [])].sort((a, b) => b.requestedAt.localeCompare(a.requestedAt));
@@ -196,6 +209,7 @@ export function CaseNextActions({ app, record }: { app: AppModel; record: CaseRe
       <Text accessibilityRole="header" style={s.title}>
         {title}
       </Text>
+      {failed && !needsIntake && <Text style={s.body}>Could not confirm intake status. Refresh to retry.</Text>}
       {!!detail && <Text style={s.body}>{detail}</Text>}
       {showInsurance && benefit !== 'load' && vobs.length > 0 && (
         <Text style={s.body}>

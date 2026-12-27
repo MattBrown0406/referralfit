@@ -467,3 +467,7 @@ verify_jwt = false
 # Checks the caller with Supabase Auth before using the program connection.
 [functions.kipu]
 verify_jwt = false
+
+# Verifies the user via Auth and reads the current assessment under caller RLS.
+[functions.family-starter]
+verify_jwt = false

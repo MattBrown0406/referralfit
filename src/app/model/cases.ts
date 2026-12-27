@@ -1234,7 +1234,7 @@ export function useCaseEdits(
     if (casePaymentForm) setCasePaymentForm(null);
   }, [canSeeMoney, showBusinessDashboard, casePaymentForm, setShowBusinessDashboard, setCasePaymentForm]);
   const sheetOpenNow = Boolean(
-    selectedPartner || showAddPartner || showAddReferral || touchPartner || packetTarget || outcomeFollowUp
+    selectedPartner || showAddPartner || showAddReferral || touchPartner || packetTarget || outcomeFollowUp || referralState.directAdmissionId
     || activeCaseId || showNewCase || showNewLead || showOrgProfile || (showBusinessDashboard && canSeeMoney) || showGlobalDirectory || showPartnerImport || showDayReview || showMatchExplanation
     || showWorkspace || doneCard || nextStepCard || snoozeCard || showQuickAdd || contactPick || todayQuickNote
     || outreach || rejectedList || welcomeVisible || notifPrePromptVisible || sharedCaseId

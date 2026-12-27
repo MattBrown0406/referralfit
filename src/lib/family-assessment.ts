@@ -45,6 +45,7 @@ export type FamilyAssessment = {
   consentName: string;
   consentVersion: string;
   consentText: string;
+  programPermissionText?: string;
   consentAt: string;
   createdAt: string;
   emailedAt: string;
@@ -87,6 +88,7 @@ export function assessmentFromRow(value: unknown): FamilyAssessment | null {
     consentName: str(row.consent_name),
     consentVersion: str(row.consent_version),
     consentText: str(row.consent_text),
+    programPermissionText: str(row.program_permission_text),
     consentAt: str(row.consent_at),
     createdAt: str(row.created_at),
     emailedAt: str(row.emailed_at),

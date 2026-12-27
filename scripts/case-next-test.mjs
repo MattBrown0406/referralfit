@@ -19,6 +19,7 @@ function load(name) {
 load('assessment-schema');
 const { reviewFacts } = load('assessment-review');
 const { caseNext, benefitsNext } = load('case-next');
+const { validTopics, suggestedTopics } = load('family-starter');
 const base = { status: 'inquiry', now: Date.parse('2026-12-01'), intake: null };
 const sent = { status: 'sent', expiresAt: '2026-12-05' };
 const returned = { status: 'submitted', submittedAt: '2026-12-02' };
@@ -72,8 +73,13 @@ assert.doesNotMatch(facts, /SECRET|Medicaid/);
 assert.match(facts, /Alcohol/);
 assert.match(facts, /Divided/);
 assert.match(facts, /safety concern/);
+assert.deepEqual(Object.keys(suggestedTopics(raw)), ['alignment', 'continuity','communication','expectations','discharge','personal','accountability']);
 assert.deepEqual(reviewFacts({ contactEmail: 'SECRET' }), []);
-console.log('Case guidance and structured intake privacy passed.');
+assert.ok(validTopics(['money', 'boundaries']));
+for (const value of [[], ['money', 'money'], ['constructor'], ['__proto__'], ['private'], [null]])
+  assert.ok(!validTopics(value));
+assert.ok(!validTopics(['home'], ['money']));
+console.log('Case guidance, structured intake privacy and starter selection passed.');
 
 // Exercise the actual review buttons without a network or a saved API key.
 const reviewSource = readFileSync(new URL('../src/app/components/AssessmentReview.tsx', import.meta.url), 'utf8');
@@ -160,4 +166,9 @@ assert.doesNotMatch(render().text, /SECRET/);
 render().press('Discard review');
 assert.doesNotMatch(render().text, /initialFeature/);
 assert.doesNotMatch(render().text, /Questions for the treatment team/);
-console.log('AI preview, permission, missing key, double tap, retry and discard passed.');
+raw.substancesUsed = Array.from({length: 121}, () => ({substance: 'Alcohol'}));
+render().press('Review assessment');
+assert.match(render().text, /exceed the AI review limit/);
+assert.doesNotMatch(render().text, /Run AI review/);
+assert.equal(calls.length, 2);
+console.log('AI preview, permission, missing key, double tap, retry, oversize block and discard passed.');

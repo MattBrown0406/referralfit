@@ -23,7 +23,7 @@ function fail(error: unknown, fallback: string): never {
   throw new AssessmentError(describeError(error, fallback));
 }
 
-export async function listFamilyAssessments(caseId: string, limit: 1 | 10 = 10): Promise<FamilyAssessment[]> {
+export async function listFamilyAssessments(caseId: string, limit: 1 | 10 | 'latest-full' = 10): Promise<FamilyAssessment[]> {
   const { data, error } = await supabase
     .from('family_assessments')
     .select(limit === 1
@@ -31,7 +31,7 @@ export async function listFamilyAssessments(caseId: string, limit: 1 | 10 = 10):
       : '*')
     .eq('case_id', caseId)
     .order('created_at', { ascending: false })
-    .limit(limit);
+    .limit(limit === 'latest-full' ? 1 : limit);
   if (error) fail(error, 'The family assessment could not be loaded.');
   // The top card only needs status and the inputs to the existing alert rules.
   const list = (data || []).map(row => {

@@ -4,6 +4,7 @@ import type { Session } from '@supabase/supabase-js';
 import Credentials from './Credentials';
 import PlacementRequests from './PlacementRequests';
 import Discharges from './Discharges';
+import ProgramInbox from './ProgramInbox';
 import ProgramReferrals from './ProgramReferrals';
 import Staff from './Staff';
 import { supabase } from './supabase';
@@ -833,6 +834,7 @@ export default function App() {
               onOwnAccessChanged={() => void loadListing()}
             />
           ) : null}
+          {can(access, 'clients') && session && <ProgramInbox key={session.user.id + listing.id} />}
           {can(access, 'clients') ? <PlacementRequests onNotice={setNotice} onError={setError} /> : null}
           {can(access, 'clients') ? <Discharges onNotice={setNotice} onError={setError} /> : null}
           {can(access, 'clients') ? (

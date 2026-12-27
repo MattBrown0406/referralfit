@@ -197,8 +197,9 @@ export function matchFromAssessment(input: AssessmentMatchInput): AssessmentMatc
     addNeed('Dual diagnosis', yes(answers.psychiatricHistory) ? 'psychiatric diagnoses or hospital stays' : 'signs of depression, anxiety or a mood disorder');
   }
   if (yes(answers.chronicPain)) addNeed('Chronic pain', 'chronic pain');
-  const programs = Array.isArray(answers.treatmentHistory) ? answers.treatmentHistory.filter((row) => row && typeof row === 'object') : [];
-  if (programs.length >= 2) addNeed('Chronic relapse', `${programs.length} programs before`);
+  const programs = Array.isArray(answers.treatmentHistory) ? answers.treatmentHistory.filter((row) =>
+    row && typeof row === 'object' && Object.values(row).some((v) => typeof v === 'string' && v.trim())) : [];
+  if (programs.length >= 2) toCheck.push('Review the prior treatment history with the family before adding any relapse-related preference.');
   for (const rule of PREFERENCE_NEEDS) {
     if (wanted.some((clause) => rule.pattern.test(clause))) addNeed(rule.need, 'the family’s treatment preferences');
   }

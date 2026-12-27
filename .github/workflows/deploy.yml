@@ -24,9 +24,11 @@ concurrency:
 
 jobs:
   deploy:
+    # Temporary integration release hold. Keep Quality running on main.
     if: >-
+      false && (
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
-      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main')
+      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main'))
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     # The repository secrets are named DEPLOY_TOKEN (a Supabase access token)
@@ -38,6 +40,7 @@ jobs:
       PROJECT_REF: ovfafffvcpaahktvlsdm
       FUNCTIONS: >-
           ai-assist
+          family-starter
           practice-calendar
           kipu
           day-review

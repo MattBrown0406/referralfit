@@ -67,7 +67,7 @@ export function CaseDetailModal({ app }: { app: AppModel }) {
     setLevelOfCareSeed, activeUserId, refreshBusiness, refreshAfterServerChange, caseAssessments, activeCase,
     notePendingCaseField, flushPendingCaseFields, caseFieldResets, closeCase,
     openBenefitsEditor, openVobRequest, openVobAnswer, changeCaseStatus, selectCasePaymentStatus, removeCaseContact, openOutreachForCase,
-    contactAction, addTimelineEntry, pickCaseDocument, viewCaseDocument, removeCaseDocument, startMatchForCase, teamWorkspace, pickCaseAssignee,
+    contactAction, addTimelineEntry, pickCaseDocument, viewCaseDocument, removeCaseDocument, findProgramsForCase, teamWorkspace, pickCaseAssignee,
     pickFollowUpAssignee, followUpAssigneeLabel, timelineMetaLine, openCaseNextStep, sampleIdx, partnerById, realPartners,
   } = app;
   const { canSeeMoney } = app;
@@ -369,7 +369,7 @@ export function CaseDetailModal({ app }: { app: AppModel }) {
               entry={caseAssessments.entryFor(record.id)}
               nameFor={(userId) => (userId && userId === activeUserId.toLowerCase() ? 'you' : memberDisplayName(members, userId))}
               onStart={() => { flushPendingCaseFields(); setLevelOfCareSeed(null); setAssessmentCaseId(record.id); }}
-              onFindPlacement={(level) => startMatchForCase(record, level)}
+              onFindPlacement={(level) => void findProgramsForCase(record, level)}
             />
 
             {/* Family assessment: a private, branded intake link for the family (src/lib/FamilyAssessmentSheet.tsx) */}
@@ -471,8 +471,16 @@ export function CaseDetailModal({ app }: { app: AppModel }) {
                       </TouchableOpacity>
                     );
                   }) : loaded === 'remote' ? (
-                    <Text style={styles.caseEmptyNote}>No VOB requested yet. One tap asks a program and puts a reminder on Today for the next business day.</Text>
+                    <Text style={styles.caseEmptyNote}>No verification for the current plan. One tap asks a program and puts a reminder on Today for the next business day.</Text>
                   ) : null}
+                  {(app.allVobsByCase[record.id] ?? []).filter((v) => !requests.includes(v)).map((v) => (
+                    <TouchableOpacity key={v.id} accessibilityRole="button" onPress={() => openVobAnswer(v)} style={styles.caseNextStepRow}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.touchLogTitle}>History · {v.programName}</Text>
+                        <Text style={styles.touchLogNote}>Previous or unknown policy · {shortDate(localDayOf(v.requestedAt))} · {vobStatusLabel(v.status)}. Verify separately for the current plan.</Text>
+                      </View>
+                    </TouchableOpacity>
+                  ))}
                   {loaded === 'remote' ? (
                     <FamilyCostPanel
                       plan={plan}

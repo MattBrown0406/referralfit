@@ -1,3 +1,5 @@
+import { assessmentReviewJob, reviewSystem } from './assessment_review.ts';
+import { familyStarterJob } from './family_starter.ts';
 // ai-assist: small AI helps for practitioners who added their own Anthropic
 // key, each one checked before it reaches the app:
 //
@@ -29,7 +31,6 @@
 //     excerpts and insurance card photos may contain private details.
 //   * neither the input nor the result is logged or stored here.
 
-import { assessmentReviewJob, reviewSystem } from './assessment_review.ts';
 import { documentationJob, documentationSystem } from './documentation.ts';
 import { conferenceJob, conferenceSystem } from './conferences.ts';
 import Anthropic from 'npm:@anthropic-ai/sdk@1.1.0';
@@ -82,8 +83,12 @@ type Action = {
 };
 
 const ACTIONS: Record<string, Action> = {
-  // The optional review uses the existing documentation quota.
   assessment_review: { kind: 'documentation', maxTokens: 4800, system: reviewSystem, parse: assessmentReviewJob },
+  family_starter: {
+    // Shares the existing documentation budget, with the same membership and quota checks.
+    kind: 'documentation', maxTokens: 1800, parse: familyStarterJob,
+    system: 'Compose an ordered family recovery plan using the supplied topic IDs. For each relevant topic give a professional one concrete coaching question and one observable milestone in under 250 characters. Cover preparation, family alignment, boundaries, enabling, finances, treatment participation, discharge and personal recovery when supported. Use each ID at most once. Do not diagnose, make clinical decisions, recommend confrontation or claim facts beyond these indicators. No names.',
+  },
   documentation: { kind: 'documentation', system: documentationSystem, maxTokens: 6500, parse: documentationJob },
   conferences: { kind: 'conferences', system: conferenceSystem, maxTokens: 5400, parse: conferenceJob },
   explain_matches: {

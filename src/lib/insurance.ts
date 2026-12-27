@@ -75,6 +75,7 @@ export const EMPTY_NETWORK_BENEFITS: NetworkBenefits = {
 };
 
 export type CaseBenefits = {
+  planRevision?: string;
   caseId: string;
   carrier: string;
   planName: string;
@@ -87,6 +88,7 @@ export type CaseBenefits = {
 };
 
 export type VobRequest = {
+  planRevision?: string;
   id: string;
   caseId: string;
   partnerId?: string;
@@ -107,6 +109,29 @@ export type VobRequest = {
   precertRequired: boolean | null; // pre-authorization needed? null = not known
   followUpId?: string;
 };
+
+// A request made before a policy is added must never confirm that future policy.
+export const NO_PLAN_REVISION = '00000000-0000-0000-0000-000000000000';
+
+export function policyRevision(plan: CaseBenefits | null | undefined) {
+  return plan === null ? NO_PLAN_REVISION : plan?.planRevision;
+}
+
+export function currentVobs(plan: CaseBenefits | null | undefined, requests: VobRequest[]) {
+  const revision = policyRevision(plan);
+  return revision ? requests.filter((request) => request.planRevision === revision) : [];
+}
+
+export function samePolicy(previous: CaseBenefits | null, next: CaseBenefits) {
+  return !!previous && (['carrier', 'planName', 'memberIdLast4', 'subscriberRelationship'] as const)
+    .every((key) => previous[key].trim().toLowerCase() === next[key].trim().toLowerCase());
+}
+
+export function openVerification(requests: VobRequest[], partnerId: string | undefined, name: string) {
+  return requests.find((v) => !isVobAnswered(v.status) && (partnerId
+    ? v.partnerId === partnerId
+    : !v.partnerId && v.programName.trim().toLowerCase() === name.trim().toLowerCase()));
+}
 
 /** The plan's cost sharing as one value (what save_case_benefits stores alongside the plan). */
 export type PlanCosts = Pick<CaseBenefits, 'inNetwork' | 'outOfNetwork' | 'oonBenefits'>;

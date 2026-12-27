@@ -960,6 +960,7 @@ export async function takeCase(caseId: string, eventId: string): Promise<CaseAss
 // cost sharing and each answer's daily rates (family-cost.ts).
 
 type CaseBenefitsRow = {
+  plan_revision?: string;
   case_id: string;
   carrier: string | null;
   plan_name: string | null;
@@ -969,6 +970,7 @@ type CaseBenefitsRow = {
 } & Partial<Record<(typeof PLAN_COST_COLUMNS)[number], number | boolean | null>>;
 
 type VobRequestRow = {
+  plan_revision?: string | null;
   id: string;
   case_id: string;
   partner_id: string | null;
@@ -986,6 +988,7 @@ type VobRequestRow = {
 
 function mapBenefitsRow(row: CaseBenefitsRow): CaseBenefits {
   return {
+    planRevision: row.plan_revision,
     caseId: row.case_id,
     carrier: row.carrier || '',
     planName: row.plan_name || '',
@@ -998,6 +1001,7 @@ function mapBenefitsRow(row: CaseBenefitsRow): CaseBenefits {
 
 function mapVobRow(row: VobRequestRow): VobRequest {
   return {
+    planRevision: row.plan_revision ?? undefined,
     id: row.id,
     caseId: row.case_id,
     partnerId: row.partner_id || undefined,
@@ -1029,22 +1033,32 @@ const VOB_COST_SELECT = 'allowed_daily_rate, billed_daily_rate, copay_per_day, p
 
 export async function fetchCaseBenefits(caseId: string): Promise<CaseBenefitsFile> {
   return withStableCaseAccount(async (_userId, orgId) => {
-    const read = (withCosts: boolean) => Promise.all([
-      withCosts
-        ? fetchAllPages<CaseBenefitsRow>((from, to) => supabase.from('case_benefits').select(`${PLAN_COLUMNS}, ${PLAN_COST_SELECT}`).eq('org_id', orgId).eq('case_id', caseId).order('case_id').range(from, to))
+    const read = (withCosts: boolean, withRevision = false) => Promise.all([
+      withRevision
+        ? fetchAllPages<CaseBenefitsRow>((from, to) => supabase.from('case_benefits').select(`${PLAN_COLUMNS}, ${PLAN_COST_SELECT}, plan_revision`).eq('org_id', orgId).eq('case_id', caseId).order('case_id').range(from, to))
+        : withCosts
+          ? fetchAllPages<CaseBenefitsRow>((from, to) => supabase.from('case_benefits').select(`${PLAN_COLUMNS}, ${PLAN_COST_SELECT}`).eq('org_id', orgId).eq('case_id', caseId).order('case_id').range(from, to))
         : fetchAllPages<CaseBenefitsRow>((from, to) => supabase.from('case_benefits').select(PLAN_COLUMNS).eq('org_id', orgId).eq('case_id', caseId).order('case_id').range(from, to)),
-      withCosts
-        ? fetchAllPages<VobRequestRow>((from, to) => supabase.from('vob_requests').select(`${VOB_COLUMNS}, ${VOB_COST_SELECT}`).eq('org_id', orgId).eq('case_id', caseId).order('requested_at', { ascending: false }).order('id').range(from, to))
+      withRevision
+        ? fetchAllPages<VobRequestRow>((from, to) => supabase.from('vob_requests').select(`${VOB_COLUMNS}, ${VOB_COST_SELECT}, plan_revision`).eq('org_id', orgId).eq('case_id', caseId).order('requested_at', { ascending: false }).order('id').range(from, to))
+        : withCosts
+          ? fetchAllPages<VobRequestRow>((from, to) => supabase.from('vob_requests').select(`${VOB_COLUMNS}, ${VOB_COST_SELECT}`).eq('org_id', orgId).eq('case_id', caseId).order('requested_at', { ascending: false }).order('id').range(from, to))
         : fetchAllPages<VobRequestRow>((from, to) => supabase.from('vob_requests').select(VOB_COLUMNS).eq('org_id', orgId).eq('case_id', caseId).order('requested_at', { ascending: false }).order('id').range(from, to)),
     ]);
     let costsAvailable = true;
     let rows: [CaseBenefitsRow[], VobRequestRow[]];
     try {
-      rows = await read(true);
+      rows = await read(true, true);
     } catch (error) {
       if (errorCode(error) !== '42703') throw error;
-      costsAvailable = false;
-      rows = await read(false);
+      // An older server cannot establish which policy a VOB belongs to.
+      try {
+        rows = await read(true);
+      } catch (legacyError) {
+        if (errorCode(legacyError) !== '42703') throw legacyError;
+        costsAvailable = false;
+        rows = await read(false);
+      }
     }
     const [planRows, requestRows] = rows;
     return {
@@ -1096,6 +1110,7 @@ export async function saveCaseBenefits(caseId: string, eventId: string, patch: C
 }
 
 export type VobRequestInput = {
+  planRevision?: string;
   id: string;
   caseId: string;
   partnerId?: string;
@@ -1120,6 +1135,7 @@ export async function requestVob(input: VobRequestInput): Promise<RequestedVob> 
   return withStableCaseAccount(async () => {
     const { data, error, status } = await supabase.rpc('request_vob', {
       p_request: {
+        plan_revision: input.planRevision,
         id: input.id,
         case_id: input.caseId,
         partner_id: input.partnerId ?? null,

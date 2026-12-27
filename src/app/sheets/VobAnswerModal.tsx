@@ -14,7 +14,7 @@ export function VobAnswerModal(app: AppModel, record: CaseRecord) {
   const { vobsByCase, vobAnswerForm, setVobAnswerForm, vobSaving, benefitCostsAvailable, saveVobAnswer } = app;
   if (!vobAnswerForm) return null;
   const close = () => setVobAnswerForm(null);
-  const request = (vobsByCase[record.id] || []).find((item) => item.id === vobAnswerForm.requestId);
+  const request = (app.allVobsByCase[record.id] || []).find((item) => item.id === vobAnswerForm.requestId);
   if (!request) return null;
   return (
     <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={close}>
@@ -28,6 +28,7 @@ export function VobAnswerModal(app: AppModel, record: CaseRecord) {
           </View>
           {/* Its own scroll view (the key): it shares one native sheet with the case file, and without a key it would open scrolled to wherever the case file was. */}
           <ScrollView key="case-vob-answer" contentContainerStyle={styles.formContent} keyboardShouldPersistTaps="handled">
+            {!vobsByCase[record.id]?.includes(request) && <Text style={styles.formIntro}>Historical request. This answer will stay separate from current coverage.</Text>}
             <Text style={styles.formIntro}>{request.programName}, asked {shortDate(localDayOf(request.requestedAt))}. What did they say?</Text>
             <Text style={styles.fieldLabel}>STATUS</Text>
             <View style={[styles.wrapPills, { marginBottom: 14 }]}>
