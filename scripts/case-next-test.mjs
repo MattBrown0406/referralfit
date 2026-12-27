@@ -73,7 +73,7 @@ assert.doesNotMatch(facts, /SECRET|Medicaid/);
 assert.match(facts, /Alcohol/);
 assert.match(facts, /Divided/);
 assert.match(facts, /safety concern/);
-assert.deepEqual(Object.keys(suggestedTopics(raw)), ['alignment', 'continuity']);
+assert.deepEqual(Object.keys(suggestedTopics(raw)), ['alignment', 'continuity','communication','expectations','discharge','personal','accountability']);
 assert.deepEqual(reviewFacts({ contactEmail: 'SECRET' }), []);
 assert.ok(validTopics(['money', 'boundaries']));
 for (const value of [[], ['money', 'money'], ['constructor'], ['__proto__'], ['private'], [null]])

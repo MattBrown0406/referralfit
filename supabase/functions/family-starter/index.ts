@@ -1,4 +1,5 @@
-// Manual, one-way transfer. The case, identity, assessment and reason for each selection never leave this project.
+// Manual draft transfer and separately authorized progress counts. Case details stay local.
+import { progress } from './progress.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2.110.8';
 import { checkedTopics } from '../ai-assist/family_starter.ts';
 
@@ -34,6 +35,10 @@ Deno.serve(async (req) => {
     if (!user.data.user || user.error) return reply(401);
     if (Number(req.headers.get('content-length')) > 2048) return reply(413);
     const input = await req.json();
+    if (input?.progress) {
+      const data = await progress(client, user.data.user.id, input, target, secret);
+      return Response.json(data, { headers });
+    }
     const topics = checkedTopics(input?.topics);
     if (
       !topics.length ||

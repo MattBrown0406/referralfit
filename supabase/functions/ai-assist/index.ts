@@ -87,7 +87,7 @@ const ACTIONS: Record<string, Action> = {
   family_starter: {
     // Shares the existing documentation budget, with the same membership and quota checks.
     kind: 'documentation', maxTokens: 1800, parse: familyStarterJob,
-    system: 'Prioritize one to three of the supplied family support topics for professional review. Start with daily living stability and caregiver support when relevant, then practical agreements. Use each topic once. Never infer a diagnosis, safety assessment, level of care or placement.',
+    system: 'Compose an ordered family recovery plan using the supplied topic IDs. For each relevant topic give a professional one concrete coaching question and one observable milestone in under 250 characters. Cover preparation, family alignment, boundaries, enabling, finances, treatment participation, discharge and personal recovery when supported. Use each ID at most once. Do not diagnose, make clinical decisions, recommend confrontation or claim facts beyond these indicators. No names.',
   },
   documentation: { kind: 'documentation', system: documentationSystem, maxTokens: 6500, parse: documentationJob },
   conferences: { kind: 'conferences', system: conferenceSystem, maxTokens: 5400, parse: conferenceJob },

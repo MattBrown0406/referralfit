@@ -1,3 +1,4 @@
+import { ProgramSharing } from '../app/components/ProgramSharing';
 import { AssessmentReview } from '../app/components/AssessmentReview';
 import { FamilyStarter } from '../app/components/FamilyStarter';
 // The family assessment on a case (docs/FAMILY_ASSESSMENT.md): send the
@@ -515,6 +516,7 @@ export default function FamilyAssessmentSheet({ allowStarter, caseId, userId, re
                 </View>
               ) : null}
 
+              {!loadError && <ProgramSharing key={'program'+userId+finished.id} assessment={finished} />}
               {allowStarter && !loadError && finished.id === newest?.id && (
                 <FamilyStarter hasKey={hasKey} key={userId + finished.id} assessment={finished} userId={userId} />
               )}

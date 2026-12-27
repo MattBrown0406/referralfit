@@ -34,23 +34,29 @@ Verification records are tied to the policy revision at request time. Changing c
 4. Check each intervention preparation prompt and placement question against its cited answer and the complete assessment. The reference check confirms an answer exists. A professional must verify accuracy and make the final decision. The review cannot rate the case, assign a program, verify benefits or create tasks.
 5. Discard the review or leave the assessment to clear it. A successful review increments the existing AI usage count. The new actions share the documentation quota. A failed request leaves manual tools available.
 
+See [program sharing](PROGRAM_SHARING.md) for separate family permission, release verification and the program portal.
+
 ## Enable in stages
 
 These are release dependencies for an approved release. Local builds and tests require no deployment.
 
-1. The updated ReferralFit client uses the `20261227120000_policy_verification.sql` migration and updated `ai-assist` function. Standalone guidance and assessment review work independently of FamilyBridge. Apply the verification migration before updating clients. Older clients lack the policy filter, so include an upgrade plan for staff who use benefits tools.
-2. For optional transfers, first apply FamilyBridge's `20270101000000_referralfit_starter.sql` migration and deploy its `referralfit-starter` function. Use the same dedicated, randomly generated `STARTER_TRANSFER_SECRET` on both servers. Use at least 32 random bytes encoded as hex. Never use a project key or ship this secret to clients.
+1. The updated ReferralFit client uses the `20261227120000_policy_verification.sql` migration and updated `ai-assist` function. The program and progress features add `20261227140000_program_consent.sql` then `20261227150000_progress_connections.sql` in that order. Standalone guidance and assessment review work independently of FamilyBridge. Apply the verification migration before updating clients. Older clients lack the policy filter, so include an upgrade plan for staff who use benefits tools.
+2. For optional transfers, first apply FamilyBridge's `20270101000000_referralfit_starter.sql` and `20270101010000_plan_progress.sql` migrations and deploy its `referralfit-starter` function. Use the same dedicated, randomly generated `STARTER_TRANSFER_SECRET` on both servers. Use at least 32 random bytes encoded as hex. Never use a project key or ship this secret to clients.
 3. On the ReferralFit server only, set `FAMILYBRIDGE_STARTER_URL` to `https://<familybridge-project-ref>.supabase.co/functions/v1/referralfit-starter`. Deploy `family-starter` with the repository configuration. Build the FamilyBridge client. Missing server configuration disables transfers.
 4. Test with fictional information in isolated environments before enabling real use. Confirm the organization has reviewed permissions, data handling and the AI provider arrangement. Removing the transfer secret stops new transfers. Clear outstanding codes or drafts in FamilyBridge.
 
 ## Try a handoff
 
-In FamilyBridge open an existing connected family's **Tasks → Open ReferralFit draft → Create transfer code**. In ReferralFit open the latest returned assessment and choose **Open FamilyBridge handoff**. Review the proposed topics. Optional AI ranking sends only candidate topic IDs to Anthropic when there is more than one candidate. It cannot select tasks for you.
+In FamilyBridge open an existing connected family's **Tasks → Open ReferralFit draft → Create transfer code**. In ReferralFit open the latest returned assessment and choose **Open FamilyBridge handoff**. Review the proposed topics. The optional AI draft sends only candidate topic IDs to Anthropic and returns a prioritized plan with professional coaching prompts. Manually choose the tasks in review order.
 
 Select tasks, confirm the same family in both apps, paste the one-use code within ten minutes, confirm permission and send. Only the version, code and selected topic IDs cross projects. There is no cross-project identity match. The code determines the destination. Do not share it outside this workflow.
 
-Check for the draft in FamilyBridge before retrying an uncertain delivery. Choose a task, edit it, confirm the recipient and due date, then use the existing assignment control. No family is created automatically. No clinical answers, AI text or case updates are synchronized.
+Check for the draft in FamilyBridge before retrying an uncertain delivery. Choose a task, edit it, confirm the recipient and due date, then use the existing assignment control. No family is created automatically. Clinical answers and AI text stay out of the transfer.
+
+## Optional progress
+
+In FamilyBridge use **Check progress sharing** and confirm documented permission. In ReferralFit choose **Review FamilyBridge progress** and enter the separate ten-minute code. Verify the matching case and permission, then connect. Refresh on demand for up to 30 days. Counts include all tasks created by the approving professional for that family since permission was requested, including tasks unrelated to the draft. Only total, completed and overdue counts and timestamps return. Either app can disconnect. Stop sharing in FamilyBridge if a disconnect cannot be confirmed. No background polling occurs.
 
 ## Verification
 
-Run `npm run quality` and `deno test --node-modules-dir=none supabase/functions/ai-assist`. Check new, waiting, returned and rated cases with and without a key. Confirm no AI calls until authorized, no automatic handoff, and no access to a prior user's review. Test an offline request and a rejected code. Confirm a repeated transfer cannot create another draft.
+With both repositories beside each other and `@electric-sql/pglite` 0.6.4 available, run `node scripts/audit-handoff.mjs` for a synthetic two-database test. Run `npm run quality` and `deno test --node-modules-dir=none supabase/functions/ai-assist`. Check new, waiting, returned and rated cases with and without a key. Confirm no AI calls until authorized, no automatic handoff, and no access to a prior user's review. Test an offline request and a rejected code. Confirm a repeated transfer cannot create another draft.

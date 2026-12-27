@@ -9,6 +9,7 @@ process.chdir(resolve(import.meta.dirname, '../..'));
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
 let db = new PGlite();
+const rfDb = new PGlite();
 try {
   await db.exec(`create role anon; create role authenticated; create role service_role;
 create schema auth;
@@ -16,6 +17,10 @@ create function auth.uid() returns uuid language sql stable as $$ select current
 create table auth.users(id uuid);create table organizations(id uuid,name text,kind text);create table families(id uuid,name text);create table family_links(id uuid primary key, family_id uuid default gen_random_uuid(), org_id uuid, kind text default 'ongoing',status text default 'active',expires_at timestamptz, connected_at timestamptz default now(),scopes jsonb default '{"plan":true}');
 create table org_staff(name text,role text,id uuid primary key, org_id uuid, user_id uuid,status text default 'active');`);
   await db.exec(fs.readFileSync('FamilyBridge/supabase/migrations/20270101000000_referralfit_starter.sql', 'utf8'));
+  await db.exec(
+    'create table care_tasks(family_id uuid,org_id uuid,created_by_staff_id uuid,created_at timestamptz default now(),done_at timestamptz,due_day date,title text)',
+  );
+  await db.exec(fs.readFileSync('FamilyBridge/supabase/migrations/20270101010000_plan_progress.sql', 'utf8'));
   await db.exec(fs.readFileSync('FamilyBridge/supabase/tests/starter/referralfit.test.sql', 'utf8'));
   const env = {
     STARTER_TRANSFER_SECRET: 'a'.repeat(48),
@@ -31,11 +36,66 @@ insert into family_links(id,org_id) values('${id}','${org}');
 insert into org_staff(id,org_id,user_id) values('${staff}','${org}','${u}');`);
   let code = (await db.query("select public.family_starter($1,'issue')->>'code' code", [id])).rows[0].code;
   const caseId = crypto.randomUUID();
-  let record = { id: caseId, status: 'inquiry', is_sample: false },
+  const rfUser = crypto.randomUUID(),
+    rfOrg = crypto.randomUUID();
+  await rfDb.exec(`
+    create role anon; create role authenticated; create role service_role;
+    create schema auth; create schema rf_exchange;
+    create table auth.users(id uuid primary key);
+    create table orgs(id uuid primary key);
+    create table cases(id uuid primary key,org_id uuid,status text,is_sample boolean default false);
+    insert into auth.users values('${rfUser}');insert into orgs values('${rfOrg}');
+    insert into cases values('${caseId}','${rfOrg}','engaged',false);
+  `);
+  await rfDb.exec(fs.readFileSync('referralfit/supabase/migrations/20261227150000_progress_connections.sql', 'utf8'));
+  function connection() {
+    let where,
+      remove = false;
+    return {
+      select() {
+        return this;
+      },
+      match(w) {
+        where = w;
+        return this;
+      },
+      delete() {
+        remove = true;
+        return this;
+      },
+      async maybeSingle() {
+        return {
+          data: (
+            await rfDb.query(
+              'select transfer_key,expires from rf_progress_connections where case_id=$1 and org_id=$2 and owner_id=$3',
+              [where.case_id, where.org_id, where.owner_id],
+            )
+          ).rows[0],
+        };
+      },
+      async insert(v) {
+        await rfDb.query(
+          'insert into rf_progress_connections(case_id,owner_id,org_id,transfer_key,expires) values($1,$2,$3,$4,$5)',
+          [v.case_id, v.owner_id, v.org_id, v.transfer_key, v.expires],
+        );
+        return {};
+      },
+      async eq(field, key) {
+        assert.ok(remove && field === 'transfer_key');
+        await rfDb.query(
+          'delete from rf_progress_connections where case_id=$1 and org_id=$2 and owner_id=$3 and transfer_key=$4',
+          [where.case_id, where.org_id, where.owner_id, key],
+        );
+        return {};
+      },
+    };
+  }
+  let record = { id: caseId, org_id: rfOrg, status: 'inquiry', is_sample: false },
     latest = { id: assessmentId, status: 'submitted', case_id: caseId };
   let rf = {
-    auth: { getUser: async (token) => ({ data: { user: token === 'ok' ? {} : null } }) },
+    auth: { getUser: async (token) => ({ data: { user: token === 'ok' ? { id: rfUser } : null } }) },
     from: (name) => {
+      if (name === 'rf_progress_connections') return connection();
       let r = name === 'cases' ? record : latest;
       return {
         select() {
@@ -59,6 +119,11 @@ insert into org_staff(id,org_id,user_id) values('${staff}','${org}','${u}');`);
   };
   let fb = {
     rpc: async (name, params) => {
+      if (name === 'exchange_rf_progress')
+        return {
+          data: (await db.query('select exchange_rf_progress($1,$2) result', [params.p_action, params.p_token])).rows[0]
+            .result,
+        };
       assert.equal(name, 'receive_family_starter');
       return {
         data: (await db.query('select receive_family_starter($1,$2) result', [params.p_code, params.p_topics])).rows[0]
@@ -262,6 +327,7 @@ insert into org_staff(id,org_id,user_id) values('${staff}','${org}','${u}');`);
       },
     },
     {
+      '../../lib/ContentSafety': { SafetyMenu: 'menu' },
       '../../lib/usage': {},
       '../../lib/outreach-api': {},
       '../../lib/ai-assist-api': {},
@@ -298,7 +364,7 @@ insert into org_staff(id,org_id,user_id) values('${staff}','${org}','${u}');`);
   await sync();
   const issued = provider.nodes().find((n) => n.type === 'text' && /^[a-f0-9]{32}$/.test(n.children[0])).children[0];
   transfer.press('Open FamilyBridge handoff');
-  assert.ok(!JSON.stringify(transfer.nodes()).includes('Prioritize topics with AI'));
+  assert.ok(!JSON.stringify(transfer.nodes()).includes('Draft family recovery plan with AI'));
   transfer.press('Agree on what financial');
   transfer
     .nodes()
@@ -328,9 +394,109 @@ insert into org_staff(id,org_id,user_id) values('${staff}','${org}','${u}');`);
   console.log(
     'Manual UI transfer without an AI key passed. Permission reset, one send, review, fill and clear verified.',
   );
+  let counted = 0;
+  const ai = mount(
+    'referralfit/src/app/components/FamilyStarter.tsx',
+    'FamilyStarter',
+    {
+      hasKey: true,
+      userId: u,
+      assessment: { id: assessmentId, caseId, answers: { contactName: 'PRIVATE', familyEnabling: 'yes' } },
+    },
+    {
+      '../../lib/ContentSafety': { SafetyMenu: 'menu' },
+      '../../lib/usage': {
+        countUse(event) {
+          assert.equal(event, 'ai_draft');
+          counted++;
+        },
+      },
+      '../../lib/outreach-api': { getAnthropicKey: async () => 'synthetic' },
+      '../../lib/ai-assist-api': {
+        invokeAssist: async (action, payload) => {
+          assert.equal(action, 'family_starter');
+          assert.deepEqual(payload, { candidates: ['boundaries', 'enabling', 'accountability'] });
+          return { steps: [{ topic: 'boundaries', coaching: 'Question.' }] };
+        },
+      },
+      '../../lib/family-assessment': { assessmentAlerts: () => [] },
+      '../theme': { COLORS: {} },
+      '../../lib/supabase': { supabase: {} },
+    },
+  );
+  ai.press('Open FamilyBridge handoff');
+  assert.equal(counted, 0);
+  ai.press('Draft family recovery plan with AI');
+  await sync();
+  assert.equal(counted, 1);
+  assert.match(JSON.stringify(ai.nodes()), /Question/);
+  assert.ok(ai.find('Send draft').disabled);
+  ai.press('Discard AI suggestions');
+  assert.doesNotMatch(JSON.stringify(ai.nodes()), /Question/);
+  const planCode = (await db.query("select family_starter($1,'issue')->>'code' code", [id])).rows[0].code;
+  const topics = ['enabling', 'preparation', 'discharge', 'personal', 'accountability'];
+  assert.equal(await call({ code: planCode, topics }), 200);
+  const plan = (await db.query("select family_starter($1,'read') result", [id])).rows[0].result;
+  const removed = (await db.query("select dismiss_rf_task($1,'preparation',$2) result", [id, plan.expires])).rows[0]
+    .result;
+  assert.deepEqual(
+    removed.topics,
+    topics.filter((t) => t !== 'preparation'),
+  );
+  console.log('Optional AI review, usage, manual selection, discard, new topics and draft editing passed.');
+  const issue = async (authorized = true) =>
+    (await db.query("select manage_rf_progress($1,'issue',$2) result", [id, authorized])).rows[0].result.code;
+  await assert.rejects(issue(false));
+  const ask = async (progress, code, authorized = true) => {
+    const res = await send(
+      new Request('https://sender.local', {
+        method: 'POST',
+        headers: { authorization: 'Bearer ok' },
+        body: JSON.stringify({ caseId, progress, code, authorized }),
+      }),
+    );
+    const value = await res.json();
+    assert.ok(!JSON.stringify(value).includes('PRIVATE'));
+    assert.ok(!value.key);
+    return { value, status: res.status };
+  };
+  const grant = await issue();
+  assert.equal((await ask('pair', grant, false)).status, 503);
+  assert.equal((await ask('pair', grant)).value.connected, true);
+  assert.equal((await db.query("select exchange_rf_progress('pair',$1) v", [grant])).rows[0].v, null);
+  assert.deepEqual(Object.keys(payloads.at(-1)).sort(), ['progress', 'token', 'version']);
+  const addTask = (member, done, due) =>
+    db.query(
+      "insert into care_tasks(family_id,org_id,created_by_staff_id,title,done_at,due_day) select family_id,org_id,$2,'PRIVATE',$3,current_date+$4::int from family_links where id=$1",
+      [id, member, done, due],
+    );
+  await addTask(staff, null, -1);
+  await addTask(staff, new Date(), -1);
+  await addTask(crypto.randomUUID(), null, -2);
+  let summary = (await ask('read')).value;
+  assert.deepEqual([summary.total, summary.completed, summary.overdue], [2, 1, 1]);
+  assert.deepEqual(Object.keys(summary).sort(), ['asOf', 'completed', 'connected', 'expires', 'overdue', 'total']);
+  await db.exec('update care_tasks set done_at=now()');
+  assert.equal((await ask('read')).value.completed, 2);
+  await db.query("select manage_rf_progress($1,'stop',false)", [id]);
+  assert.equal((await ask('read')).value.connected, false);
+  assert.ok((await ask('pair', await issue())).value.connected);
+  assert.equal((await ask('stop')).value.connected, false);
+  assert.equal((await db.query('select count(*) n from fb_starter.progress')).rows[0].n, 0);
+  assert.ok((await ask('pair', await issue())).value.connected);
+  await db.exec("update family_links set scopes='{}'");
+  assert.equal((await ask('read')).value.connected, false);
+  await db.exec(`update family_links set scopes='{"plan":true}'`);
+  assert.ok((await ask('pair', await issue())).value.connected);
+  await rfDb.exec("update cases set status='closed'");
+  assert.equal((await rfDb.query('select count(*) n from rf_progress_connections')).rows[0].n, 0);
+  console.log(
+    'Separate databases passed: permission, pairing, replay, private counts, updates, revocation on both sides, scope changes and closed cases.',
+  );
 } catch (e) {
   console.log(e.stack, e.where, e.detail);
   process.exitCode = 1;
 } finally {
+  await rfDb.close();
   await db.close();
 }

@@ -1,6 +1,21 @@
 import { AssistOutputError, AssistRequestError, record } from './common.ts';
 
-export const topics = ['alignment', 'boundaries', 'money', 'support', 'home', 'conversation', 'continuity'];
+export const topics = [
+  'alignment',
+  'boundaries',
+  'money',
+  'support',
+  'home',
+  'conversation',
+  'continuity',
+  'enabling',
+  'communication',
+  'preparation',
+  'expectations',
+  'discharge',
+  'personal',
+  'accountability',
+];
 
 export function checkedTopics(value: unknown, allowed = topics): string[] {
   if (
@@ -17,19 +32,35 @@ export function checkedTopics(value: unknown, allowed = topics): string[] {
 export function familyStarterJob(body: unknown) {
   const candidates = checkedTopics(record(body).candidates);
   if (!candidates.length) throw new AssistRequestError('Select assessment topics first.');
+  const suggestions = {
+    type: 'array',
+    items: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['topic', 'coaching'],
+      properties: { topic: { type: 'string', enum: candidates }, coaching: { type: 'string' } },
+    },
+  };
   return {
-    prompt: 'Assessment topics available for discussion: ' + candidates.join(', '),
+    prompt: 'Compose the plan from these structured indicators only: ' + candidates.join(', '),
     schema: {
       type: 'object',
       additionalProperties: false,
-      required: ['priorities'],
-      properties: { priorities: { type: 'array', items: { type: 'string', enum: candidates } } },
+      required: ['steps'],
+      properties: { steps: suggestions },
     },
     check(raw: string) {
-      const priorities = checkedTopics(record(JSON.parse(raw)).priorities, candidates);
-      if (!priorities.length || priorities.length > 3)
+      const steps = record(JSON.parse(raw)).steps;
+      if (
+        !Array.isArray(steps) ||
+        !checkedTopics(
+          steps.map((s) => record(s).topic),
+          candidates,
+        ).length ||
+        steps.some((s) => typeof s.coaching !== 'string' || !s.coaching.trim() || s.coaching.length > 350)
+      )
         throw new AssistOutputError('Review the suggested topics manually.');
-      return { priorities };
+      return { steps: steps.map((s) => ({ topic: s.topic, coaching: s.coaching.trim() })) };
     },
   };
 }

@@ -20,7 +20,10 @@ Deno.test('Review requires two complete groups and valid references', () => {
 });
 Deno.test('Starter review accepts only a subset of fixed topics', () => {
   const job = familyStarterJob({ candidates: ['boundaries', 'support'] });
-  if (job.check('{"priorities":["support"]}').priorities[0] !== 'support') throw Error();
-  rejects(() => job.check('{"priorities":["money"]}'));
+  const check = (topic:string,coaching:string) => job.check(JSON.stringify({steps:[{topic,coaching}]}));
+  if (check('support','Choose a check-in.').steps[0].topic !== 'support') throw Error();
+  rejects(() => check('money','Unknown'));
+  rejects(() => check('support',''));
+  rejects(() => check('support','x'.repeat(351)));
   for (const value of [[], ['unknown'], ['support', 'support'], [null]]) if (checkedTopics(value).length) throw Error();
 });

@@ -1,21 +1,19 @@
 # The family assessment
 
-**Status: built 2026-11-08 on branch feat/day-review (ships with the next
-build).** Practices first; programs later (Matt, 2026-11-08).
+See [program sharing](PROGRAM_SHARING.md) for the optional consent and delivery workflow under review.
 
 A practitioner sends a family a private link to a full intake assessment,
 in the practice's name and with its logo. The family fills it in on the
-web, stops and comes back as they like, uploads the insurance card, signs
-one consent, and sends it. The answers land on the case, where the
+web, stops and comes back as they like, uploads the insurance card, chooses whether to allow program sharing, signs and submits. The answers land on the case, where the
 practitioner reads them and rates the level of care: by hand with the
 family's answers under each area, or starting from an AI suggestion on
 their own Anthropic key.
 
-## Matt's decisions (2026-11-08)
+## Assessment decisions
 
 | Question | Answer |
 | --- | --- |
-| Consent | One blanket consent: a checkbox and a typed full name (the signature), with the date. The wording (version 2026-11-08) approved as written |
+| Consent | Submit to the practice with a typed signature and date. Program sharing is a separate optional checkbox. |
 | Length | Full length: section for section like freedominterventions.com/assessment |
 | Identifiers | Like the FI form: full name, date of birth, insurance card photos and typed insurance details |
 | Who sends | Practices (interventionists) first; programs later |
@@ -73,8 +71,7 @@ questions, options and stored values follow the FI form, with these changes:
   so a late upload can never change a card the practitioner already has.
 - **Consent:** the last step shows the consent text from the server, with
   the practice's name. The family checks the box and types a full name;
-  the server checks both and the consent version, and keeps the words they
-  signed, the time and the browser.
+  the optional program checkbox starts unchecked. The server records the choice, terms, consent version, signer, time and browser.
 - **After sending:** a thank-you, 911 and 988, and "Print or save a copy"
   (only on that screen). From then on the link says "already sent" and
   never shows the answers, so a forwarded email reveals nothing.
@@ -148,7 +145,7 @@ numbers, program names or dollar amounts. The practitioner can edit it;
 **Share the brief** and **Copy the brief** check the text line by line with
 the same rules as every text programs read (`identifying-text.ts`), with
 the case's title, its contacts and the names typed in the assessment.
-Nothing is sent by ReferralFit: it goes only where the practitioner shares
+The case brief goes only where the practitioner shares
 it. In a referral packet **Sending to partner**, **Add the case brief**
 appends it to the program's copy, which stays editable before sharing.
 
@@ -216,7 +213,7 @@ assessment emails, and an email it cannot write is dropped, not retried.
    stores a date of birth or a full member ID, which this changes.
 6. Check: send an assessment to your own email, open the link, add a card
    photo, send it, and see the "finished" email arrive.
-7. The consent text (version 2026-11-08) is approved by Matt (2026-11-08).
+7. The revised consent version 2026-12-27 needs review before use.
    It is in `family_assessment_consent_text`; any change needs a new
    `family_assessment_consent_version`, so families sign the current words.
 8. App Store: check the App Privacy answers (health, insurance and

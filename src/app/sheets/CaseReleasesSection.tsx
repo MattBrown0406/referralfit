@@ -317,6 +317,10 @@ export function CaseReleasesSection({ caseId, contacts, partners, documents, onV
           <Pill label="Directory" active={current.recipientKind === 'listing'} onPress={() => update({ recipientKind: 'listing', recipientPartnerId: '', recipientName: current.recipientListingId ? current.recipientName : '' })} />
           <Pill label="Someone else" active={current.recipientKind === 'other'} onPress={() => update({ recipientKind: 'other', recipientPartnerId: '', recipientListingId: '' })} />
         </View>
+        <Pill label="Selected treatment programs" active={current.recipientKind === 'other' && current.recipientName === 'Treatment programs selected by this practice'}
+          onPress={() => update({recipientKind:'other',recipientListingId:'',recipientPartnerId:'',recipientName:'Treatment programs selected by this practice',
+            scopes:{...emptyReleaseForm(current.id, today).scopes, assessment:true}, purpose:'Evaluate clinical appropriateness and verify insurance benefits'})} />
+        {current.recipientName === 'Treatment programs selected by this practice' && <Text style={styles.touchLogNote}>Use only when the signed client release explicitly covers this class and these purposes. Verify applicable requirements. Recording this entry does not obtain a signature.</Text>}
         {current.recipientKind === 'partner' ? (
           <>
             {pickedPartner ? <Text style={styles.touchLogTitle}>Picked: {pickedPartner.label}</Text> : null}

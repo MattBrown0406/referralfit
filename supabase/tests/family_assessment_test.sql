@@ -157,9 +157,9 @@ DELETE FROM public.family_assessment_sends WHERE user_id = 'fa300000-0000-0000-0
 SET LOCAL ROLE anon;
 SELECT is(public.public_family_assessment_open(current_setting('test.token')) ->> 'status', 'open', 'the link opens the assessment');
 SELECT is(public.public_family_assessment_open(current_setting('test.token')) ->> 'practice_name', 'Cascade Interventions', 'in the practice''s name');
-SELECT ok(public.public_family_assessment_open(current_setting('test.token')) ->> 'consent_text' LIKE '%Cascade Interventions may share this information%',
+SELECT ok(public.public_family_assessment_open(current_setting('test.token')) ->> 'consent_text' LIKE '%I authorize Cascade Interventions to use%',
   'the consent names the practice');
-SELECT is(public.public_family_assessment_open(current_setting('test.token')) ->> 'consent_version', '2026-11-08', 'and its version');
+SELECT is(public.public_family_assessment_open(current_setting('test.token')) ->> 'consent_version', '2026-12-27', 'and its version');
 SELECT is(public.public_family_assessment_open(repeat('a', 64)), NULL, 'a wrong link opens nothing');
 SELECT is(public.public_family_assessment_open('short'), NULL, 'a cut-off link opens nothing');
 SELECT is((public.public_family_assessment_open(current_setting('test.token')) ->> 'revision')::int, 0, 'a new assessment is at revision 0');
@@ -229,17 +229,17 @@ SELECT is((SELECT count(*)::int FROM public.email_outbox
 
 SELECT set_config('test.final', '{"contactName": "Maria Lopez", "suicideIdeation": "yes", "immediateSafetyConcerns": "He keeps a gun in the truck."}', true);
 SET LOCAL ROLE anon;
-SELECT throws_ok(format($$ SELECT public.public_family_assessment_submit(%L, %L, false, 'Maria Lopez', '2026-11-08', 'Safari', 3) $$,
+SELECT throws_ok(format($$ SELECT public.public_family_assessment_submit(%L, %L, false, 'Maria Lopez', '2026-12-27', 'Safari', 3) $$,
   current_setting('test.token'), current_setting('test.final')), '22023', NULL, 'the box must be checked');
-SELECT throws_ok(format($$ SELECT public.public_family_assessment_submit(%L, %L, true, 'M', '2026-11-08', 'Safari', 3) $$,
+SELECT throws_ok(format($$ SELECT public.public_family_assessment_submit(%L, %L, true, 'M', '2026-12-27', 'Safari', 3) $$,
   current_setting('test.token'), current_setting('test.final')), '22023', NULL, 'a full name signs');
 SELECT throws_ok(format($$ SELECT public.public_family_assessment_submit(%L, %L, true, 'Maria Lopez', '2020-01-01', 'Safari', 3) $$,
   current_setting('test.token'), current_setting('test.final')), '22023', NULL, 'only the current consent can be signed');
-SELECT throws_ok(format($$ SELECT public.public_family_assessment_submit(%L, %L, true, 'Maria Lopez', '2026-11-08', 'Safari', 2) $$,
+SELECT throws_ok(format($$ SELECT public.public_family_assessment_submit(%L, %L, true, 'Maria Lopez', '2026-12-27', 'Safari', 2) $$,
   current_setting('test.token'), current_setting('test.final')), 'RFA02', NULL, 'a page with older answers cannot send');
-SELECT is(public.public_family_assessment_submit(current_setting('test.token'), current_setting('test.final')::jsonb, true, '  Maria Lopez ', '2026-11-08', 'Safari', 3) ->> 'urgent',
+SELECT is(public.public_family_assessment_submit(current_setting('test.token'), current_setting('test.final')::jsonb, true, '  Maria Lopez ', '2026-12-27', 'Safari', 3) ->> 'urgent',
   'true', 'it is sent, and marked urgent');
-SELECT throws_ok(format($$ SELECT public.public_family_assessment_submit(%L, %L, true, 'Maria Lopez', '2026-11-08', 'Safari', 4) $$,
+SELECT throws_ok(format($$ SELECT public.public_family_assessment_submit(%L, %L, true, 'Maria Lopez', '2026-12-27', 'Safari', 4) $$,
   current_setting('test.token'), current_setting('test.final')), 'RFA01', NULL, 'it is sent once');
 SELECT throws_ok(format($$ SELECT public.public_family_assessment_save(%L, '{}', 1, 4) $$, current_setting('test.token')),
   'RFA01', NULL, 'and cannot be changed after');
