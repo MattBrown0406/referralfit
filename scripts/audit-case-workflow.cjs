@@ -51,6 +51,7 @@ let deps = {
     View: 'view',
     TouchableOpacity: 'tap',
   },
+  './PlacementComparison': { PlacementComparison: 'comparison' },
   './AppIcon': { AppIcon: 'icon' },
   '../constants': { LIST_ROWS_SHOWN: 10 },
   '../theme': { COLORS: {} },
@@ -430,3 +431,34 @@ async function probe(title, test) {
   console.error(e);
   process.exitCode = 2;
 });
+
+// A request to recheck benefits must never reuse older plan results, including $0 estimates.
+{
+  const {groupResponses,questions,canReview}=load('lib/placement-comparison.ts');
+  const now=Date.now(), row={id:'old',listing:'one', program:'Example', purpose:'both',active:true,
+    sent:new Date(now-5000).toISOString(),ends:new Date(now+60000).toISOString(),
+    reply:{clinical:'accepted',benefits:'in_network',estimate:0}};
+  const pending={...row,purpose:'insurance',reply:null,sent:new Date(now).toISOString()};
+  const list=groupResponses([row,pending,{...row,listing:'two',active:false},{...row,listing:'three',ends:row.sent}],now);
+  assert.equal(list.length,1);
+  assert.equal(list[0].clinical.reply.clinical,'accepted');
+  assert.equal(list[0].insurance.reply,null);
+  assert.equal(groupResponses([row],now)[0].insurance.reply.estimate,0);
+  const info={...row,reply:{clinical:'info',benefits:'info',request:'Missing plan'}};
+  assert.deepEqual(questions(groupResponses([info],now)[0]),['Missing plan']);
+  assert.equal(groupResponses([row],now+65000).length,0);
+  const original=groupResponses([row],now)[0];
+  for(const ended of [{active:false},{ends:new Date(now).toISOString()}]){
+    const latest={...pending,id:'recheck',...ended};
+    const [updated]=groupResponses([row,latest],now);
+    assert.equal(updated.insurance,undefined);
+    assert.equal(updated.clinical.id,'old');
+    assert.equal(canReview(original,updated),false);
+    assert.deepEqual(groupResponses([row,{...latest,purpose:'both'}],now),[]);
+  }
+  assert.equal(canReview(original,original),true);
+  assert.equal(canReview(original,undefined),false);
+  assert.equal(canReview(original,{...original,clinical:{...row,id:'new'}}),false);
+  assert.equal(canReview(original,{...original,clinical:{...row,reply:{...row.reply,revision:2}}}),false);
+  assert.equal(canReview(original,{...original,clinical:{...row,reply:{clinical:'declined'}}}),false);
+}

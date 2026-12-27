@@ -146,10 +146,20 @@ const base = {
   check('a complete form becomes the RPC argument', validateReleaseForm(good, 'c1', today), { payload: {
     id: 'rel-1', case_id: 'c1', signer_contact_id: 'k1', signer_name: 'Jordan', signer_relationship: 'self', client_signed: true,
     recipient_kind: 'partner', recipient_partner_id: 'p1', recipient_listing_id: null, recipient_name: 'Cedar House',
-    share_attendance: false, share_progress: true, share_assessment: false, share_treatment_plan: false, share_discharge: false,
+    share_attendance: false, share_progress: true, share_assessment: false, program_use: null, share_treatment_plan: false, share_discharge: false,
     share_other: '', purpose: 'Coordinate care', signed_on: today, expires_on: '2027-06-01', expires_event: '', signed_how: 'paper',
     document_id: 'd1', note: '',
   } });
+  const permitted = { ...good, programUse: 'insurance', scopes: { ...good.scopes, assessment: true } };
+  for (const patch of [{recipientName:'Another program'}, {recipientListingId:'new'}, {signerName:'New signer'},
+    {documentId:'d2'}, {signedOn:'2025-01-01'}, {purpose:'Different purpose'}, {clientSigned:false}]) {
+    check('reconfirm use on '+Object.keys(patch)[0], rules.applyReleasePatch(permitted,patch).programUse, undefined);
+  }
+  check('note keeps confirmed purpose', rules.applyReleasePatch(permitted,{note:'Filed'}).programUse,'insurance');
+  check('explicit assessment use', validateReleaseForm(permitted,'c1',today).payload.program_use, 'insurance');
+  check('use cleared on removed signature', validateReleaseForm({...permitted,clientSigned:false},'c1',today).payload.program_use, null);
+  for(const allowed of [undefined,'insurance','clinical','both']) for(const request of ['insurance','clinical','both'])
+    check('allowed '+allowed+' request '+request, rules.permittedUse(allowed,request), allowed==='both'||allowed===request);
   const errors = (form) => validateReleaseForm(form, 'c1', today).error;
   check('the first thing to fix', [
     errors({ ...good, signerContactId: '', signerName: ' ' }),
