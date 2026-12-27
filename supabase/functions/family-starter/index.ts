@@ -1,4 +1,6 @@
 // Manual draft transfer and separately authorized progress counts. Case details stay local.
+import { mailbox } from './mailbox.ts';
+import { providerFor } from './provider.ts';
 import { progress } from './progress.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2.110.8';
 import { checkedTopics } from '../ai-assist/family_starter.ts';
@@ -33,10 +35,18 @@ Deno.serve(async (req) => {
     });
     const user = await client.auth.getUser(auth.slice(7));
     if (!user.data.user || user.error) return reply(401);
+    const provider = providerFor(user.data.user);
+    if (!provider) return reply(403);
     if (Number(req.headers.get('content-length')) > 2048) return reply(413);
     const input = await req.json();
+    if (input?.mailbox !== undefined) {
+      const status = await mailbox(user.data.user, secret, input.mailbox, input.verificationCode);
+      return Response.json({ status }, { headers });
+    }
+    if (input?.progress !== 'stop' && (await mailbox(user.data.user, secret, 'status', null)) !== 'verified')
+      return reply(403);
     if (input?.progress) {
-      const data = await progress(client, user.data.user.id, input, target, secret);
+      const data = await progress(client, user.data.user.id, input, target, secret, provider);
       return Response.json(data, { headers });
     }
     const topics = checkedTopics(input?.topics);
@@ -75,8 +85,10 @@ Deno.serve(async (req) => {
       redirect: 'error',
       signal: AbortSignal.timeout(12000),
       headers: { 'Content-Type': 'application/json', 'x-starter-secret': secret },
-      body: JSON.stringify({ version: 1, code: input.code, topics }),
+      body: JSON.stringify({ version: 3, code: input.code, topics, ...provider(input.code) }),
     });
+    if (response.status === 403) return reply(403);
+    if (response.status !== 409 && !response.ok) return reply(503);
     return reply(response.ok && (await response.json()).received === true ? 200 : 409);
   } catch {
     return reply(503);

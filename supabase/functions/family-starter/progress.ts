@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2.110.8';
+import type { Provider } from './provider.ts';
 type DB = SupabaseClient;
 const valid = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{32}$/.test(value);
 export async function progress(
@@ -7,6 +8,7 @@ export async function progress(
   input: Record<string, unknown>,
   target: string,
   secret: string,
+  provider: Provider,
 ) {
   const action = input.progress;
   const id = input.caseId;
@@ -40,7 +42,7 @@ export async function progress(
     redirect: 'error',
     signal: AbortSignal.timeout(12000),
     headers: { 'Content-Type': 'application/json', 'x-starter-secret': secret },
-    body: JSON.stringify({ version: 2, progress: action, token }),
+    body: JSON.stringify({ version: 4, progress: action, token, ...provider(token) }),
   });
   if (action === 'stop') return { connected: false };
   if (result.status === 410 && link) {

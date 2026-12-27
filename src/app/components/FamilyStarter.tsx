@@ -1,6 +1,6 @@
 import { SafetyMenu } from '../../lib/ContentSafety';
 import { countUse } from '../../lib/usage';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Text, TextInput, TouchableOpacity, View, StyleSheet } from 'react-native';
 import { invokeAssist } from '../../lib/ai-assist-api';
 import { getAnthropicKey } from '../../lib/outreach-api';
@@ -13,23 +13,136 @@ type Props = { hasKey: boolean; assessment: FamilyAssessment; userId: string };
 
 export function FamilyStarter(props: Props) {
   const [open, toggle] = useState(false);
+  const [verified, setVerified] = useState(false);
   return (
     <View style={s.panel}>
       <TouchableOpacity
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
-        onPress={() => toggle(!open)}
+        onPress={() => {
+          setVerified(false);
+          toggle(!open);
+        }}
         style={s.button}
       >
         <Text style={s.bold}>{open ? 'Close FamilyBridge handoff' : 'Open FamilyBridge handoff'}</Text>
       </TouchableOpacity>
-      {open && <Draft {...props} />}
-      {open && <Progress caseId={props.assessment.caseId} />}
+      {open && (
+        <Text style={s.body}>
+          Use your own active FamilyBridge Provider account with the same verified email in both apps. Your first
+          successful transfer or progress connection links these accounts. You can unlink them in FamilyBridge Tasks.
+        </Text>
+      )}
+      {open && !verified && <VerifyMailbox onVerified={() => setVerified(true)} />}
+      {open && <Draft {...props} verified={verified} />}
+      {open && verified && <Progress caseId={props.assessment.caseId} />}
     </View>
   );
 }
 
-function Draft({ assessment, userId, hasKey }: Props) {
+function VerifyMailbox({ onVerified }: { onVerified: () => void }) {
+  const [state, update] = useState('checking');
+  const [value, type] = useState('');
+  const [busy, wait] = useState(false);
+  const lock = useRef(false);
+  const alive = useRef(true);
+  async function check(mailbox: 'status' | 'request' | 'verify') {
+    if (lock.current) return;
+    lock.current = true;
+    wait(true);
+    try {
+      const { data, error } = await supabase.functions.invoke('family-starter', {
+        body: { mailbox, ...(mailbox === 'verify' ? { verificationCode: value } : {}) },
+        timeout: 15000,
+      });
+      if (!alive.current) return;
+      if (error || !data?.status) throw Error();
+      if (data.status === 'verified') {
+        onVerified();
+        return;
+      }
+      update(data.status);
+      if (mailbox !== 'status') type('');
+    } catch {
+      if (alive.current) update('error');
+    } finally {
+      lock.current = false;
+      if (alive.current) wait(false);
+    }
+  }
+  useEffect(() => {
+    alive.current = true;
+    void check('status');
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+  return (
+    <View style={s.option}>
+      <Text style={s.bold}>Verify your ReferralFit email before connecting</Text>
+      <Text style={s.body}>
+        Request an eight-digit code at your sign-in address. It expires in 10 minutes. This code is separate from the
+        FamilyBridge transfer code.
+      </Text>
+      {state === 'checking' || state === 'error' ? (
+        <TouchableOpacity
+          accessibilityRole="button"
+          style={s.button}
+          disabled={busy}
+          onPress={() => void check('status')}
+        >
+          <Text>{busy ? 'Checking…' : 'Check email verification'}</Text>
+        </TouchableOpacity>
+      ) : (
+        <>
+          {state === 'sent' && <Text accessibilityRole="alert">Check your email for the verification code.</Text>}
+          {state === 'limited' && (
+            <Text accessibilityRole="alert">
+              Please wait before requesting another code. You can request up to three per hour.
+            </Text>
+          )}
+          {state === 'invalid' && (
+            <Text accessibilityRole="alert">Code invalid or expired. Try again or request a new one.</Text>
+          )}
+          <TouchableOpacity
+            accessibilityRole="button"
+            style={s.button}
+            disabled={busy}
+            onPress={() => void check('request')}
+          >
+            <Text>Email me a verification code</Text>
+          </TouchableOpacity>
+          <TextInput
+            accessibilityLabel="Email verification code"
+            style={s.option}
+            value={value}
+            editable={!busy}
+            keyboardType="number-pad"
+            maxLength={8}
+            placeholder="8-digit email code"
+            placeholderTextColor={COLORS.inkSoft}
+            onChangeText={(v) => type(v.replace(/[^0-9]/g, ''))}
+          />
+          <TouchableOpacity
+            accessibilityRole="button"
+            style={s.button}
+            disabled={busy || value.length !== 8}
+            onPress={() => void check('verify')}
+          >
+            <Text>Verify email</Text>
+          </TouchableOpacity>
+        </>
+      )}
+      {state === 'error' && (
+        <Text accessibilityRole="alert">
+          Unable to verify your address. Check your sign-in and connection, then retry.
+        </Text>
+      )}
+    </View>
+  );
+}
+
+function Draft({ assessment, userId, hasKey, verified }: Props & { verified: boolean }) {
   const reasons = suggestedTopics(assessment.answers);
   const candidates = Object.keys(reasons);
   const [chosen, select] = useState<Topic[]>([]);
@@ -74,7 +187,7 @@ function Draft({ assessment, userId, hasKey }: Props) {
         );
         return;
       }
-      if (!confirmed || !validTopics(chosen) || !/^[a-f0-9]{32}$/.test(code)) return;
+      if (!verified || !confirmed || !validTopics(chosen) || !/^[a-f0-9]{32}$/.test(code)) return;
       const { data, error } = await supabase.functions.invoke('family-starter', {
         body: {
           caseId: assessment.caseId,
@@ -91,7 +204,7 @@ function Draft({ assessment, userId, hasKey }: Props) {
     } catch {
       say(
         send
-          ? 'Delivery unconfirmed. Check FamilyBridge Tasks before retrying. Verify the code, permissions and latest assessment.'
+          ? 'Delivery unconfirmed. Check FamilyBridge Tasks before retrying. Verify your Provider plan, matching verified emails, code and permissions.'
           : 'AI review unavailable. You can still select topics manually.',
       );
     } finally {
@@ -108,8 +221,8 @@ function Draft({ assessment, userId, hasKey }: Props) {
   return (
     <>
       <Text style={s.body}>
-        Choose tasks for a connected family. Only the selected topic codes go to FamilyBridge. Your reasons, assessment
-        and insurance details stay here.
+        Choose tasks for a connected family. FamilyBridge receives selected topic codes and account verification data.
+        Your assessment and insurance details stay here.
       </Text>
       {!!assessmentAlerts(assessment).length && (
         <Text style={s.caution}>
@@ -205,10 +318,12 @@ function Draft({ assessment, userId, hasKey }: Props) {
       </TouchableOpacity>
       <TouchableOpacity
         accessibilityRole="button"
-        disabled={busy || !confirmed || !chosen.length || !/^[a-f0-9]{32}$/.test(code)}
+        disabled={busy || !verified || !confirmed || !chosen.length || !/^[a-f0-9]{32}$/.test(code)}
         style={[
           s.send,
-          (!confirmed || !chosen.length || !/^[a-f0-9]{32}$/.test(code)) && { backgroundColor: COLORS.inkSoft },
+          (!verified || !confirmed || !chosen.length || !/^[a-f0-9]{32}$/.test(code)) && {
+            backgroundColor: COLORS.inkSoft,
+          },
         ]}
         onPress={() => void run(true)}
       >
@@ -374,7 +489,8 @@ function Progress({ caseId }: { caseId: string }) {
           )}
           {error && (
             <Text accessibilityRole="alert">
-              Progress unavailable. Refresh to verify the connection or stop sharing in FamilyBridge.
+              Progress unavailable. Check your Provider plan, matching verified emails and permission. Refresh or stop
+              sharing in FamilyBridge.
             </Text>
           )}
           <TouchableOpacity

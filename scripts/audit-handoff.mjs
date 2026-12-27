@@ -8,21 +8,31 @@ const ts = require('typescript');
 process.chdir(resolve(import.meta.dirname, '../..'));
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
-let db = new PGlite();
+const { pgcrypto } = require('@electric-sql/pglite/contrib/pgcrypto');
+let db = new PGlite({ extensions: { pgcrypto } });
 const rfDb = new PGlite();
 try {
   await db.exec(`create role anon; create role authenticated; create role service_role;
-create schema auth;
+create schema extensions;create extension pgcrypto with schema extensions;create schema auth;
 create function auth.uid() returns uuid language sql stable as $$ select current_setting('request.jwt.claim.sub')::uuid $$;
-create table auth.users(id uuid);create table organizations(id uuid,name text,kind text);create table families(id uuid,name text);create table family_links(id uuid primary key, family_id uuid default gen_random_uuid(), org_id uuid, kind text default 'ongoing',status text default 'active',expires_at timestamptz, connected_at timestamptz default now(),scopes jsonb default '{"plan":true}');
+create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz,deleted_at timestamptz,banned_until timestamptz,is_anonymous boolean);create table organizations(id uuid,name text,kind text,plan text,plan_until timestamptz);create table families(id uuid,name text);create table family_links(id uuid primary key, family_id uuid default gen_random_uuid(), org_id uuid, kind text default 'ongoing',status text default 'active',expires_at timestamptz, connected_at timestamptz default now(),scopes jsonb default '{"plan":true}');
 create table org_staff(name text,role text,id uuid primary key, org_id uuid, user_id uuid,status text default 'active');`);
   await db.exec(fs.readFileSync('FamilyBridge/supabase/migrations/20270101000000_referralfit_starter.sql', 'utf8'));
   await db.exec(
     'create table care_tasks(family_id uuid,org_id uuid,created_by_staff_id uuid,created_at timestamptz default now(),done_at timestamptz,due_day date,title text)',
   );
   await db.exec(fs.readFileSync('FamilyBridge/supabase/migrations/20270101010000_plan_progress.sql', 'utf8'));
+  const policy = fs.readFileSync('FamilyBridge/supabase/migrations/20261125000000_practice_rules.sql', 'utf8');
+  await db.exec(
+    policy.slice(
+      policy.indexOf('create or replace function public.org_plan_active'),
+      policy.indexOf('create or replace function public.org_family_limit'),
+    ),
+  );
+  await db.exec(fs.readFileSync('FamilyBridge/supabase/migrations/20270101020000_verified_provider.sql', 'utf8'));
   await db.exec(fs.readFileSync('FamilyBridge/supabase/tests/starter/referralfit.test.sql', 'utf8'));
   const env = {
+    RESEND_API_KEY: 'synthetic',
     STARTER_TRANSFER_SECRET: 'a'.repeat(48),
     FAMILYBRIDGE_STARTER_URL: 'https://test.supabase.co/functions/v1/referralfit-starter',
   };
@@ -32,6 +42,8 @@ create table org_staff(name text,role text,id uuid primary key, org_id uuid, use
     org = crypto.randomUUID(),
     u = crypto.randomUUID();
   await db.exec(`select set_config('request.jwt.claim.sub','${u}',false);
+insert into auth.users(id,email,email_confirmed_at) values('${u}','Provider@example.invalid',now());
+insert into organizations(id,plan,plan_until) values('${org}','solo',now()+interval '7 days');
 insert into family_links(id,org_id) values('${id}','${org}');
 insert into org_staff(id,org_id,user_id) values('${staff}','${org}','${u}');`);
   let code = (await db.query("select public.family_starter($1,'issue')->>'code' code", [id])).rows[0].code;
@@ -41,13 +53,14 @@ insert into org_staff(id,org_id,user_id) values('${staff}','${org}','${u}');`);
   await rfDb.exec(`
     create role anon; create role authenticated; create role service_role;
     create schema auth; create schema rf_exchange;
-    create table auth.users(id uuid primary key);
+    create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz,deleted_at timestamptz,banned_until timestamptz,is_anonymous boolean);
     create table orgs(id uuid primary key);
     create table cases(id uuid primary key,org_id uuid,status text,is_sample boolean default false);
-    insert into auth.users values('${rfUser}');insert into orgs values('${rfOrg}');
+    insert into auth.users values('${rfUser}','provider@example.invalid',now());insert into orgs values('${rfOrg}');
     insert into cases values('${caseId}','${rfOrg}','engaged',false);
   `);
   await rfDb.exec(fs.readFileSync('referralfit/supabase/migrations/20261227150000_progress_connections.sql', 'utf8'));
+  await rfDb.exec(fs.readFileSync('referralfit/supabase/migrations/20261227160000_provider_mailbox.sql', 'utf8'));
   function connection() {
     let where,
       remove = false;
@@ -92,8 +105,17 @@ insert into org_staff(id,org_id,user_id) values('${staff}','${org}','${u}');`);
   }
   let record = { id: caseId, org_id: rfOrg, status: 'inquiry', is_sample: false },
     latest = { id: assessmentId, status: 'submitted', case_id: caseId };
+  const account = { id: rfUser, email: 'provider@EXAMPLE.invalid', email_confirmed_at: new Date().toISOString() };
   let rf = {
-    auth: { getUser: async (token) => ({ data: { user: token === 'ok' ? { id: rfUser } : null } }) },
+    async rpc(name, p) {
+      assert.equal(name, 'rf_provider_mailbox');
+      return {
+        data: (
+          await rfDb.query('select rf_provider_mailbox($1,$2,$3,$4) result', [p.p_user, p.p_email, p.p_action, p.p_tag])
+        ).rows[0].result,
+      };
+    },
+    auth: { getUser: async (token) => ({ data: { user: token === 'ok' ? { ...account } : null } }) },
     from: (name) => {
       if (name === 'rf_progress_connections') return connection();
       let r = name === 'cases' ? record : latest;
@@ -121,13 +143,25 @@ insert into org_staff(id,org_id,user_id) values('${staff}','${org}','${u}');`);
     rpc: async (name, params) => {
       if (name === 'exchange_rf_progress')
         return {
-          data: (await db.query('select exchange_rf_progress($1,$2) result', [params.p_action, params.p_token])).rows[0]
-            .result,
+          data: (
+            await db.query('select exchange_rf_progress($1,$2,$3,$4) result', [
+              params.p_action,
+              params.p_token,
+              params.p_subject,
+              params.p_proof,
+            ])
+          ).rows[0].result,
         };
       assert.equal(name, 'receive_family_starter');
       return {
-        data: (await db.query('select receive_family_starter($1,$2) result', [params.p_code, params.p_topics])).rows[0]
-          .result,
+        data: (
+          await db.query('select receive_family_starter($1,$2,$3,$4) result', [
+            params.p_code,
+            params.p_topics,
+            params.p_subject,
+            params.p_proof,
+          ])
+        ).rows[0].result,
       };
     },
   };
@@ -161,8 +195,16 @@ insert into org_staff(id,org_id,user_id) values('${staff}','${org}','${u}');`);
     return fn;
   }
   const receive = handler('FamilyBridge/supabase/functions/referralfit-starter/index.ts', fb);
-  let payloads = [];
+  let payloads = [],
+    inbox = [];
   const send = handler('referralfit/supabase/functions/family-starter/index.ts', rf, (url, o) => {
+    if (url === 'https://api.resend.com/emails') {
+      const mail = JSON.parse(o.body);
+      assert.deepEqual(mail.to, ['provider@example.invalid']);
+      assert.ok(!o.body.includes('PRIVATE'));
+      inbox.push(mail.text.match(/[0-9]{8}/)[0]);
+      return new Response('{}');
+    }
     payloads.push(JSON.parse(o.body));
     return receive(new Request(url, o));
   });
@@ -186,6 +228,38 @@ insert into org_staff(id,org_id,user_id) values('${staff}','${org}','${u}');`);
     ).status;
   assert.equal((await receive(new Request('https://example.com', { method: 'POST' }))).status, 403);
   assert.equal(await call({}, 'bad'), 401);
+  const verifyMail = async (mailbox, verificationCode) => {
+    const res = await send(
+      new Request('https://sender.local', {
+        method: 'POST',
+        headers: { authorization: 'Bearer ok' },
+        body: JSON.stringify({
+          mailbox,
+          verificationCode,
+          email: 'ignored@example.invalid',
+          p_user: crypto.randomUUID(),
+        }),
+      }),
+    );
+    assert.equal(res.status, 200);
+    return (await res.json()).status;
+  };
+  assert.equal(await call(), 403);
+  assert.equal(await verifyMail('status'), 'required');
+  assert.equal(inbox.length, 0);
+  assert.equal(await verifyMail('request'), 'sent');
+  assert.equal(await verifyMail('request'), 'limited');
+  for (let i = 0; i < 5; i++) assert.equal(await verifyMail('verify', '00000000'), 'invalid');
+  assert.equal(await verifyMail('verify', inbox[0]), 'invalid');
+  await rfDb.exec("update rf_exchange.provider_mailbox set sent_at=now()-interval '2 minutes'");
+  assert.equal(await verifyMail('request'), 'sent');
+  await rfDb.exec("update rf_exchange.provider_mailbox set sent_at=now()-interval '11 minutes'");
+  assert.equal(await verifyMail('verify', inbox[1]), 'invalid');
+  assert.equal(await verifyMail('request'), 'sent');
+  assert.equal(await verifyMail('verify', inbox[2]), 'verified');
+  assert.equal(await verifyMail('status'), 'verified');
+  assert.equal((await rfDb.query('select code_tag from rf_exchange.provider_mailbox')).rows[0].code_tag, null);
+  console.log('Simulated mailbox passed. Wrong codes, expiry, resend limits, address and login checks enforced.');
   assert.equal(await call({ authorized: false }), 400);
   assert.equal(await call({ topics: ['SECRET'] }), 400);
   assert.equal(await call({ assessmentId: crypto.randomUUID() }), 403);
@@ -200,8 +274,39 @@ insert into org_staff(id,org_id,user_id) values('${staff}','${org}','${u}');`);
   assert.equal(await call(), 403);
   latest.status = 'submitted';
   assert.equal(payloads.length, 0);
+  const legacy = await receive(
+    new Request('https://example.com', {
+      method: 'POST',
+      headers: { 'x-starter-secret': env.STARTER_TRANSFER_SECRET },
+      body: JSON.stringify({ version: 1, code, topics: ['money'] }),
+    }),
+  );
+  assert.equal(legacy.status, 403);
+  const confirmed = account.email_confirmed_at;
+  const email = account.email;
+  account.email_confirmed_at = null;
+  assert.equal(await call(), 403);
+  account.email_confirmed_at = confirmed;
+  account.email = 'wrong@example.invalid';
+  assert.equal(await call({ email, subject: rfUser, proof: 'f'.repeat(64) }), 403);
+  account.email = email;
+  await db.exec("update auth.users set email='other@example.invalid'");
+  assert.equal(await call({ email, subject: rfUser, proof: 'f'.repeat(64) }), 409);
+  await db.exec("update auth.users set email='provider@example.invalid'");
+  await db.exec("update organizations set plan='none'");
+  assert.equal(await call(), 409);
+  await assert.rejects(db.query("select family_starter($1,'issue')", [id]), /Provider plan/);
+  await db.exec("update organizations set plan='solo',plan_until=now()-interval '1 day'");
   assert.equal(await call(), 200);
-  assert.deepEqual(payloads, [{ version: 1, code, topics: ['money', 'support'] }]);
+  const assertPayload = (packet, expectedCode) => {
+    const { subject, proof, ...data } = packet;
+    assert.match(subject, /^[0-9a-f]{64}$/);
+    assert.match(proof, /^[0-9a-f]{64}$/);
+    assert.deepEqual(data, { version: 3, code: expectedCode, topics: ['money', 'support'] });
+    assert.ok(!JSON.stringify(packet).includes('@') && !JSON.stringify(packet).includes(rfUser));
+  };
+  assertPayload(payloads.at(-1), code);
+  await db.exec("update organizations set plan_until=now()+interval '7 days'");
   assert.equal(await call(), 409);
   assert.deepEqual((await db.query("select family_starter($1,'read')->'topics' topics", [id])).rows[0].topics, [
     'money',
@@ -216,10 +321,13 @@ insert into org_staff(id,org_id,user_id) values('${staff}','${org}','${u}');`);
   const en = JSON.parse(fs.readFileSync('FamilyBridge/src/locales/en/pro.json', 'utf8'));
   const t = (key) => key.split('.').reduce((obj, k) => obj[k], en);
   function mount(path, name, props, modules) {
-    const state = [];
+    const states = new Map();
+    let owner = name;
     let cursor = 0;
     const react = {
       useState(v) {
+        if (!states.has(owner)) states.set(owner, []);
+        const state = states.get(owner);
         const i = cursor++;
         if (i >= state.length) state.push(v);
         return [state[i], (next) => (state[i] = next)];
@@ -229,7 +337,18 @@ insert into org_staff(id,org_id,user_id) values('${staff}','${org}','${u}');`);
       },
       useEffect() {},
       createElement(type, props, ...children) {
-        if (typeof type === 'function') return type(props);
+        if (typeof type === 'function') {
+          const parent = owner,
+            next = cursor;
+          owner = type;
+          cursor = 0;
+          try {
+            return type(props);
+          } finally {
+            owner = parent;
+            cursor = next;
+          }
+        }
         return { type, props, children: children.flat() };
       },
     };
@@ -365,6 +484,19 @@ insert into org_staff(id,org_id,user_id) values('${staff}','${org}','${u}');`);
   const issued = provider.nodes().find((n) => n.type === 'text' && /^[a-f0-9]{32}$/.test(n.children[0])).children[0];
   transfer.press('Open FamilyBridge handoff');
   assert.ok(!JSON.stringify(transfer.nodes()).includes('Draft family recovery plan with AI'));
+  await rfDb.exec(
+    "update rf_exchange.provider_mailbox set verified_at=null,sent_at=null,window_start=now()-interval '2 hours'",
+  );
+  transfer.press('Check email verification');
+  await sync();
+  transfer.press('Email me a verification code');
+  await sync();
+  const entry = transfer.nodes().find((n) => n.props?.accessibilityLabel === 'Email verification code');
+  assert.ok(entry);
+  entry.props.onChangeText(inbox.at(-1));
+  transfer.press('Verify email');
+  await sync();
+  assert.ok(!transfer.nodes().some((n) => n.props?.accessibilityLabel === 'Email verification code'));
   transfer.press('Agree on what financial');
   transfer
     .nodes()
@@ -379,7 +511,7 @@ insert into org_staff(id,org_id,user_id) values('${staff}','${org}','${u}');`);
   transfer.press('Send draft');
   await sync();
   assert.equal(payloads.length, before + 1);
-  assert.deepEqual(payloads.at(-1), { version: 1, topics: ['money', 'support'], code: issued });
+  assertPayload(payloads.at(-1), issued);
   assert.match(JSON.stringify(transfer.nodes()), /Draft delivered/);
   provider.press(t('starter.refresh'));
   await sync();
@@ -435,6 +567,12 @@ insert into org_staff(id,org_id,user_id) values('${staff}','${org}','${u}');`);
   assert.doesNotMatch(JSON.stringify(ai.nodes()), /Question/);
   const planCode = (await db.query("select family_starter($1,'issue')->>'code' code", [id])).rows[0].code;
   const topics = ['enabling', 'preparation', 'discharge', 'personal', 'accountability'];
+  account.id = crypto.randomUUID();
+  await rfDb.query("insert into auth.users values ($1,'provider@example.invalid',now())", [account.id]);
+  assert.equal(await verifyMail('request'), 'sent');
+  assert.equal(await verifyMail('verify', inbox.at(-1)), 'verified');
+  assert.equal(await call({ code: planCode, topics }), 409);
+  account.id = rfUser;
   assert.equal(await call({ code: planCode, topics }), 200);
   const plan = (await db.query("select family_starter($1,'read') result", [id])).rows[0].result;
   const removed = (await db.query("select dismiss_rf_task($1,'preparation',$2) result", [id, plan.expires])).rows[0]
@@ -460,11 +598,55 @@ insert into org_staff(id,org_id,user_id) values('${staff}','${org}','${u}');`);
     assert.ok(!value.key);
     return { value, status: res.status };
   };
+  // Reproduce the preview failure with two active practitioners in the same organization.
+  const secondProvider = crypto.randomUUID(),
+    secondStaff = crypto.randomUUID();
+  await db.query("insert into auth.users(id,email,email_confirmed_at) values($1,'second@example.invalid',now())", [
+    secondProvider,
+  ]);
+  await db.query('insert into org_staff(id,org_id,user_id) values($1,$2,$3)', [secondStaff, org, secondProvider]);
+  await db.query("select set_config('request.jwt.claim.sub',$1,false)", [secondProvider]);
+  const wrongDraft = (await db.query("select family_starter($1,'issue')->>'code' code", [id])).rows[0].code;
+  const wrongProgress = await issue();
+  assert.equal(await call({ code: wrongDraft }), 409);
+  assert.notEqual((await ask('pair', wrongProgress)).value.connected, true);
+  assert.equal(
+    (await db.query('select count(*) as n from fb_starter.drafts where staff_id=$1 and topics is null', [secondStaff]))
+      .rows[0].n,
+    1,
+  );
+  assert.equal(
+    (
+      await db.query('select count(*) as n from fb_starter.progress where staff_id=$1 and paired_at is null', [
+        secondStaff,
+      ])
+    ).rows[0].n,
+    1,
+  );
+  await db.query('select unlink_referralfit()');
+  await db.query("select set_config('request.jwt.claim.sub',$1,false)", [u]);
+  assert.equal((await db.query('select count(*) as n from fb_starter.accounts where user_id=$1', [u])).rows[0].n, 1);
+  console.log('Second active practitioner could not redirect a draft or progress grant. Codes stayed unused.');
   const grant = await issue();
   assert.equal((await ask('pair', grant, false)).status, 503);
+  account.email = 'unrelated@example.invalid';
+  assert.notEqual((await ask('pair', grant)).value.connected, true);
+  account.email = email;
+  await db.exec("update organizations set plan_until=now()-interval '5 days'");
+  await assert.rejects(issue(), /Provider plan/);
+  await assert.rejects(db.query("select dismiss_rf_task($1,'discharge',$2)", [id, plan.expires]), /Provider plan/);
+  await assert.rejects(db.query("select family_starter($1,'read')", [id]), /Provider plan/);
+  assert.notEqual((await ask('pair', grant)).value.connected, true);
+  await db.exec("update organizations set plan_until=now()+interval '7 days'");
   assert.equal((await ask('pair', grant)).value.connected, true);
-  assert.equal((await db.query("select exchange_rf_progress('pair',$1) v", [grant])).rows[0].v, null);
-  assert.deepEqual(Object.keys(payloads.at(-1)).sort(), ['progress', 'token', 'version']);
+  const sentPair = payloads.at(-1);
+  assert.equal(
+    (await db.query("select exchange_rf_progress('pair',$1,$2,$3) v", [grant, sentPair.subject, sentPair.proof]))
+      .rows[0].v,
+    null,
+  );
+  assert.deepEqual(Object.keys(sentPair).sort(), ['progress', 'proof', 'subject', 'token', 'version']);
+  assert.equal(sentPair.version, 4);
   const addTask = (member, done, due) =>
     db.query(
       "insert into care_tasks(family_id,org_id,created_by_staff_id,title,done_at,due_day) select family_id,org_id,$2,'PRIVATE',$3,current_date+$4::int from family_links where id=$1",
@@ -476,6 +658,17 @@ insert into org_staff(id,org_id,user_id) values('${staff}','${org}','${u}');`);
   let summary = (await ask('read')).value;
   assert.deepEqual([summary.total, summary.completed, summary.overdue], [2, 1, 1]);
   assert.deepEqual(Object.keys(summary).sort(), ['asOf', 'completed', 'connected', 'expires', 'overdue', 'total']);
+  const legitimate = payloads.at(-1);
+  assert.equal(
+    (
+      await db.query("select exchange_rf_progress('read',$1,$2,$3) v", [
+        legitimate.token,
+        '0'.repeat(64),
+        legitimate.proof,
+      ])
+    ).rows[0].v,
+    null,
+  );
   await db.exec('update care_tasks set done_at=now()');
   assert.equal((await ask('read')).value.completed, 2);
   await db.query("select manage_rf_progress($1,'stop',false)", [id]);
@@ -488,6 +681,25 @@ insert into org_staff(id,org_id,user_id) values('${staff}','${org}','${u}');`);
   assert.equal((await ask('read')).value.connected, false);
   await db.exec(`update family_links set scopes='{"plan":true}'`);
   assert.ok((await ask('pair', await issue())).value.connected);
+  await db.exec("update organizations set plan_until=now()-interval '4 days'");
+  assert.deepEqual((await ask('read')).value, { connected: false });
+  await db.query("select manage_rf_progress($1,'stop',false)", [id]);
+  await db.exec("update organizations set plan_until=now()+interval '7 days'");
+  assert.ok((await ask('pair', await issue())).value.connected);
+  await db.exec('update auth.users set email_confirmed_at=null');
+  assert.deepEqual((await ask('read')).value, { connected: false });
+  await assert.rejects(issue(), /Verify your email/);
+  await db.exec('update auth.users set email_confirmed_at=now()');
+  assert.ok((await ask('pair', await issue())).value.connected);
+  await db.exec("update org_staff set status='pending'");
+  assert.deepEqual((await ask('read')).value, { connected: false });
+  await db.exec("update org_staff set status='active'");
+  assert.ok((await ask('pair', await issue())).value.connected);
+  await db.exec('select unlink_referralfit()');
+  assert.deepEqual((await ask('read')).value, { connected: false });
+  assert.equal((await db.query('select count(*) n from fb_starter.accounts')).rows[0].n, 0);
+  assert.ok((await ask('pair', await issue())).value.connected);
+  console.log('Verified email, account pinning, legacy rejection, grace, expiry, removal, unlink and re-pair passed.');
   await rfDb.exec("update cases set status='closed'");
   assert.equal((await rfDb.query('select count(*) n from rf_progress_connections')).rows[0].n, 0);
   console.log(
