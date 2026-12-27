@@ -1,3 +1,4 @@
+import { CaseNextActions } from '../components/CaseNextActions';
 import { ProgramUpdates } from '../../lib/planner/kipu';
 import { Documentation } from '../../lib/planner/documentation';
 import { CasePlan } from '../../lib/planner/care';
@@ -156,6 +157,10 @@ export function CaseDetailModal({ app }: { app: AppModel }) {
             </View>
             {renderSavedCopyNotice(caseFileSource, 'case file')}
 
+            {!sampleCase && !['closed', 'lost'].includes(record.status) && (
+              <CaseNextActions key={activeUserId + ':' + record.id} app={app} record={record} />
+            )}
+
             {/* Referred by a treatment program: the practice's switch for sharing progress */}
             <ProgramReferralCard
               key={record.id}
@@ -166,7 +171,7 @@ export function CaseDetailModal({ app }: { app: AppModel }) {
             <View style={styles.infoCard}>
               <View style={styles.caseSectionHeader}>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.infoTitle}>{linkedFollowUps.length ? 'Next action' : 'Plan the next step'}</Text>
+                  <Text style={styles.infoTitle}>Follow-up schedule</Text>
                   <Text style={styles.caseSectionHint}>Scheduled here also appears on Today when it is due. Outreach schedules a check-in {OUTREACH_INTERVAL_HOURS} hours later.</Text>
                 </View>
                 <View style={styles.caseSectionActions}>

@@ -1,3 +1,4 @@
+import { caseIsSample } from '../../lib/sample-data';
 import { Modal } from 'react-native';
 import { insuranceProvidersForState, stateCodeInText } from '../../data';
 import FamilyAssessmentSheet from '../../lib/FamilyAssessmentSheet';
@@ -25,6 +26,7 @@ export function FamilyAssessmentModal(app: AppModel, record: CaseRecord) {
       <FamilyAssessmentSheet
         caseId={record.id}
         userId={activeUserId}
+        allowStarter={!caseIsSample(record, app.sampleIdx) && !['closed','lost'].includes(record.status)}
         recipient={{ name: primary?.name || '', email: primary?.email || '' }}
         onClose={() => setFamilyAssessmentCaseId(null)}
         onRateLevel={(seed) => { setLevelOfCareSeed(seed); setAssessmentCaseId(record.id); }}

@@ -1,3 +1,5 @@
+import { AssessmentReview } from '../app/components/AssessmentReview';
+import { FamilyStarter } from '../app/components/FamilyStarter';
 // The family assessment on a case (docs/FAMILY_ASSESSMENT.md): send the
 // family a private link in the practice's name (ReferralFit emails it, or
 // the practitioner texts it), see where it stands, and once it is finished,
@@ -73,6 +75,7 @@ const COLORS = {
 };
 
 type Props = {
+  allowStarter?: boolean;
   caseId: string;
   userId: string;
   /** The case's primary contact, to send to. */
@@ -97,7 +100,7 @@ type Props = {
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-export default function FamilyAssessmentSheet({ caseId, userId, recipient, onClose, onRateLevel, onMatch, planCarrier, rated, caseNames, carriers, benefitsBlock, onCardRead }: Props) {
+export default function FamilyAssessmentSheet({ allowStarter, caseId, userId, recipient, onClose, onRateLevel, onMatch, planCarrier, rated, caseNames, carriers, benefitsBlock, onCardRead }: Props) {
   const [practiceName, setPracticeName] = useState('Your practice');
   const [list, setList] = useState<FamilyAssessment[] | null>(null);
   const [loadError, setLoadError] = useState('');
@@ -484,6 +487,9 @@ export default function FamilyAssessmentSheet({ caseId, userId, recipient, onClo
               {assessmentAlerts(finished).some((alert) => alert.severity === 'urgent') ? (
                 <Text style={styles.urgentNote}>Reach out to the family today. If someone may be in danger, call 911; for a mental health crisis, call or text 988.</Text>
               ) : null}
+              {aiKeysSupported && hasKey && !loadError && (
+                <AssessmentReview key={userId + finished.id} assessment={finished} userId={userId} />
+              )}
               <View style={styles.card}>
                 <Text style={styles.cardTitle}>Level of care</Text>
                 <Text style={styles.body}>{dsmLine(finished.answers)}</Text>
@@ -508,6 +514,10 @@ export default function FamilyAssessmentSheet({ caseId, userId, recipient, onClo
                   <Text style={styles.hint}>Nothing is saved until you save the match. You check every field first.</Text>
                 </View>
               ) : null}
+
+              {allowStarter && !loadError && finished.id === newest?.id && (
+                <FamilyStarter hasKey={hasKey} key={userId + finished.id} assessment={finished} userId={userId} />
+              )}
 
               {builtBrief ? (
                 <View style={styles.card}>

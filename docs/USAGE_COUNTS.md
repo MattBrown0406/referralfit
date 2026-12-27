@@ -138,7 +138,7 @@ by `scripts/usage-test.mjs`, so the three cannot drift apart.
 | `referral_logged` | Referrals logged | a referral is saved |
 | `outcome_logged` | Outcomes logged | an outcome or check-in answer is saved |
 | `follow_up_sent` | Follow-ups sent | a follow-up text, email or call is logged |
-| `ai_draft` | AI drafts | an AI draft, rewrite or level-of-care suggestion comes back |
+| `ai_draft` | AI drafts | a validated AI draft, rewrite, assessment review, family topic prioritization or level-of-care suggestion comes back |
 | `day_review_run` | Day reviews run | Review notes reads a day's notes |
 | `day_review_approved` | Day reviews approved | items from a review are approved and saved |
 | `recorder_connected` | Recorders connected | Fieldy or Plaud is connected |
