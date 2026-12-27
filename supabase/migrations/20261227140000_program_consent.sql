@@ -34,7 +34,7 @@ declare
 begin
   select practice_name into practice from public.family_assessment_practice(a);
   words:='I authorize '||practice||' to share the information I submitted about '||btrim(p_answers->>'fullName')||
-  ' with treatment programs selected by '||practice||' only to evaluate clinical appropriateness and verify insurance benefits. This may include identifying information, written insurance details, substance use, mental health, medical and family history, and written responses. Card images are excluded. This permission lasts 90 days. I can withdraw it at any time by writing to '||practice||'. Withdrawal cannot undo prior disclosures. Recipients may redisclose information where permitted by law. I may decline without affecting this submission or requesting help. This permission does not replace the client’s own authorization when required.';
+  ' with treatment programs selected by '||practice||' only to evaluate clinical appropriateness and verify insurance benefits. Insurance verification includes the individual’s full legal name and date of birth along with written insurance details. Clinical evaluation may include identifying information, substance use, mental health, medical and family history, and written responses. Card images are excluded. This permission lasts 90 days. I can withdraw it at any time by writing to '||practice||'. Withdrawal cannot undo prior disclosures. Recipients may redisclose information where permitted by law. I may decline without affecting this submission or requesting help. This permission does not replace the client’s own authorization when required.';
   if p_program_permission is true and (nullif(btrim(p_answers->>'fullName'),'') is null or words is distinct from p_program_text) then
     raise exception 'The sharing terms changed. Refresh and review them before signing.' using errcode='22023';
   end if;
@@ -68,11 +68,24 @@ create index delivery_access on rf_exchange.views(delivery);
 alter table rf_exchange.deliveries enable row level security;
 alter table rf_exchange.views enable row level security;
 
+-- Incomplete identifiers must never produce an insurance packet. Clinical review remains independent.
+create function rf_exchange.insurance_identity_ready(answers jsonb) returns boolean
+language plpgsql stable set search_path='' as $$
+begin
+  if jsonb_typeof(answers->'fullName') is distinct from 'string' or (answers->>'fullName') !~ '[^[:space:]]'
+    or jsonb_typeof(answers->'dateOfBirth') is distinct from 'string'
+    or (answers->>'dateOfBirth') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' then return false; end if;
+  return (answers->>'dateOfBirth')::date <= current_date;
+exception when invalid_datetime_format or datetime_field_overflow then return false;
+end $$;
+revoke all on function rf_exchange.insurance_identity_ready(jsonb) from public,anon,authenticated;
+
 -- A class release is recorded explicitly in Releases, never inferred from free text.
 -- Recheck the exact release, program and case on every portal read.
 create view rf_exchange.eligible as
   select a.id assessment,c.org_id org,g.id listing,coalesce(nullif(btrim(g.organization),''),g.name) program,
          r.id release_id,r.updated_at release_updated,r.purpose,r.recipient_kind='other' as class_release,
+         rf_exchange.insurance_identity_ready(a.answers) insurance_ready,
          r.expires_on,least(a.consent_at+interval '90 days',(r.expires_on+1)::timestamptz) consent_end
     from public.family_assessments a join public.cases c on c.id=a.case_id
     join public.case_releases r on r.case_id=c.id and r.org_id=c.org_id
@@ -89,7 +102,7 @@ create view rf_exchange.active as
  select d.* from rf_exchange.deliveries d join rf_exchange.eligible e
    on (d.assessment,d.org,d.listing,d.release_id,d.release_updated,d.program)=
       (e.assessment,e.org,e.listing,e.release_id,e.release_updated,e.program)
- where d.stopped is null and d.ends>now();
+ where d.stopped is null and d.ends>now() and (d.purpose='clinical' or e.insurance_ready);
 revoke all on all tables in schema rf_exchange from public,anon,authenticated;
 
 -- Drop stale conditional fields and any nested data that the review screen cannot show.
@@ -167,6 +180,9 @@ begin
   elsif p_action in ('preview','send') and p_purpose in ('clinical','insurance','both') then
     select * into strict e from rf_exchange.eligible where assessment=a.id and org=workspace
       and release_id=p_release and listing=p_target and release_updated=p_revision and program=p_program;
+    if p_purpose in ('insurance','both') and not e.insurance_ready then
+      raise exception 'Insurance verification requires the individual’s full legal name and valid date of birth.' using errcode='22023';
+    end if;
     if p_action='preview' then return jsonb_build_object('answers',rf_exchange.project_answers(a.id,p_purpose)); end if;
     if p_verified is not true then raise exception 'Verify the authorization first'; end if;
     if exists(select from rf_exchange.active d where d.assessment=a.id and d.listing=p_target and d.purpose=p_purpose)

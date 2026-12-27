@@ -17,6 +17,7 @@ type Destination = {
   release_updated: string;
   purpose: string;
   class_release: boolean;
+  insurance_ready: boolean;
   consent_end: string;
 };
 type Status = {
@@ -143,18 +144,26 @@ export function ProgramSharing({ assessment: a }: { assessment: FamilyAssessment
                         separate contact section, budget, participant list or AI review will be shared. Check written
                         answers for identifying details.
                       </Text>
-                      {(Object.keys(purposes) as Purpose[]).map((k) =>
-                        button(
-                          purposes[k],
-                          () => {
-                            pick(k);
-                            preview(undefined);
-                            confirm(false);
-                          },
-                          k,
-                          k === purpose,
-                        ),
+                      {!dest.insurance_ready && (
+                        <Text accessibilityRole="alert">
+                          Insurance verification requires the individual’s full legal name and valid date of birth. Only
+                          clinical evaluation is available for this assessment.
+                        </Text>
                       )}
+                      {(Object.keys(purposes) as Purpose[])
+                        .filter((k) => k === 'clinical' || dest.insurance_ready)
+                        .map((k) =>
+                          button(
+                            purposes[k],
+                            () => {
+                              pick(k);
+                              preview(undefined);
+                              confirm(false);
+                            },
+                            k,
+                            k === purpose,
+                          ),
+                        )}
                       {purpose && !answers && button('Preview exactly what will be shared', () => void run('preview'))}
                       {answers && purpose && (
                         <>

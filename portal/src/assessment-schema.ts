@@ -99,7 +99,7 @@ export const SECTIONS: Section[] = [
     fields: [
       { id: 'fullName', kind: 'text', label: 'Full Legal Name', required: true },
       { id: 'age', kind: 'number', label: 'Age', required: true },
-      { id: 'dateOfBirth', kind: 'date', label: 'Date of Birth' },
+      { id: 'dateOfBirth', kind: 'date', label: 'Date of Birth', help: 'Needed with the full legal name for insurance verification. You can still submit without it.' },
       {
         id: 'gender', kind: 'choice', label: 'Gender', // select
         options: ['Male', 'Female', 'Non-binary', 'Other'],

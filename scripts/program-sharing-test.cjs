@@ -42,6 +42,7 @@ ${original}`);
   await db.exec(fs.readFileSync('supabase/migrations/20261227140000_program_consent.sql', 'utf8'));
   const answers = {
     fullName: 'Example Client',
+    dateOfBirth: '1992-02-29',
     insuranceProvider: 'Example Plan',
     insurancePolicyNumber: 'DEMO',
     primarySubstances: 'demo',
@@ -77,6 +78,27 @@ ${original}`);
   const rev = (await list()).programs[0].release_updated;
   const send = (scope, ok = true, id = aid, action = 'send') =>
     q("select assessment_delivery($1,$2,$3,$4,$5,$6,$7,'Example') v", [id, action, listing, release, scope, ok, rev]);
+  assert.equal((await list()).programs[0].insurance_ready, true);
+  const replaceAnswers = (value) =>
+    db.query('update family_assessments set answers=$1 where id=$2', [JSON.stringify(value), aid]);
+  for (const patch of [
+    { dateOfBirth: undefined },
+    { dateOfBirth: '1993-02-29' },
+    { dateOfBirth: '2999-01-01' },
+    { fullName: '  ' },
+    { fullName: null },
+    { fullName: ['invalid'] },
+  ]) {
+    await replaceAnswers({ ...answers, ...patch });
+    assert.equal((await list()).programs[0].insurance_ready, false);
+    for (const scope of ['insurance', 'both']) {
+      await assert.rejects(send(scope, false, aid, 'preview'), /full legal name/);
+      await assert.rejects(send(scope), /full legal name/);
+    }
+  }
+  await replaceAnswers({ ...answers, dateOfBirth: undefined });
+  assert.ok((await send('clinical', false, aid, 'preview')).answers.primarySubstances);
+  await replaceAnswers(answers);
   await assert.rejects(send('clinical', false));
   await assert.rejects(send('insurance', true, no));
   await assert.rejects(send('marketing'));
@@ -98,7 +120,20 @@ ${original}`);
     }
     assert.equal(!!detail.answers.primarySubstances, scope !== 'insurance');
     assert.equal(!!detail.answers.insurancePolicyNumber, scope !== 'clinical');
+    if (scope !== 'clinical') {
+      assert.equal(detail.answers.fullName, answers.fullName);
+      assert.equal(detail.answers.dateOfBirth, answers.dateOfBirth);
+    }
     if (scope === 'insurance') {
+      assert.deepEqual(Object.keys(detail.answers).sort(), [
+        'dateOfBirth',
+        'fullName',
+        'insurancePolicyNumber',
+        'insuranceProvider',
+      ]);
+      await replaceAnswers({ ...answers, dateOfBirth: undefined });
+      await assert.rejects(read(id));
+      await replaceAnswers(answers);
       await q("select assessment_delivery($1,'stop',$2) v", [aid, id]);
       await assert.rejects(read(id));
     }

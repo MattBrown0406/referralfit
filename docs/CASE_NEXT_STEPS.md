@@ -60,3 +60,18 @@ In FamilyBridge use **Check progress sharing** and confirm documented permission
 ## Verification
 
 With both repositories beside each other and `@electric-sql/pglite` 0.6.4 available, run `node scripts/audit-handoff.mjs` for a synthetic two-database test. Run `npm run quality` and `deno test --node-modules-dir=none supabase/functions/ai-assist`. Check new, waiting, returned and rated cases with and without a key. Confirm no AI calls until authorized, no automatic handoff, and no access to a prior user's review. Test an offline request and a rejected code. Confirm a repeated transfer cannot create another draft.
+
+## Isolated Supabase test on December 27, 2026
+
+Two temporary Supabase branches used synthetic users, real password sign-ins, HTTPS Edge Functions and database calls. Both branches were deleted after testing. Production was untouched. Both branches reported migration failures and lacked expected columns or tables. The test applied the required schema components directly, including selected statements from older migrations. Branch-only configuration read the shared transport credential from Vault through a service-only function and pinned the destination to the FamilyBridge preview. A clean migration replay, normal production secret injection and full device UI testing remain unverified.
+
+- A fictional relative submitted a signed assessment. The receiving staff member retrieved the three selected topics. A second delivery with the same code failed. Unsigned requests, an unsubmitted assessment and another practice's access were denied.
+- The optional connection returned three tasks, one completed and one overdue. After an update the counts showed two completed and none overdue. Removing the second professional through the owner's staff management operation disconnected progress, erased the ReferralFit connection on refresh and denied further access to the removed user.
+- A program had no eligible destination until a fictional signed release was recorded. The admissions account saw exactly the insurance preview. Permission withdrawal ended access. Some denials returned generic 500 or 503 responses. Map these to clear access messages before release.
+- The insurance-only request initially succeeded without a birth date. The subsequent local fix requires full legal name and a valid birth date on insurance and combined requests. The revised rules were verified locally with the program sharing tests after the branches were removed.
+
+### Provider verification findings
+
+An expired plan still allowed progress refresh in the original build. A **preview-only** change applied the existing FamilyBridge three-day grace policy through `org_plan_active`. The trial checked the staff organization in `family_starter` and `manage_rf_progress` while permitting clear and stop. It checked the link organization again in `receive_family_starter` and `exchange_rf_progress` while permitting disconnection. Codes still worked one day into renewal. Ten days after expiry, new codes and delivery were blocked and progress disconnected.
+
+A code issued by a different active professional also worked. If access must be personal, require an explicit link between authenticated accounts and check that link together with the current practice plan, active staff membership and family plan permission on every operation. Do not rely on possession of the code to prove identity. Neither the trial plan check nor personal account linking is in the application migrations.
