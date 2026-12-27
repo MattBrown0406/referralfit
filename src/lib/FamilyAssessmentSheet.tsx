@@ -1,3 +1,4 @@
+import { AssessmentReview } from '../app/components/AssessmentReview';
 // The family assessment on a case (docs/FAMILY_ASSESSMENT.md): send the
 // family a private link in the practice's name (ReferralFit emails it, or
 // the practitioner texts it), see where it stands, and once it is finished,
@@ -484,6 +485,9 @@ export default function FamilyAssessmentSheet({ caseId, userId, recipient, onClo
               {assessmentAlerts(finished).some((alert) => alert.severity === 'urgent') ? (
                 <Text style={styles.urgentNote}>Reach out to the family today. If someone may be in danger, call 911; for a mental health crisis, call or text 988.</Text>
               ) : null}
+              {aiKeysSupported && hasKey && !loadError && (
+                <AssessmentReview key={userId + finished.id} assessment={finished} userId={userId} />
+              )}
               <View style={styles.card}>
                 <Text style={styles.cardTitle}>Level of care</Text>
                 <Text style={styles.body}>{dsmLine(finished.answers)}</Text>
