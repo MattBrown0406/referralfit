@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { Text, TouchableOpacity, View, StyleSheet } from 'react-native';
+import { SafetyMenu } from '../../lib/ContentSafety';
 import { reviewFacts } from '../../lib/assessment-review';
 import { AssistUnavailableError, invokeAssist } from '../../lib/ai-assist-api';
 import { getAnthropicKey } from '../../lib/outreach-api';
@@ -82,6 +83,7 @@ export function AssessmentReview({ assessment, userId }: { assessment: FamilyAss
               ))}
             </View>
           ))}
+          <SafetyMenu target={{ kind: 'ai' }} initialFeature="assessment" />
           {button('Discard review', () => set(undefined))}
         </>
       ) : preview ? (

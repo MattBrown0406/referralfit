@@ -105,6 +105,7 @@ const calls = [];
 const dependencies = {
   react,
   'react-native': { Text: 'text', TouchableOpacity: 'button', View: 'panel', StyleSheet: { create: (x) => x } },
+  '../../lib/ContentSafety': { SafetyMenu: 'report' },
   '../theme': { COLORS: {} },
   '../../lib/assessment-review': { reviewFacts },
   '../../lib/outreach-api': { getAnthropicKey: async (user) => (user === 'pro' ? key : null) },
@@ -153,8 +154,10 @@ render().press('I have permission');
 await tick();
 assert.deepEqual(calls[1], ['assessment_review', { facts: reviewFacts(raw) }, key]);
 assert.match(render().text, /Prepare for the family/);
+assert.match(render().text, /"initialFeature":"assessment"/);
 assert.match(render().text, /Questions for the treatment team/);
 assert.doesNotMatch(render().text, /SECRET/);
 render().press('Discard review');
+assert.doesNotMatch(render().text, /initialFeature/);
 assert.doesNotMatch(render().text, /Questions for the treatment team/);
 console.log('AI preview, permission, missing key, double tap, retry and discard passed.');
