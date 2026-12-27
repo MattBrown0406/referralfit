@@ -288,3 +288,7 @@
 !/tsconfig.json
 !/src/lib/ContentSafety.tsx
 !/src/lib/content-safety.ts
+!/src/app/components/AssessmentReview.tsx
+!/src/app/components/CaseNextActions.tsx
+!/src/lib/assessment-review.ts
+!/src/lib/case-next.ts
