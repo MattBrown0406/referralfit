@@ -148,12 +148,20 @@ ${original}`);
   assert.equal((await read(null)).length, 0);
   await db.exec('update case_releases set expires_on=null');
   assert.equal((await read(null)).length, 2);
+  for (const state of ['closed', 'lost']) {
+    await db.query('update cases set status=$1', [state]);
+    assert.equal((await read(null)).length, 0);
+    await db.exec("update cases set status='engaged'");
+    assert.equal((await read(null)).length, 0, 'reopening cannot reactivate a program grant');
+    await send('both');
+    assert.equal((await read(null)).length, 1);
+  }
   await q("select assessment_delivery($1,'withdraw') v", [aid]);
   assert.equal((await read(null)).length, 0);
   await assert.rejects(send('clinical'));
   assert.equal(await q('select count(*) v from rf_exchange.views'), 3);
   console.log(
-    'Consent and program portal passed: decline, stale terms, no release, approval, previews, scopes, wrong listing, duplicates, revocation, expiry, withdrawal and reads.',
+    'Consent and program portal passed: decline, stale terms, no release, approval, previews, scopes, wrong listing, duplicates, revocation, expiry, case reopening, withdrawal and reads.',
   );
 })()
   .catch((e) => {

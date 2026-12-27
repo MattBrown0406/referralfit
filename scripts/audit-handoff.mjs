@@ -55,6 +55,8 @@ insert into org_staff(id,org_id,user_id) values('${staff}','${org}','${u}');`);
     create schema auth; create schema rf_exchange;
     create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz,deleted_at timestamptz,banned_until timestamptz,is_anonymous boolean);
     create table orgs(id uuid primary key);
+    create table org_members(user_id uuid primary key, org_id uuid);
+    insert into org_members values('${rfUser}','${rfOrg}');
     create table cases(id uuid primary key,org_id uuid,status text,is_sample boolean default false);
     insert into auth.users values('${rfUser}','provider@example.invalid',now());insert into orgs values('${rfOrg}');
     insert into cases values('${caseId}','${rfOrg}','engaged',false);
@@ -63,13 +65,19 @@ insert into org_staff(id,org_id,user_id) values('${staff}','${org}','${u}');`);
   await rfDb.exec(fs.readFileSync('referralfit/supabase/migrations/20261227160000_provider_mailbox.sql', 'utf8'));
   function connection() {
     let where,
-      remove = false;
+      remove = false,
+      stopping = false;
     return {
       select() {
         return this;
       },
       match(w) {
         where = w;
+        return this;
+      },
+      update(values) {
+        assert.deepEqual(values, { stopping: true });
+        stopping = true;
         return this;
       },
       delete() {
@@ -80,7 +88,7 @@ insert into org_staff(id,org_id,user_id) values('${staff}','${org}','${u}');`);
         return {
           data: (
             await rfDb.query(
-              'select transfer_key,expires from rf_progress_connections where case_id=$1 and org_id=$2 and owner_id=$3',
+              'select transfer_key,expires,stopping from rf_progress_connections where case_id=$1 and org_id=$2 and owner_id=$3',
               [where.case_id, where.org_id, where.owner_id],
             )
           ).rows[0],
@@ -94,9 +102,10 @@ insert into org_staff(id,org_id,user_id) values('${staff}','${org}','${u}');`);
         return {};
       },
       async eq(field, key) {
-        assert.ok(remove && field === 'transfer_key');
+        assert.ok((remove || stopping) && field === 'transfer_key');
         await rfDb.query(
-          'delete from rf_progress_connections where case_id=$1 and org_id=$2 and owner_id=$3 and transfer_key=$4',
+          (remove ? 'delete from rf_progress_connections' : 'update rf_progress_connections set stopping=true') +
+            ' where case_id=$1 and org_id=$2 and owner_id=$3 and transfer_key=$4',
           [where.case_id, where.org_id, where.owner_id, key],
         );
         return {};
@@ -195,6 +204,7 @@ insert into org_staff(id,org_id,user_id) values('${staff}','${org}','${u}');`);
     return fn;
   }
   const receive = handler('FamilyBridge/supabase/functions/referralfit-starter/index.ts', fb);
+  let interruptStop = false;
   let payloads = [],
     inbox = [];
   const send = handler('referralfit/supabase/functions/family-starter/index.ts', rf, (url, o) => {
@@ -206,6 +216,7 @@ insert into org_staff(id,org_id,user_id) values('${staff}','${org}','${u}');`);
       return new Response('{}');
     }
     payloads.push(JSON.parse(o.body));
+    if (interruptStop && payloads.at(-1).progress === 'stop') return new Response('{}', { status: 503 });
     return receive(new Request(url, o));
   });
   const call = async (p = {}, token = 'ok') =>
@@ -628,7 +639,8 @@ insert into org_staff(id,org_id,user_id) values('${staff}','${org}','${u}');`);
   assert.equal((await db.query('select count(*) as n from fb_starter.accounts where user_id=$1', [u])).rows[0].n, 1);
   console.log('Second active practitioner could not redirect a draft or progress grant. Codes stayed unused.');
   const grant = await issue();
-  assert.equal((await ask('pair', grant, false)).status, 503);
+  assert.equal((await ask('pair', grant, false)).status, 400);
+  assert.equal((await ask(['read'])).status, 400);
   account.email = 'unrelated@example.invalid';
   assert.notEqual((await ask('pair', grant)).value.connected, true);
   account.email = email;
@@ -674,6 +686,13 @@ insert into org_staff(id,org_id,user_id) values('${staff}','${org}','${u}');`);
   await db.query("select manage_rf_progress($1,'stop',false)", [id]);
   assert.equal((await ask('read')).value.connected, false);
   assert.ok((await ask('pair', await issue())).value.connected);
+  interruptStop = true;
+  assert.equal((await ask('stop')).status, 503);
+  assert.equal((await ask('read')).status, 503);
+  assert.equal(payloads.at(-1).progress, 'stop');
+  interruptStop = false;
+  assert.deepEqual((await ask('read')).value, { connected: false });
+  assert.equal(payloads.at(-1).progress, 'stop');
   assert.equal((await ask('stop')).value.connected, false);
   assert.equal((await db.query('select count(*) n from fb_starter.progress')).rows[0].n, 0);
   assert.ok((await ask('pair', await issue())).value.connected);
@@ -700,7 +719,18 @@ insert into org_staff(id,org_id,user_id) values('${staff}','${org}','${u}');`);
   assert.equal((await db.query('select count(*) n from fb_starter.accounts')).rows[0].n, 0);
   assert.ok((await ask('pair', await issue())).value.connected);
   console.log('Verified email, account pinning, legacy rejection, grace, expiry, removal, unlink and re-pair passed.');
+  await rfDb.exec('delete from org_members');
+  assert.equal((await rfDb.query('select count(*) n from rf_progress_connections')).rows[0].n, 0);
+  const lateInsert = () =>
+    rfDb.query(
+      "insert into rf_progress_connections(case_id,owner_id,org_id,expires,transfer_key) values($1,$2,$3,now()+interval '1 day','late')",
+      [caseId, rfUser, rfOrg],
+    );
+  await assert.rejects(lateInsert(), /Case access changed/);
+  await rfDb.query('insert into org_members values($1,$2)', [rfUser, rfOrg]);
+  assert.ok((await ask('pair', await issue())).value.connected);
   await rfDb.exec("update cases set status='closed'");
+  await assert.rejects(lateInsert(), /Case access changed/);
   assert.equal((await rfDb.query('select count(*) n from rf_progress_connections')).rows[0].n, 0);
   console.log(
     'Separate databases passed: permission, pairing, replay, private counts, updates, revocation on both sides, scope changes and closed cases.',

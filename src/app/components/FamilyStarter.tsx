@@ -380,6 +380,16 @@ function Progress({ caseId }: { caseId: string }) {
     [busy, wait] = useState(false),
     [error, fail] = useState(false);
   const lock = useRef(false);
+  useEffect(() => {
+    if (!summary?.connected) return;
+    // Clear stale counts while the panel is left open. Refresh requires a fresh access check.
+    const remaining = summary.expires ? Date.parse(summary.expires) - Date.now() : 0;
+    const timer = setTimeout(
+      () => show((current) => (current === summary ? undefined : current)),
+      Math.max(0, Math.min(60000, remaining)),
+    );
+    return () => clearTimeout(timer);
+  }, [summary]);
   async function update(progress: 'read' | 'pair' | 'stop') {
     if (lock.current) return;
     lock.current = true;
@@ -489,8 +499,8 @@ function Progress({ caseId }: { caseId: string }) {
           )}
           {error && (
             <Text accessibilityRole="alert">
-              Progress unavailable. Check your Provider plan, matching verified emails and permission. Refresh or stop
-              sharing in FamilyBridge.
+              Progress unavailable. If you requested a disconnect, it is unconfirmed. Refresh to retry or stop sharing
+              in FamilyBridge. Otherwise check your Provider plan, verified emails and permission.
             </Text>
           )}
           <TouchableOpacity

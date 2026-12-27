@@ -110,7 +110,7 @@ export default function FamilyAssessmentSheet({ allowStarter, caseId, userId, re
   const [busy, setBusy] = useState<'' | 'email' | 'share' | 'stop' | 'delete' | 'ai' | 'card'>('');
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   // `ready`: the links were asked for (so "cannot be shown" never flashes while they load).
-  const [photos, setPhotos] = useState<{ front: string | null; back: string | null; ready?: boolean }>({ front: null, back: null });
+  const [loadedPhotos, setPhotos] = useState<{ assessmentId?: string; front: string | null; back: string | null; ready?: boolean }>({ front: null, back: null });
   const [openSection, setOpenSection] = useState<string | null>(null);
   const [showConsent, setShowConsent] = useState(false);
   const [hasKey, setHasKey] = useState(false);
@@ -124,7 +124,7 @@ export default function FamilyAssessmentSheet({ allowStarter, caseId, userId, re
   const mountedRef = useRef(true);
   // One action at a time, even with two quick taps before a re-render.
   const busyRef = useRef(false);
-  useEffect(() => () => { mountedRef.current = false; }, []);
+  useEffect(() => { mountedRef.current = true; return () => { mountedRef.current = false; }; }, []);
 
   const load = useCallback(async () => {
     try {
@@ -158,11 +158,13 @@ export default function FamilyAssessmentSheet({ allowStarter, caseId, userId, re
   // Only on the newest assessment: an old stopped or expired one is history, not "reach out today".
   const earlyAlerts = current && current.id === newest?.id && !finished && current.status !== 'revoked' && Object.keys(current.answers).length ? assessmentAlerts(current) : [];
 
+  const photos = finished && loadedPhotos.assessmentId === finished.id
+    ? loadedPhotos : { front: null, back: null, ready: false };
   // Card photos: short-lived links, fetched when a finished assessment has them.
   useEffect(() => {
     if (!finished || (!finished.cardFront && !finished.cardBack)) { setPhotos({ front: null, back: null }); return; }
     let active = true;
-    void cardPhotoUrls(finished).then((urls) => { if (active) setPhotos({ ...urls, ready: true }); });
+    void cardPhotoUrls(finished).then((urls) => { if (active) setPhotos({ ...urls, assessmentId: finished.id, ready: true }); });
     return () => { active = false; };
   }, [finished]);
 

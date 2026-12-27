@@ -24,6 +24,7 @@ export function FamilyAssessmentModal(app: AppModel, record: CaseRecord) {
   return (
     <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setFamilyAssessmentCaseId(null)}>
       <FamilyAssessmentSheet
+        key={JSON.stringify([activeUserId, record.id])}
         caseId={record.id}
         userId={activeUserId}
         allowStarter={!caseIsSample(record, app.sampleIdx) && !['closed','lost'].includes(record.status)}

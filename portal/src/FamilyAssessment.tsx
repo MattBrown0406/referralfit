@@ -131,6 +131,17 @@ export default function FamilyAssessment() {
   const unconfirmedRef = useRef<Answers[]>([]);
   const editsRef = useRef(0);
   const conflictsRef = useRef(0);
+  const consentContext = useRef('');
+  const refreshConsent = useCallback((next: Extract<AssessmentView, { status: 'open' }>, changed: boolean) => {
+    const context = JSON.stringify([token, next.practiceName, next.consentVersion, next.consentText, next.cardFront, next.cardBack]);
+    if (changed || context !== consentContext.current) {
+      consentContext.current = context;
+      conflictsRef.current += 1;
+      setSharePrograms(false);
+      setAgreed(false);
+      setSignName('');
+    }
+  }, [token]);
 
   // What is waiting to be saved; one save at a time, the newest answers last.
   const dirtyRef = useRef(false);
@@ -158,11 +169,7 @@ export default function FamilyAssessment() {
       if (keepPlace && next.status === 'open' && (editsRef.current !== edits || dirtyRef.current || savingRef.current)) return next;
       setView(next);
       if (next.status === 'open') {
-        if (!keepPlace || !sameAnswers(answersRef.current, next.answers)) {
-          setSharePrograms(false);
-          setAgreed(false);
-          setSignName('');
-        }
+        refreshConsent(next, !keepPlace || !sameAnswers(answersRef.current, next.answers));
         answersRef.current = next.answers;
         baseRef.current = next.answers;
         revisionRef.current = next.revision;
@@ -183,7 +190,7 @@ export default function FamilyAssessment() {
       setLoad((current) => (current === 'ready' ? current : 'unreachable'));
       return null;
     }
-  }, [token]);
+  }, [token, refreshConsent]);
 
   useEffect(() => {
     // Keep the token out of history entries and screenshots of the address bar.
@@ -227,13 +234,13 @@ export default function FamilyAssessment() {
     setFlagAnswers(merged);
     setCards({ front: fresh.cardFront, back: fresh.cardBack });
     if (!sameAnswers(merged, fresh.answers)) dirtyRef.current = true;
+    setView(fresh);
+    refreshConsent(fresh, !own);
     if (!own) {
-      conflictsRef.current += 1;
-      setSharePrograms(false); setAgreed(false); setSignName('');
       setNotice('Some answers were also changed in another tab or on another device. Both sets of changes are kept; please look this section over.');
     }
     return own ? 'own' : 'merged';
-  }, [token, fetchView]);
+  }, [token, fetchView, refreshConsent]);
 
   // Every save goes with keepalive (when small enough for it), so one made
   // as the page is hidden or closed still arrives after the page is gone.
@@ -447,7 +454,7 @@ export default function FamilyAssessment() {
     // them over before signing for them.
     if (conflictsRef.current !== conflicts) {
       setSubmitting(false);
-      setNotice('Some answers were changed on another device while you were signing. Please look them over, then sign again.');
+      setNotice('The assessment or consent terms changed while you were signing. Please review them and sign again.');
       return;
     }
     // Answers to questions that are now hidden are not kept.

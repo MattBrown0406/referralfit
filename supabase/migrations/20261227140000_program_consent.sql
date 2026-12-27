@@ -60,6 +60,20 @@ create table rf_exchange.deliveries(
 );
 create index delivery_assessment on rf_exchange.deliveries(assessment);
 create index delivery_listing on rf_exchange.deliveries(listing,ends);
+-- Closing or moving a case ends existing grants even if the case is later reopened.
+create function rf_exchange.retire_deliveries() returns trigger
+language plpgsql security definer set search_path='' as $$
+begin
+  update rf_exchange.deliveries d set stopped=now(), stopped_by=auth.uid()
+    from public.family_assessments a
+    where a.case_id=old.id and d.assessment=a.id and d.stopped is null;
+  return new;
+end $$;
+revoke all on function rf_exchange.retire_deliveries() from public,anon,authenticated;
+create trigger rf_retire_deliveries after update on public.cases for each row
+  when (new.org_id is distinct from old.org_id or new.status in ('closed','lost') or new.is_sample)
+  execute function rf_exchange.retire_deliveries();
+
 create table rf_exchange.views(
   delivery uuid references rf_exchange.deliveries(id) on delete cascade,
   viewer uuid not null, opened timestamptz not null default now()
@@ -169,7 +183,7 @@ declare
 begin
   if actor is null or workspace is null then raise exception 'Sign in required'; end if;
   select x.* into strict a from public.family_assessments x join public.cases c on c.id=x.case_id
-    where x.id=p_assessment and c.org_id=workspace and x.status='submitted' and not c.is_sample for update of x;
+    where x.id=p_assessment and c.org_id=workspace and x.status='submitted' and not c.is_sample for update of x for share of c;
   if p_action='withdraw' and a.program_permission and a.program_withdrawn_at is null then
     update public.family_assessments set program_withdrawn_at=now(),program_withdrawn_by=actor where id=a.id;
     update rf_exchange.deliveries set stopped=now(),stopped_by=actor where assessment=a.id and stopped is null;

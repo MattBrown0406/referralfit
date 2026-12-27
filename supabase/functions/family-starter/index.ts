@@ -45,8 +45,10 @@ Deno.serve(async (req) => {
     }
     if (input?.progress !== 'stop' && (await mailbox(user.data.user, secret, 'status', null)) !== 'verified')
       return reply(403);
-    if (input?.progress) {
+    if (input?.progress !== undefined) {
+      if (typeof input.caseId !== 'string' || !uuid.test(input.caseId)) return reply(400);
       const data = await progress(client, user.data.user.id, input, target, secret, provider);
+      if (typeof data === 'number') return reply(data);
       return Response.json(data, { headers });
     }
     const topics = checkedTopics(input?.topics);

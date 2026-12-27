@@ -10,31 +10,46 @@ export async function progress(
   secret: string,
   provider: Provider,
 ) {
-  const action = input.progress;
+  let action = input.progress;
   const id = input.caseId;
-  if (!owner || typeof id !== 'string' || !['pair', 'read', 'stop'].includes(String(action))) throw Error();
+  if (!owner || typeof id !== 'string' || typeof action !== 'string' || !['pair', 'read', 'stop'].includes(action))
+    return 400;
   const { data: record, error } = await client
     .from('cases')
     .select('id,status,org_id')
     .eq('id', id)
     .eq('is_sample', false)
     .maybeSingle();
-  if (error || !record || ['closed', 'lost'].includes(record.status)) throw Error();
+  if (error) throw Error();
+  if (!record || ['closed', 'lost'].includes(record.status)) return 403;
   const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
   const where = { case_id: id, owner_id: owner, org_id: record.org_id };
   const rows = () => admin.from('rf_progress_connections');
-  const { data: link, error: loadError } = await rows().select('transfer_key,expires').match(where).maybeSingle();
+  const { data: link, error: loadError } = await rows()
+    .select('transfer_key,expires,stopping')
+    .match(where)
+    .maybeSingle();
   if (loadError) throw Error();
-  if (link && (action === 'stop' || Date.parse(link.expires) <= Date.now())) {
-    const { error } = await rows().delete().match(where).eq('transfer_key', link.transfer_key);
+  const retire = async (key: string) => {
+    const { error } = await rows().delete().match(where).eq('transfer_key', key);
     if (error) throw Error();
-    if (action !== 'stop') return { connected: false };
-  }
+    return { connected: false };
+  };
+  if (link && Date.parse(link.expires) <= Date.now()) return retire(link.transfer_key);
   if (action === 'pair') {
-    if (link || !valid(input.code) || input.authorized !== true) throw Error();
-  } else if (!link) return { connected: false };
+    if (!valid(input.code) || input.authorized !== true) return 400;
+    if (link) return 409;
+  } else {
+    if (!link) return { connected: false };
+    // Never resume reads after a failed disconnect. Refresh retries only the stop.
+    if (link.stopping) action = 'stop';
+    else if (action === 'stop') {
+      const { error } = await rows().update({ stopping: true }).match(where).eq('transfer_key', link.transfer_key);
+      if (error) throw Error();
+    }
+  }
   const token = action === 'pair' ? input.code : link?.transfer_key;
   if (!valid(token)) throw Error();
   const result = await fetch(target, {
@@ -44,15 +59,14 @@ export async function progress(
     headers: { 'Content-Type': 'application/json', 'x-starter-secret': secret },
     body: JSON.stringify({ version: 4, progress: action, token, ...provider(token) }),
   });
-  if (action === 'stop') return { connected: false };
-  if (result.status === 410 && link) {
-    const { error } = await rows().delete().match(where).eq('transfer_key', link.transfer_key);
-    if (error) throw Error();
-    return { connected: false };
-  }
+  if (result.status === 410) return link ? retire(token) : 409;
   if (!result.ok) throw Error();
   const data = await result.json();
-  if (!Number.isFinite(Date.parse(data.expires))) throw Error();
+  if (action === 'stop') {
+    if (data.stopped !== true) throw Error();
+    return retire(token);
+  }
+  if (!(Date.parse(data.expires) > Date.now())) throw Error();
   if (action === 'pair') {
     if (!valid(data.key)) throw Error();
     const { error } = await rows().insert({ ...where, transfer_key: data.key, expires: data.expires });
