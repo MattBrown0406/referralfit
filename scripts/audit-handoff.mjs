@@ -30,6 +30,8 @@ create table org_staff(name text,role text,id uuid primary key, org_id uuid, use
     ),
   );
   await db.exec(fs.readFileSync('FamilyBridge/supabase/migrations/20270101020000_verified_provider.sql', 'utf8'));
+  await db.exec("alter table organizations add column connect_code text default 'BRIDGE01'; create function org_at_capacity(oid uuid) returns boolean language sql as $$ select false $$;");
+  await db.exec(fs.readFileSync('FamilyBridge/supabase/migrations/20270101030000_connected_care.sql', 'utf8'));
   await db.exec(fs.readFileSync('FamilyBridge/supabase/tests/starter/referralfit.test.sql', 'utf8'));
   const env = {
     RESEND_API_KEY: 'synthetic',
@@ -117,6 +119,7 @@ insert into org_staff(id,org_id,user_id) values('${staff}','${org}','${u}');`);
   const account = { id: rfUser, email: 'provider@EXAMPLE.invalid', email_confirmed_at: new Date().toISOString() };
   let rf = {
     async rpc(name, p) {
+      if (name === 'assessment_care_stage') return {data:p.p_assessment===assessmentId ? 'transition' : null};
       assert.equal(name, 'rf_provider_mailbox');
       return {
         data: (
@@ -150,6 +153,8 @@ insert into org_staff(id,org_id,user_id) values('${staff}','${org}','${u}');`);
   };
   let fb = {
     rpc: async (name, params) => {
+      if (name === 'rf_invitation') return {data:(await db.query('select rf_invitation($1,$2,$3,$4) result',
+        [params.p_nonce,params.p_subject,params.p_proof,params.p_practice])).rows[0].result};
       if (name === 'exchange_rf_progress')
         return {
           data: (
@@ -305,6 +310,7 @@ insert into org_staff(id,org_id,user_id) values('${staff}','${org}','${u}');`);
   assert.equal(await call({ email, subject: rfUser, proof: 'f'.repeat(64) }), 409);
   await db.exec("update auth.users set email='provider@example.invalid'");
   await db.exec("update organizations set plan='none'");
+  assert.equal(await call({invite:true}),403);
   assert.equal(await call(), 409);
   await assert.rejects(db.query("select family_starter($1,'issue')", [id]), /Provider plan/);
   await db.exec("update organizations set plan='solo',plan_until=now()-interval '1 day'");
@@ -329,6 +335,19 @@ insert into org_staff(id,org_id,user_id) values('${staff}','${org}','${u}');`);
 
   // Simulate the professional's manual path through both real React components.
   await db.query("select family_starter($1,'clear')", [id]);
+  assert.equal(await call({invite:true}),200);
+  assert.deepEqual(Object.keys(payloads.at(-1)).sort(),['nonce','practice','proof','subject','version']);
+  assert.equal(await call({invite:true,practice:'OTHER001'}),403);
+  assert.equal(await call({invite:true,practice:'BRIDGE01'}),200);
+  const nextCode=(await db.query("select family_starter($1,'issue')->>'code' code",[id])).rows[0].code;
+  assert.equal(await call({code:nextCode,stage:'acceptance',topics:[]}),409);
+  assert.equal(await call({code:nextCode,stage:'transition',topics:['private']}),400);
+  assert.equal(await call({code:nextCode,stage:'transition',topics:[]}),200);
+  assert.deepEqual(payloads.at(-1).topics,['transition']);
+  assert.deepEqual((await db.query("select family_starter($1,'read')->'topics' topics",[id])).rows[0].topics,['transition']);
+  assert.equal(await call({code:nextCode,stage:'transition',topics:[]}),409);
+  await db.query("select family_starter($1,'clear')",[id]);
+  console.log('Provider practice verification, minimal invitation, stale stage refusal and one-use discharge task passed.');
   const en = JSON.parse(fs.readFileSync('FamilyBridge/src/locales/en/pro.json', 'utf8'));
   const t = (key) => key.split('.').reduce((obj, k) => obj[k], en);
   function mount(path, name, props, modules) {

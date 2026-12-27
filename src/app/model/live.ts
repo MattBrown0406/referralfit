@@ -80,8 +80,11 @@ export function useLiveData(
   const { openCaseById } = caseFile;
   const { refreshFromServer } = serverRefresh;
   const notificationTapRef = useRef<(...args: Parameters<Parameters<typeof subscribeToNotificationResponses>[0]>) => void>(() => undefined);
-  notificationTapRef.current = (target, partnerId, caseId, placementRequestId, refresh) => {
-    setPendingNav({ target, partnerId, caseId, placementRequestId, at: Date.now() });
+  useEffect(() => {
+    if (!matchFormState.familyAssessmentCaseId) matchFormState.setAssessmentNotice(null);
+  }, [matchFormState.familyAssessmentCaseId]);
+  notificationTapRef.current = (target, partnerId, caseId, placementRequestId, refresh, assessmentId) => {
+    setPendingNav({ target, partnerId, caseId, placementRequestId, assessmentId, at: Date.now() });
     // A lead that arrived since the last refresh is not on this phone yet.
     // A discharge handoff (refresh) changed a case already here: its status,
     // the referral's outcome, a new step and the check-ins (audit round 3, B-4).
@@ -105,6 +108,23 @@ export function useLiveData(
         clearSince = Date.now();
       } else if (Date.now() - clearSince >= SHEET_SWAP_MS) {
         const { target, partnerId, caseId, placementRequestId } = pendingNav;
+        if (target === 'assessment') {
+          if (caseId && pendingNav.assessmentId && !latestCasesRef.current.some(item => item.id === caseId)
+              && Date.now() - pendingNav.at < 15000) {
+            if (Date.now() - pendingNav.at < 1200) void refreshFromServer('pull').catch(() => undefined);
+            timer = setTimeout(check, 1000);
+            return;
+          }
+          setPendingNav(null);
+          setTab('home');
+          const record = latestCasesRef.current.find(item => item.id === caseId);
+          if (record && !record.isSample && caseId && pendingNav.assessmentId) {
+            openCaseById(caseId);
+            matchFormState.setAssessmentNotice({caseId,assessmentId:pendingNav.assessmentId});
+            matchFormState.setFamilyAssessmentCaseId(caseId);
+          } else Alert.alert('Assessment unavailable', 'Refresh your cases and check your access.');
+          return;
+        }
         setPendingNav(null);
         if (target === 'placement') {
           // A program answered: its request's answers, read fresh on open.
@@ -187,7 +207,7 @@ export function useLiveData(
     if (!session?.user?.id) return undefined;
     // Through a ref, so the handler always sees this render's state (the
     // subscription itself lives for the whole sign-in).
-    return subscribeToNotificationResponses((target, partnerId, caseId, placementRequestId) => notificationTapRef.current(target, partnerId, caseId, placementRequestId));
+    return subscribeToNotificationResponses((...args) => notificationTapRef.current(...args));
   }, [session?.user?.id]);
 
   // Share to ReferralFit (docs/DAY_REVIEW.md): text or a link shared from

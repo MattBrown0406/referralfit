@@ -45,7 +45,7 @@ export function useShellState() {
   // share sheet, or a picker is up, the tap waits (up to 10 minutes) until the
   // user closes it, then opens its target. Nothing is dismissed for them, so
   // no sheet can be left frozen half-closed.
-  const [pendingNav, setPendingNav] = useState<{ target: Parameters<Parameters<typeof subscribeToNotificationResponses>[0]>[0]; partnerId?: string; caseId?: string; placementRequestId?: string; at: number } | null>(null);
+  const [pendingNav, setPendingNav] = useState<{ target: Parameters<Parameters<typeof subscribeToNotificationResponses>[0]>[0]; partnerId?: string; caseId?: string; placementRequestId?: string; assessmentId?: string; at: number } | null>(null);
 
   // A case another practice shared with this one, open in its own sheet
   // (docs/CASE_TEAMS.md). Its id is the other practice's case id.

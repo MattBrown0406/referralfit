@@ -645,7 +645,7 @@ export function cancelReferralFitNotifications(): Promise<void> {
 // (see docs/NOTIFICATIONS.md) carry { kind, user_id, case_id, ... } and
 // nothing private: the app resolves the item after sign-in. Either way a tap
 // is honored only for the account the notification was addressed to.
-export type NotificationTarget = 'home' | 'directory' | 'case' | 'workspace' | 'placement' | 'day_review' | 'shared_case';
+export type NotificationTarget = 'home' | 'directory' | 'case' | 'workspace' | 'placement' | 'day_review' | 'shared_case' | 'assessment';
 
 export type RemotePushData = {
   kind?: string;
@@ -654,6 +654,7 @@ export type RemotePushData = {
   follow_up_id?: string;
   global_partner_id?: string;
   placement_request_id?: string;
+  assessment_id?: string;
   discharge_handoff_id?: string;
 };
 
@@ -662,7 +663,7 @@ const PUSH_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 // refresh: read everything again on the tap, even for a case already on the
 // phone (a discharge handoff changed the case, its referral and its steps
 // on the server).
-export function remotePushTarget(data: RemotePushData): { target: NotificationTarget; caseId?: string; placementRequestId?: string; refresh?: boolean } | null {
+export function remotePushTarget(data: RemotePushData): { target: NotificationTarget; caseId?: string; placementRequestId?: string; refresh?: boolean; assessmentId?: string } | null {
   switch (data.kind) {
     case 'new_lead':
     case 'assigned_to_me':
@@ -687,6 +688,11 @@ export function remotePushTarget(data: RemotePushData): { target: NotificationTa
       return typeof data.placement_request_id === 'string' && PUSH_UUID_RE.test(data.placement_request_id)
         ? { target: 'placement', placementRequestId: data.placement_request_id.toLowerCase() }
         : { target: 'home' };
+    case 'assessment_ready':
+      return typeof data.case_id === 'string' && PUSH_UUID_RE.test(data.case_id)
+        && typeof data.assessment_id === 'string' && PUSH_UUID_RE.test(data.assessment_id)
+        ? { target: 'assessment', caseId: data.case_id.toLowerCase(), assessmentId: data.assessment_id.toLowerCase(), refresh: true }
+        : { target: 'home', refresh: true };
     case 'case_team_post':
       // A shared case: the home practice's own case file, or for a team
       // practice the shared case sheet (the app decides from its case list).
@@ -698,8 +704,8 @@ export function remotePushTarget(data: RemotePushData): { target: NotificationTa
   }
 }
 
-type TapListener = (target: NotificationTarget, partnerId?: string, caseId?: string, placementRequestId?: string, refresh?: boolean) => void;
-type Tap = { requestId: string; ownerId: string; target: NotificationTarget; partnerId?: string; caseId?: string; placementRequestId?: string; refresh?: boolean };
+type TapListener = (target: NotificationTarget, partnerId?: string, caseId?: string, placementRequestId?: string, refresh?: boolean, assessmentId?: string) => void;
+type Tap = { requestId: string; ownerId: string; target: NotificationTarget; partnerId?: string; caseId?: string; placementRequestId?: string; refresh?: boolean; assessmentId?: string };
 
 const tapListeners = new Set<TapListener>();
 // Taps that arrived while no account was active yet (the app was launched by
@@ -717,7 +723,7 @@ function tapOf(response: Notifications.NotificationResponse | null): Tap | null 
     if (typeof data.user_id !== 'string' || !data.user_id) return null;
     const remote = remotePushTarget(data);
     if (!remote) return null;
-    return { requestId, ownerId: data.user_id.toLowerCase(), target: remote.target, caseId: remote.caseId, placementRequestId: remote.placementRequestId, refresh: remote.refresh };
+    return { requestId, ownerId: data.user_id.toLowerCase(), target: remote.target, caseId: remote.caseId, placementRequestId: remote.placementRequestId, refresh: remote.refresh, assessmentId: remote.assessmentId };
   }
   if (typeof data.ownerId !== 'string' || !data.ownerId) return null;
   if (data.target !== 'home' && data.target !== 'directory' && data.target !== 'day_review') return null;
@@ -732,7 +738,7 @@ function deliverTap(tap: Tap): boolean {
   if (tap.ownerId !== scheduleOwnerId.toLowerCase()) return true;
   if (!tapListeners.size) return false;
   handledResponseIds.add(tap.requestId);
-  for (const listener of Array.from(tapListeners)) listener(tap.target, tap.partnerId, tap.caseId, tap.placementRequestId, tap.refresh);
+  for (const listener of Array.from(tapListeners)) listener(tap.target, tap.partnerId, tap.caseId, tap.placementRequestId, tap.refresh, tap.assessmentId);
   return true;
 }
 

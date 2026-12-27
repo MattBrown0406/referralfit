@@ -53,3 +53,11 @@ export function validTopics(value: unknown, allowed = Object.keys(templates)): v
     value.every((k) => typeof k === 'string' && allowed.includes(k) && Object.hasOwn(templates, k))
   );
 }
+
+export const careSteps = {
+  "acceptance": "Confirm the admission date, availability and travel plan with the accepting program.",
+  "admission": "Confirm who will speak with the treatment team and schedule a family check-in.",
+  "transition": "Review discharge arrangements, transportation and the first follow-up appointment.",
+  "aftercare": "Check in about aftercare attendance, family boundaries and the next support meeting."
+} as const;
+export type CareStage = keyof typeof careSteps;

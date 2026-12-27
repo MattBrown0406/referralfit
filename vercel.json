@@ -1,6 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "git": { "deploymentEnabled": { "main": false, "feat/placement-family-onboarding": false, "feat/recovery-plan-sharing": false } },
+  "git": { "deploymentEnabled": { "main": false, "feat/connected-care": false, "feat/placement-family-onboarding": false, "feat/recovery-plan-sharing": false } },
   "framework": null,
   "installCommand": "npm ci",
   "buildCommand": "npx expo export --platform web",

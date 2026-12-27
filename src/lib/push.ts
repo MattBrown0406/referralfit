@@ -23,7 +23,7 @@ import { supabase } from './supabase';
 export const androidRemotePushUnavailable = Platform.OS === 'android';
 const androidPushReason = 'Remote notifications are unavailable in this Android version. Open Home and refresh to see new activity.';
 
-export type NotificationKind = 'new_lead' | 'assigned_to_me' | 'overdue_mine' | 'directory_decision' | 'directory_submission' | 'bed_opened' | 'placement_response' | 'discharge_handoff' | 'case_team_post';
+export type NotificationKind = 'new_lead' | 'assigned_to_me' | 'overdue_mine' | 'directory_decision' | 'directory_submission' | 'bed_opened' | 'placement_response' | 'discharge_handoff' | 'case_team_post' | 'assessment_ready';
 
 export type NotificationPreferences = {
   pushEnabled: boolean;
@@ -35,6 +35,7 @@ export type NotificationPreferences = {
   bedOpened: boolean; // opt-in: a program you favorited or added to your network opens a bed
   placementResponse: boolean; // a program answers a placement request you sent
   dischargeHandoff: boolean; // a program sends a discharge and aftercare handoff for a client you placed
+  assessmentReady: boolean;
   caseTeamPost: boolean; // a practice on a shared case team posts (docs/CASE_TEAMS.md)
 };
 
@@ -48,6 +49,7 @@ export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = {
   bedOpened: false,
   placementResponse: true,
   dischargeHandoff: true,
+  assessmentReady: true,
   caseTeamPost: true,
 };
 
@@ -58,6 +60,7 @@ export const NOTIFICATION_KIND_ROWS: { key: NotificationKind; label: string; des
   { key: 'directory_decision', label: 'A directory decision', description: 'When ReferralFit reviews a listing your practice submitted.' },
   { key: 'placement_response', label: 'A program answers my placement request', description: 'Bed, fit and cost answers, as they come in. Several at once arrive as one heads-up.' },
   { key: 'discharge_handoff', label: 'A program sends a discharge handoff', description: 'When a program you placed a client with sends the discharge and aftercare plan, or a note on it.' },
+  { key: 'assessment_ready', label: 'A family completes an assessment', description: 'Open the returned assessment. Priority alerts use different wording.' },
   { key: 'case_team_post', label: 'A case team post', description: 'Another practice on a shared case posts an update you can read.' },
   { key: 'bed_opened', label: 'A bed opens at a program I follow', description: 'When a program you favorited or added to your network goes from full or unknown to a bed open. Off until you turn it on.' },
   { key: 'directory_submission', label: 'A new directory submission', description: 'Platform admins only.', adminOnly: true },
@@ -72,6 +75,7 @@ const KIND_COLUMNS: Record<NotificationKind, keyof NotificationPreferences> = {
   bed_opened: 'bedOpened',
   placement_response: 'placementResponse',
   discharge_handoff: 'dischargeHandoff',
+  assessment_ready: 'assessmentReady',
   case_team_post: 'caseTeamPost',
 };
 
@@ -103,6 +107,7 @@ type PreferencesRow = {
   // Added by 20261208140000_discharge_handoffs.sql; same.
   discharge_handoff?: boolean | null;
   // Added by 20261208130000_case_teams.sql; same (on by default there).
+  assessment_ready?: boolean | null;
   case_team_post?: boolean | null;
 };
 
@@ -120,6 +125,7 @@ function mapPreferences(row: PreferencesRow | null): NotificationPreferences {
     // On by default: a row saved by an older build never set it.
     dischargeHandoff: row.discharge_handoff === undefined || row.discharge_handoff === null ? true : Boolean(row.discharge_handoff),
     // Missing on an older server: shown as on, the server's default.
+    assessmentReady: row.assessment_ready ?? true,
     caseTeamPost: row.case_team_post == null ? true : Boolean(row.case_team_post),
   };
 }
@@ -144,7 +150,7 @@ export function isMissingColumn(error: { code?: string } | null | undefined): bo
 }
 
 // The newer columns, newest first: an older server drops one at a time.
-const OPTIONAL_PREFERENCE_COLUMNS = ['discharge_handoff', 'case_team_post', 'placement_response', 'bed_opened'] as const;
+const OPTIONAL_PREFERENCE_COLUMNS = ['assessment_ready', 'discharge_handoff', 'case_team_post', 'placement_response', 'bed_opened'] as const;
 
 export async function fetchNotificationPreferences(userId: string): Promise<PreferencesState> {
   let optional: readonly string[] = OPTIONAL_PREFERENCE_COLUMNS;
@@ -179,6 +185,7 @@ export async function saveNotificationPreferences(userId: string, preferences: N
   };
   const optional: Record<(typeof OPTIONAL_PREFERENCE_COLUMNS)[number], boolean> = {
     discharge_handoff: preferences.dischargeHandoff,
+    assessment_ready: preferences.assessmentReady,
     case_team_post: preferences.caseTeamPost,
     placement_response: preferences.placementResponse,
     bed_opened: preferences.bedOpened,

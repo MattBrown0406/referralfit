@@ -98,6 +98,7 @@ export function useMatchFormState() {
   const [assessmentCaseId, setAssessmentCaseId] = useState<string | null>(null);
   // The family assessment on a case (src/lib/FamilyAssessmentSheet.tsx), and
   // the head start it gives the level-of-care sheet when opened from it.
+  const [assessmentNotice, setAssessmentNotice] = useState<{caseId:string; assessmentId:string} | null>(null);
   const [familyAssessmentCaseId, setFamilyAssessmentCaseId] = useState<string | null>(null);
   const [levelOfCareSeed, setLevelOfCareSeed] = useState<LevelOfCareSeed | null>(null);
   // What "See matches from these answers" filled in on the Match form, shown above it until another match loads.
@@ -133,7 +134,7 @@ export function useMatchFormState() {
     setMatchPopulation, matchLocationPreference, setMatchLocationPreference, matchMustHave, setMatchMustHave, bedFilterOn, setBedFilterOn, bedFor,
     setBedFor, listingBeds, setListingBeds, credentialsNonce, setCredentialsNonce, placementSheet, setPlacementSheet, placementCompareId,
     setPlacementCompareId, pendingPlacementChoice, setPendingPlacementChoice, assessmentCaseId, setAssessmentCaseId, familyAssessmentCaseId,
-    setFamilyAssessmentCaseId, levelOfCareSeed, setLevelOfCareSeed, matchFromAnswers, setMatchFromAnswers, assessmentBackRef, cardReadRef,
+    setFamilyAssessmentCaseId, assessmentNotice, setAssessmentNotice, levelOfCareSeed, setLevelOfCareSeed, matchFromAnswers, setMatchFromAnswers, assessmentBackRef, cardReadRef,
     matchClientLabelRef, attachCase, setAttachCase, attachAfterNewCaseRef, attachMatchRef, compareReturnCaseRef, matchBaseline, setMatchBaseline,
   };
 }
