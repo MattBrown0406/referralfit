@@ -44,13 +44,16 @@ export default function ProgramInbox() {
   }, []);
   useEffect(() => {
     if (!detail) return;
-    const timer = setTimeout(() => reveal(false), 60000);
+    const timer = setTimeout(() => {
+      reveal(false);
+      set((value) => (value?.id === detail.id ? { ...value, answers: {} } : value));
+    }, 60000);
     const end = setTimeout(hide, Math.max(0, Date.parse(detail.ends) - Date.now()));
     return () => {
       clearTimeout(timer);
       clearTimeout(end);
     };
-  }, [detail]);
+  }, [detail?.id, detail?.ends]);
   async function read(id?: string) {
     const n = ++generation.current;
     current.current = '';

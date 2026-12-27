@@ -118,6 +118,11 @@ ${original}`);
   await assert.rejects(send('insurance', true, no));
   await assert.rejects(send('marketing'));
   const read = (id) => q('select program_assessments($1) v', [id]);
+  // Simulate a different authenticated author at the program. Case timeline
+  // writes must stay with the practice that owns the case.
+  await db.exec(`create or replace function auth.uid() returns uuid language sql as $$
+    select case when current_setting('demo.viewer',true)='admissions' then '${other}'::uuid else '${actor}'::uuid end $$;
+    alter table case_events add check (owner_id=auth.uid());`);
   const compare = () => q('select placement_comparison($1) v', [aid]);
   const reply = (id, version, clinical, benefits, availability, amount, request) =>
     q('select reply_to_assessment($1,$2,$3,$4,$5,$6,$7) v', [
@@ -147,18 +152,20 @@ ${original}`);
     const b = scope === 'clinical' ? null : 'in_network';
     await assert.rejects(reply(id, 0, c, b));
     await db.exec(`set demo.listing='${listing}'`);
+    await db.exec("set demo.viewer='admissions'");
     const detail = await read(id);
     if (!c) await assert.rejects(reply(id, 0, 'accepted', b));
     if (!b) await assert.rejects(reply(id, 0, c, 'in_network'));
     await assert.rejects(reply(id, 0, c, b, null, -1));
     await assert.rejects(reply(id, 0, c, b, null, null, 'Unnecessary question'));
     assert.equal(await reply(id, 0, c ? 'info' : null, b ? 'info' : null, null, null, 'Need clarification'), 1);
-    await assert.rejects(reply(id, 0, c, b));
+    await assert.rejects(reply(id, 0, c, b), { code: 'PT409' });
     assert.equal(await reply(id, 1, c, b, c ? 'open' : null, b ? 0 : null), 2);
     const viewed = await q('select program_inbox($1) v', [id]);
     assert.equal(viewed.reply.revision, 2);
     assert.equal(viewed.reply.author, undefined);
     assert.equal(viewed.reply.estimate, b ? 0 : null);
+    await db.exec("set demo.viewer='practice'");
     assert.deepEqual((await compare()).find((r) => r.id === id).reply, viewed.reply);
     assert.ok((await q('select program_inbox() v')).some((r) => r.id === id && r.replied));
     assert.deepEqual(preview, detail.answers);
@@ -185,7 +192,8 @@ ${original}`);
       await assert.rejects(read(id));
       await replaceAnswers(answers);
       await q("select assessment_delivery($1,'stop',$2) v", [aid, id]);
-      await assert.rejects(reply(id, 2, c, b));
+      await assert.rejects(reply(id, 2, c, b), { code: '42501' });
+      await assert.rejects(q('select program_inbox($1) v', [id]), { code: '42501' });
       await assert.rejects(read(id));
     }
   }

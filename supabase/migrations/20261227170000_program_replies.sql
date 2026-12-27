@@ -299,18 +299,19 @@ create function public.reply_to_assessment(p_delivery uuid, p_revision integer,
 returns integer language plpgsql security definer set search_path='' as $$
 declare
   dest uuid:=public.discharge_caller_listing(); actor uuid:=auth.uid();
-  d rf_exchange.active; c uuid; rev integer; question text:=nullif(btrim(p_request),'');
+  d rf_exchange.active; rev integer; question text:=nullif(btrim(p_request),'');
 begin
   if actor is null or dest is null then raise exception 'Sign in required' using errcode='42501'; end if;
   -- Same order as withdrawal. Serialize concurrent replies against the delivery.
-  select a.case_id into strict c from public.family_assessments a
+  perform 1 from public.family_assessments a
     join rf_exchange.deliveries x on x.assessment=a.id join public.cases k on k.id=a.case_id
     join public.case_releases r on r.id=x.release_id
     where x.id=p_delivery and x.listing=dest for share of a,k,r;
   perform 1 from rf_exchange.deliveries where id=p_delivery for update;
-  select * into strict d from rf_exchange.active where id=p_delivery and listing=dest and ends>clock_timestamp();
+  select * into d from rf_exchange.active where id=p_delivery and listing=dest and ends>clock_timestamp();
+  if not found then raise exception 'Delivery unavailable' using errcode='42501'; end if;
   select coalesce(max(revision),0) into rev from rf_exchange.replies where delivery=d.id;
-  if p_revision is distinct from rev then raise exception 'Reopen the latest reply' using errcode='40001'; end if;
+  if p_revision is distinct from rev then raise exception 'Reopen the latest reply' using errcode='PT409'; end if;
   if (d.purpose='insurance' and (p_clinical is not null or p_availability is not null))
     or (d.purpose='clinical' and (p_benefits is not null or p_estimate is not null))
     or (d.purpose<>'insurance' and p_clinical is null)
@@ -322,8 +323,8 @@ begin
   end if;
   insert into rf_exchange.replies(delivery,revision,author,clinical,benefits,availability,estimate,request)
     values(d.id,rev+1,actor,p_clinical,p_benefits,p_availability,p_estimate,question);
-  insert into public.case_events(owner_id,org_id,case_id,kind,body,occurred_at)
-    values(d.granted_by,d.org,c,'system','Program response received from '||d.program,now());
+  -- Revisions are the program's audit trail. Only the referring practice
+  -- may create entries on its own case timeline.
   return rev+1;
 end $$;
 revoke all on function public.reply_to_assessment(uuid,integer,text,text,text,numeric,text) from public,anon;
@@ -332,8 +333,13 @@ grant execute on function public.reply_to_assessment(uuid,integer,text,text,text
 -- Reuse the existing access check, projection and read audit. Return only this listing's latest reply.
 create function public.program_inbox(p_delivery uuid default null)
 returns jsonb language plpgsql security definer set search_path='' as $$
-declare result jsonb:=public.program_assessments(p_delivery);
+declare result jsonb;
 begin
+ begin
+   result:=public.program_assessments(p_delivery);
+ exception when no_data_found then
+   raise exception 'Delivery unavailable' using errcode='42501';
+ end;
  if p_delivery is null then
    return coalesce((select jsonb_agg(x || jsonb_build_object('replied',exists(
      select from rf_exchange.replies r where r.delivery=(x->>'id')::uuid)) order by x->>'sent' desc)

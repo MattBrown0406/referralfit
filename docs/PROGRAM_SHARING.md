@@ -35,3 +35,17 @@ Admissions and Director staff open Shared assessments and select a delivery. A c
 Use Compare program replies in the case's Next step card to see current deliveries for the latest returned assessment. A newer request supersedes older results for the same program and purpose. Each result has its own date. A program estimate never marks a separate insurance verification complete. Review referral opens an unsaved outbound referral. No acceptance, placement or reservation is recorded automatically.
 
 Apply 20261227170000_program_replies.sql before switching clients. Review existing releases and re-share as needed. Test with synthetic cases and the program-sharing-test.cjs fixture before enabling access.
+
+## Isolated integration review · December 27, 2026
+
+Both repositories passed their clean GitHub builds and database replays. A separate hosted test used two temporary data-free Supabase branches, fictional identities, real password authentication and test-only endpoints. The paid branches were removed after testing.
+
+The hosted history did not replay the full schema. The ReferralFit branch lacked cases.lead_captured_at and the FamilyBridge branch lacked pro_has_ongoing_link and family_links.connected_at. A limited fixture supplied missing tables, caller-to-listing mapping, private-link lookup, and notification substitutes. The release editor and the real admissions role resolver therefore still need a test on a fully provisioned pair. The FamilyBridge branch also lacked authenticated API grants on existing tables, including care_tasks, goals and boundaries. Only the branch received the limited test grants. Check grants against intended roles and row policies in a fresh environment before release.
+
+The hosted exercise used the local mailbox transport to capture the code and registered its one-time tag on the test branch. The deployed test sender rejected the wrong code, accepted the correct code, rejected a different user's transfer, delivered the three selected topics and rejected reuse. Separate progress permission returned one task without title or detail, then disconnected. A synthetic family member saved a goal and a boundary through the API. These were API tests, not a full device walkthrough or a live email test.
+
+An insurance-only preview matched the admissions view and omitted clinical content. The server denied an out-of-scope reply. A valid reply initially failed because a timeline insert used the referring professional's identity. Keeping the revision as the audit record resolved that failure. Both permitted reply types, cross-practice denial, comparison, stale-edit rejection and withdrawal were exercised. The final withdrawn reply check returned 403. Run the local fixtures again after changing either app.
+
+- Run `npm run quality` from ReferralFit and `npm run build` from its portal directory.
+- With both repos side by side and the embedded database dependency above, run node scripts/program-sharing-test.cjs and node scripts/audit-handoff.mjs from ReferralFit.
+- On a fresh disposable pair, verify the full history, real case and admissions roles, sign-in and permissions before enabling any production release. Never seed real family data.

@@ -93,6 +93,14 @@ export function ProgramReply({
         p_estimate: estimateAllowed && amount !== '' ? Number(amount) : null,
         p_request: info ? question.trim() : null,
       });
+      if (error?.code === 'PT409') {
+        fail('Someone updated this response. Reopen the assessment to review their changes before replying.');
+        return;
+      }
+      if (error?.code === '42501') {
+        fail('Access has ended. Close this assessment and refresh the inbox.');
+        return;
+      }
       if (error || !data) throw Error();
       done();
     } catch {
