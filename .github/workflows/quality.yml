@@ -60,6 +60,7 @@ jobs:
           supabase/functions/kipu/index.ts
           supabase/functions/practice-calendar/index.ts
           supabase/functions/ai-assist/index.ts
+          supabase/functions/family-starter/index.ts
           supabase/functions/family-assessment-upload/index.ts
       - name: Test Edge Functions
         run: deno test --node-modules-dir=none supabase/functions/kipu/ supabase/functions/practice-calendar/ supabase/functions/intake/ supabase/functions/square-webhook/ supabase/functions/push-dispatch/ supabase/functions/email-dispatch/ supabase/functions/draft-follow-up/ supabase/functions/day-review/ supabase/functions/ai-assist/ supabase/functions/family-assessment-upload/

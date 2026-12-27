@@ -15,7 +15,6 @@ function structured(field: Field, value: unknown): unknown {
     case 'list':
       if (!Array.isArray(value)) return [];
       return value
-        .slice(0, 25)
         .map((row) => Object.fromEntries(field.fields.map((child) => [child.id, structured(child, row?.[child.id])])));
     default:
       return undefined;
@@ -31,7 +30,10 @@ export function reviewFacts(answers: Answers): string[] {
     if (section.id === 'contact' || section.id === 'demographics') continue;
     for (const f of section.fields) safe[f.id] = structured(f, answers[f.id]);
     for (const { label, value } of sectionAnswerLines(section, safe)) {
-      facts.push((label + ' · ' + value).replace(/\s+/g, ' ').slice(0, 1000));
+      // Keep each structured row intact and independently citable. Never silently clip a fact.
+      for (const line of value.split('\n')) {
+        if (line.trim()) facts.push((label + ' · ' + line).replace(/\s+/g, ' '));
+      }
     }
   }
   return facts;

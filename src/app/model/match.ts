@@ -29,6 +29,7 @@ import { type PlacementSheetRequest } from '../../lib/PlacementRequestSheet';
 import { type CompareChoice } from '../../lib/PlacementCompare';
 import { type PlacementRequest, type PlacementRequestView } from '../../lib/placement-requests';
 import { type PlacementLevel } from '../../lib/level-of-care';
+import { listFamilyAssessments } from '../../lib/family-assessment-api';
 import { matchFromAssessment } from '../../lib/assessment-match';
 import type { Answers } from '../../lib/assessment-schema';
 import { deleteMatchProfile, saveMatchWithCase } from '../../lib/store';
@@ -915,15 +916,45 @@ export function useMatchActions(
     closeCase();
   }
 
+  // Load one full answer set only on a deliberate click, never from the card's flag projection.
+  const matchRead = useRef(0);
+  async function findProgramsForCase(record: CaseRecord, level?: PlacementLevel, expectedId?: string) {
+    const ticket = ++matchRead.current;
+    const generation = caseState.caseLoadGenerationRef.current;
+    const current = () => ticket === matchRead.current && generation === caseState.caseLoadGenerationRef.current && caseState.activeCaseIdRef.current === record.id
+      && sessionState.activeUserIdRef.current === activeUserId;
+    try {
+      const [latest] = await listFamilyAssessments(record.id, 'latest-full');
+      if (!current()) return;
+      if (expectedId && (latest?.id !== expectedId || latest.status !== 'submitted')) {
+        Alert.alert('Assessment changed', 'Refresh the case and review the latest assessment before matching.');
+        return;
+      }
+      if (latest?.status === 'submitted') {
+        if (!Object.keys(latest.answers).length) throw new Error('Missing answers');
+        latestRef.current.startMatchFromAssessment(record, latest.answers, level);
+      } else {
+        latestRef.current.startMatchForCase(record, level);
+      }
+    } catch {
+      if (current()) Alert.alert('Could not load the assessment', 'Retry when connected, or open a manual match without the family’s answers.', [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Manual match', onPress: () => { if (current()) latestRef.current.startMatchForCase(record, level); } },
+      ]);
+    }
+  }
+
   // "See matches from these answers" (finished family assessment,
   // src/lib/assessment-match.ts): Find programs as above, then the
   // family's answers on top. A saved match of the case keeps everything the
   // answers do not speak to; nothing is saved until the practitioner saves.
-  function startMatchFromAssessment(record: CaseRecord, answers: Answers) {
+  function startMatchFromAssessment(record: CaseRecord, answers: Answers, level?: PlacementLevel) {
     const existing = matchForCase(record, referralMatches);
     // Another case's match is on the form with changes not saved: that is
     // settled first, before anything is said about this case's match.
-    if (keepOrDropEdits(existing?.id ?? null, () => latestRef.current.startMatchFromAssessment(record, answers), record.id)) return;
+    if (keepOrDropEdits(existing?.id ?? null, () => latestRef.current.startMatchFromAssessment(record, answers, level), record.id)) return;
+    const editedHere = existing ? selectedMatchId === existing.id && matchFormEdited
+      : !selectedMatchId && pendingCaseMatchId === record.id && newFormEdited;
     const fill = () => {
       countUse('match_from_assessment');
       const text = `${record.title} ${record.summary}`;
@@ -931,24 +962,32 @@ export function useMatchActions(
       const result = matchFromAssessment({
         answers,
         planCarrier: benefitsByCase[record.id]?.carrier || '',
-        ratedLevel: caseAssessments.currentFor(record.id)?.chosenLevel ?? null,
+        ratedLevel: level ?? caseAssessments.currentFor(record.id)?.chosenLevel ?? null,
         insuranceOptions: insuranceProvidersForState(state),
         needOptions: therapyOptions,
       });
       startMatchForCase(record, (result.levelOfCare as PlacementLevel | null) ?? undefined);
       if (result.population !== 'Any') setMatchPopulation(result.population);
       if (result.needs.length) {
-        const base = existing ? existing.therapies : [];
+        const base = editedHere ? matchTherapies : existing?.therapies ?? [];
         const next = Array.from(new Set([...base, ...result.needs]));
         // Population needs are always required; every other need from the
         // answers is a preference (it raises a program, never hides one).
-        const required = existing ? (existing.mustHaveTherapies ?? defaultMustHaveNeeds(existing.therapies)) : [];
+        const required = editedHere ? matchMustHave : existing ? (existing.mustHaveTherapies ?? defaultMustHaveNeeds(existing.therapies)) : [];
         setMatchTherapies(next);
         setMatchMustHave(required.filter((need) => next.includes(need)));
       }
       if (result.insurance !== 'Cash pay') { setMatchInsurance(result.insurance); setMatchBudget(''); }
       setMatchFromAnswers({ caseId: record.id, used: result.used, toCheck: result.toCheck });
     };
+    if (editedHere) {
+      Alert.alert('Keep your unsaved match edits?', 'Using assessment answers may replace age group, payment and level of care. Your other preferences will stay.', [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Keep my edits', onPress: () => startMatchForCase(record) },
+        { text: 'Use answers', onPress: fill },
+      ]);
+      return;
+    }
     if (!existing) { fill(); return; }
     Alert.alert(
       'Update the saved match?',
@@ -963,7 +1002,7 @@ export function useMatchActions(
   return {
     activeReferralMatches, loadReferralMatch, updateMatchTherapies, toggleMustHave, toggleMatchNetworkPreference, startNewReferralMatch,
     removeReferralMatch, saveCurrentReferralMatch, openMatchedReferral, openPlacementSheet, caseContactNames, placementLabelFor, placementCostLine,
-    placementMatchSaved, choosePlacementProgram, openReferral, currentOrSavedMatch, startMatchForCase, startMatchFromAssessment, matchCase,
+    placementMatchSaved, choosePlacementProgram, openReferral, currentOrSavedMatch, startMatchForCase, findProgramsForCase, startMatchFromAssessment, matchCase,
     matchFormEdited, matchChangedElsewhere, closeMatchScreen, openQuickMatch, clearQuickMatch, undoMatchEdits, openAttachCase, requireMatchCase, confirmAttachCase,
     openCaseAnswers, closePlacementCompare, formSampleTarget,
   };

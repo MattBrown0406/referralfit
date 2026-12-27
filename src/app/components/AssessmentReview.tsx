@@ -19,8 +19,9 @@ export function AssessmentReview({ assessment, userId }: { assessment: FamilyAss
   const [result, set] = useState<Review>();
   const lock = useRef(false);
   const facts = preview || result ? reviewFacts(assessment.answers) : [];
+  const tooLong = facts.length > 120 || facts.some((f) => f.length > 1000) || facts.join('').length > 30000;
   async function review() {
-    if (lock.current || !facts.length) return;
+    if (lock.current || tooLong || !facts.length) return;
     lock.current = true;
     expand(false);
     wait(true);
@@ -107,7 +108,8 @@ export function AssessmentReview({ assessment, userId }: { assessment: FamilyAss
               {error}
             </Text>
           )}
-          {!!facts.length &&
+          {tooLong && <Text accessibilityRole="alert" style={s.text}>These answers exceed the AI review limit. Nothing was sent. Review the complete assessment manually.</Text>}
+          {!!facts.length && !tooLong &&
             button(busy ? 'Reviewing assessment…' : 'I have permission · Run AI review', () => void review())}
           {button('Cancel', () => {
             expand(false);

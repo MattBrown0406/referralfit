@@ -1,4 +1,5 @@
 import { assessmentReviewJob } from './assessment_review.ts';
+import { familyStarterJob, checkedTopics } from './family_starter.ts';
 function rejects(fn: () => unknown) {
   try {
     fn();
@@ -16,4 +17,10 @@ Deno.test('Review requires two complete groups and valid references', () => {
     rejects(() => job.check(JSON.stringify({ preparation: group, placement })));
   rejects(() => assessmentReviewJob({ facts: [] }));
   rejects(() => assessmentReviewJob({ facts: [{}] }));
+});
+Deno.test('Starter review accepts only a subset of fixed topics', () => {
+  const job = familyStarterJob({ candidates: ['boundaries', 'support'] });
+  if (job.check('{"priorities":["support"]}').priorities[0] !== 'support') throw Error();
+  rejects(() => job.check('{"priorities":["money"]}'));
+  for (const value of [[], ['unknown'], ['support', 'support'], [null]]) if (checkedTopics(value).length) throw Error();
 });

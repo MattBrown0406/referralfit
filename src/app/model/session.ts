@@ -576,6 +576,7 @@ export function useSnapshotSync(
     setTimelineDraft('');
     setCaseNextStepCaseId(null);
     setOutcomeFollowUp(null);
+    referralState.setDirectAdmissionId(null);
     setDocView(null);
     setShowNewLead(false);
     setShowNewCase(false);

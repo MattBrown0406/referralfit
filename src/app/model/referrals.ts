@@ -43,6 +43,8 @@ export function useReferralState() {
   const [showHandoffs, setShowHandoffs] = useState(false);
   // Outcome capture sheet, opened when completing an admit-check follow-up.
   const [outcomeFollowUp, setOutcomeFollowUp] = useState<FollowUp | null>(null);
+  // A manually logged referral can have no admit-check reminder.
+  const [directAdmissionId, setDirectAdmissionId] = useState<string | null>(null);
   const [outcomeAnswer, setOutcomeAnswer] = useState<'yes' | 'no' | null>(null);
   const [outcomeAdmittedOn, setOutcomeAdmittedOn] = useState('');
   const [outcomeStars, setOutcomeStars] = useState(0);
@@ -57,7 +59,7 @@ export function useReferralState() {
   useEffect(() => { setReferralRowLimit(LIST_ROWS_SHOWN); }, [referralSearch, referralDirectionFilter]);
 
   return {
-    showHandoffs, setShowHandoffs, outcomeFollowUp, setOutcomeFollowUp, outcomeAnswer, setOutcomeAnswer, outcomeAdmittedOn, setOutcomeAdmittedOn,
+    directAdmissionId, setDirectAdmissionId, showHandoffs, setShowHandoffs, outcomeFollowUp, setOutcomeFollowUp, outcomeAnswer, setOutcomeAnswer, outcomeAdmittedOn, setOutcomeAdmittedOn,
     outcomeStars, setOutcomeStars, outcomeNote, setOutcomeNote, outcomeStatus, setOutcomeStatus, referralForm, setReferralForm, referralSearch,
     setReferralSearch, referralDirectionFilter, setReferralDirectionFilter, referralRowLimit, setReferralRowLimit,
   };
@@ -80,14 +82,31 @@ export function useOutcomeActions(
   const { partners, referrals, setReferrals, referralMatches, touches, followUps, setFollowUps, scorecards, handoffReferralIds } = networkState;
   const { cases } = caseState;
   const {
-    outcomeFollowUp, setOutcomeFollowUp, outcomeAnswer, setOutcomeAnswer, outcomeAdmittedOn, outcomeStars, setOutcomeStars, outcomeNote,
+    directAdmissionId, setDirectAdmissionId, outcomeFollowUp, setOutcomeFollowUp, outcomeAnswer, setOutcomeAnswer, outcomeAdmittedOn, outcomeStars, setOutcomeStars, outcomeNote,
     setOutcomeNote, outcomeStatus, setOutcomeStatus,
   } = referralState;
   const { settleOptimisticWrite, mutationSlotAvailable } = snapshotSync;
   const { promptNextStepIfNone } = caseFile;
   const { refreshFromServer } = serverRefresh;
   const { snoozeFollowUp } = todayActions;
+  function openAdmissionOutcome(referral: Referral) {
+    if (referral.direction !== 'Outbound' || referral.admitted != null) return;
+    const reminder = followUps.find((f) => f.referralId === referral.id && f.status === 'open'
+      && f.kind !== 'check_in' && f.kind !== 'referral_handshake');
+    caseFile.closeCase();
+    sessionState.afterSheetCloses(() => {
+      setOutcomeFollowUp(reminder ?? null);
+      setDirectAdmissionId(reminder ? null : referral.id);
+      setOutcomeAnswer(null);
+      referralState.setOutcomeAdmittedOn(localDateStamp());
+      setOutcomeStars(0);
+      setOutcomeNote('');
+      setOutcomeStatus(null);
+    });
+  }
+
   function closeOutcomeSheet() {
+    setDirectAdmissionId(null);
     setOutcomeFollowUp(null);
     setOutcomeAnswer(null);
     setOutcomeStars(0);
@@ -101,19 +120,27 @@ export function useOutcomeActions(
   // admission. Those check-ins are server-made, so a refresh follows.
   function saveOutcome() {
     const followUp = outcomeFollowUp;
-    if (!followUp) return;
-    const checkIn = followUp.kind === 'check_in';
+    const referralId = followUp?.referralId ?? directAdmissionId;
+    if (!followUp && !referralId) return;
+    const checkIn = followUp?.kind === 'check_in';
+    if (referralId && !checkIn) {
+      const pending = referrals.find((r) => r.id === referralId);
+      if (!pending || pending.admitted != null || pending.direction !== 'Outbound') {
+        closeOutcomeSheet();
+        Alert.alert('Referral changed', 'Reopen the case to review the current admission status.');
+        return;
+      }
+    }
     if (checkIn ? !outcomeStatus : !outcomeAnswer) return;
     if (!mutationSlotAvailable('The outcome')) return;
     const now = new Date().toISOString();
-    const completed: FollowUp = { ...followUp, status: 'done', completedAt: now };
-    const nextFollowUps = followUps.map((item) => (item.id === followUp.id ? completed : item));
+    const completed: FollowUp | null = followUp ? { ...followUp, status: 'done', completedAt: now } : null;
+    const nextFollowUps = completed ? followUps.map((item) => (item.id === completed.id ? completed : item)) : followUps;
     setFollowUps(nextFollowUps);
     let nextReferrals = referrals;
     let write: () => Promise<void>;
     let admission = false;
-    if (followUp.referralId) {
-      const referralId = followUp.referralId;
+    if (referralId) {
       const current = referrals.find((item) => item.id === referralId);
       const stars = outcomeStars > 0 ? outcomeStars : null;
       const note = outcomeNote.trim();
@@ -154,9 +181,9 @@ export function useOutcomeActions(
       nextReferrals = referrals.map((item) => (item.id === referralId ? { ...item, ...local } : item));
       setReferrals(nextReferrals);
       write = () => recordPlacementOutcome(referralId, patch, completed, activeUserId);
-    } else {
+    } else if (completed) {
       write = () => updateFollowUp(completed, activeUserId);
-    }
+    } else return;
     closeOutcomeSheet();
     void settleOptimisticWrite(
       write,
@@ -174,7 +201,8 @@ export function useOutcomeActions(
       if (saved && admission) void refreshFromServer('pull');
       // No admission: no check-ins follow, so this may have been the case's
       // last open step.
-      const outcomeCase = saved && !admission && completed.caseId ? cases.find((item) => item.id === completed.caseId) : undefined;
+      const linkedCase = completed?.caseId ?? referrals.find((r) => r.id === referralId)?.caseId;
+      const outcomeCase = saved && !admission && linkedCase ? cases.find((item) => item.id === linkedCase) : undefined;
       if (outcomeCase) promptNextStepIfNone(outcomeCase, nextFollowUps);
     });
   }
@@ -187,7 +215,7 @@ export function useOutcomeActions(
   }
 
   return {
-    closeOutcomeSheet, saveOutcome, outcomeNotYet,
+    openAdmissionOutcome, closeOutcomeSheet, saveOutcome, outcomeNotYet,
   };
 }
 

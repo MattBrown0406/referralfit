@@ -110,6 +110,7 @@ export type CaseBenefitsFormState = {
 };
 
 export type VobRequestFormState = {
+  planRevision?: string;
   caseId: string;
   partnerId: string | null;
   programName: string; // free text when no partner is chosen

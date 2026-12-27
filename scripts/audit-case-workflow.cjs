@@ -1,6 +1,6 @@
 // Local regression probes. Run from the repo root with node scripts/audit-case-workflow.cjs.
 // Uses the real case component and pure logic with a synthetic React Native host and query results.
-// Assertions describe the desired behavior. Failures are intentional findings on d255222.
+// Assertions describe the desired behavior. Keep these checks green after the pre-integration audit.
 const fs = require('node:fs'),
   ts = require('typescript'),
   assert = require('node:assert/strict');
@@ -13,6 +13,7 @@ let hook = 0,
 const react = {
   createElement: (type, props, ...children) => ({ type, props, children: children.flat() }),
   useCallback: (f) => f,
+  useMemo: (f) => f(),
   useEffect: (f) => effects.push(f),
   useState: (v) => {
     const i = hook++;
@@ -27,7 +28,10 @@ const react = {
   useRef: (v) => react.useState({ current: v })[0],
 };
 let query = {
-  select: () => query,
+  select: (columns) => {
+    query.columns = columns;
+    return query;
+  },
   eq: (field, val) => {
     assert.deepEqual([field, val], ['case_id', 'one']);
     return query;
@@ -48,6 +52,7 @@ let deps = {
     TouchableOpacity: 'tap',
   },
   './AppIcon': { AppIcon: 'icon' },
+  '../constants': { LIST_ROWS_SHOWN: 10 },
   '../theme': { COLORS: {} },
   './supabase': {
     supabase: {
@@ -70,6 +75,8 @@ function load(p) {
 for (const name of ['assessment-schema', 'family-assessment', 'family-assessment-api', 'insurance', 'case-next']) {
   deps['./' + name] = deps['../../lib/' + name] = load('lib/' + name + '.ts');
 }
+const data = (deps['../data'] = load('data.ts'));
+deps['../../lib/placement-requests'] = deps['./placement-requests'] = load('lib/placement-requests.ts');
 const { CaseNextActions } = load('app/components/CaseNextActions.tsx');
 let rating = null;
 const record = { id: 'one', status: 'inquiry' },
@@ -90,7 +97,8 @@ for (const k of [
   'openVobAnswer',
   'startMatchForCase',
   'openCaseNextStep',
-  'openEditCaseReferral',
+  'openAdmissionOutcome',
+  'findProgramsForCase',
   'startMatchFromAssessment',
   'openCaseAnswers',
 ])
@@ -119,8 +127,7 @@ async function check(expected = '') {
   cleanup();
   return ui;
 }
-const data = (deps['../data'] = load('data.ts'));
-deps['./placement-requests'] = load('lib/placement-requests.ts');
+
 deps['./matching'] = {};
 const hub = (deps['./case-hub'] = load('lib/case-hub.ts'));
 const { caseReferralLock } = load('lib/case-referrals.ts');
@@ -209,12 +216,38 @@ async function probe(title, test) {
     assert.ok(filled.needs.includes('EMDR'));
     const v = await check('Find suitable programs');
     v.click('Find programs');
-    const [target] = clicked.pop();
-    assert.notEqual(
-      target,
-      'startMatchForCase',
-      'The shortcut invokes the generic matcher. It only passes the case and chosen level.',
-    );
+    assert.deepEqual(clicked.pop(), ['findProgramsForCase', record, 'Inpatient', submitted.id]);
+    assert.notEqual(query.columns, '*');
+    const answers = { age: '16', insuranceProvider: 'Aetna', treatmentPreferences: 'EMDR' };
+    row = { ...submitted, answers };
+    // Exercise the same async loader that the case and rating buttons invoke.
+    const source = fs.readFileSync('src/app/model/match.ts', 'utf8');
+    const js = ts.transpileModule(
+      source.slice(
+        source.indexOf('  async function findProgramsForCase('),
+        source.indexOf('  // "See matches from these answers"'),
+      ),
+      { compilerOptions: { target: ts.ScriptTarget.ES2022 } },
+    ).outputText;
+    const env = {
+      listFamilyAssessments: deps['./family-assessment-api'].listFamilyAssessments,
+      matchRead: { current: 0 },
+      caseState: { caseLoadGenerationRef: { current: 1 }, activeCaseIdRef: { current: record.id } },
+      sessionState: { activeUserIdRef: { current: 'pro' } },
+      activeUserId: 'pro',
+      latestRef: { current: app },
+      Alert: { alert: (title) => clicked.push([title]) },
+    };
+    const find = new Function(...Object.keys(env), js + '; return findProgramsForCase;')(...Object.values(env));
+    await find(record, 'Inpatient', submitted.id);
+    assert.equal(query.columns, '*');
+    assert.deepEqual(clicked.pop(), ['startMatchFromAssessment', record, answers, 'Inpatient']);
+    await find(record, 'Inpatient', 'replaced');
+    assert.deepEqual(clicked.pop(), ['Assessment changed']);
+    const pending = find(record, 'Inpatient', submitted.id);
+    env.caseState.activeCaseIdRef.current = 'another';
+    await pending;
+    assert.equal(clicked.length, 0);
   });
   await probe('RF2: placement with admission still unknown', async () => {
     setup([{ ...referral, outcome: 'Placed' }]);
@@ -228,13 +261,59 @@ async function probe(title, test) {
   await probe('RF3: admission control can record the answer', async () => {
     setup([{ ...referral, matchProfileId: 'match', packetSentAt: '2026-12-20' }], [], [match]);
     const v = await check('Confirm admission');
-    if (v.text.includes('Review referral')) {
-      v.click('Review referral');
-      const [fn, , r] = clicked.pop();
-      assert.ok(
-        fn !== 'openEditCaseReferral' || !caseReferralLock(r, []),
-        'Only the note is editable on this referral.',
-      );
+    assert.ok(caseReferralLock(app.referrals[0], []));
+    v.click('Record admission outcome');
+    assert.deepEqual(clicked.pop(), ['openAdmissionOutcome', app.referrals[0]]);
+    const noop = () => {};
+    const writes = [];
+    deps['../../lib/store'] = { recordPlacementOutcome: (...args) => writes.push(args) };
+    deps['../helpers/dates'] = { localDateStamp: () => '2026-12-27' };
+    const { useOutcomeActions } = load('app/model/referrals.ts');
+    for (const answer of ['yes', 'no']) {
+      const reminder = { id: 'reminder', status: 'open', referralId: 'r', caseId: 'one' };
+      const network = {
+        referrals: app.referrals,
+        followUps: answer === 'yes' ? [reminder] : [],
+        setReferrals: noop,
+        setFollowUps: noop,
+      };
+      const form = { outcomeNote: '', outcomeStars: 0 };
+      for (const name of [
+        'OutcomeFollowUp',
+        'DirectAdmissionId',
+        'OutcomeAnswer',
+        'OutcomeAdmittedOn',
+        'OutcomeStars',
+        'OutcomeNote',
+        'OutcomeStatus',
+      ]) {
+        form['set' + name] = (v) => (form[name[0].toLowerCase() + name.slice(1)] = v);
+      }
+      const model = () =>
+        useOutcomeActions(
+          { activeUserId: 'pro', afterSheetCloses: (f) => f() },
+          network,
+          { cases: [record] },
+          form,
+          {
+            mutationSlotAvailable: () => true,
+            settleOptimisticWrite: async (write) => {
+              await write();
+              return false;
+            },
+          },
+          { closeCase: noop },
+          {},
+          {},
+        );
+      model().openAdmissionOutcome(app.referrals[0]);
+      form.setOutcomeAnswer(answer);
+      model().saveOutcome();
+      const [id, patch, completed] = writes.pop();
+      assert.equal(id, 'r');
+      assert.equal(patch.admitted, answer === 'yes');
+      if (answer === 'yes') assert.equal(completed.id, 'reminder');
+      else assert.equal(completed, null);
     }
   });
   await probe('RF4: canceled request with no responses', async () => {
@@ -253,6 +332,25 @@ async function probe(title, test) {
       !v.text.includes('Compare program responses'),
       'A cancelled request with zero responses is promoted for comparison.',
     );
+  });
+  await probe('RF4: waiting, expired and answered requests', async () => {
+    for (const [respondBy, status, expected] of [
+      ['2099-01-01', 'sent', 'Waiting for program responses'],
+      ['2000-01-01', 'sent', 'Response deadline passed'],
+      ['2099-01-01', 'responded', 'Compare program responses'],
+    ]) {
+      setup(
+        [],
+        [
+          {
+            request: { status: 'open', id: 'req', matchProfileId: 'match', respondBy, createdAt: '2026-12-23' },
+            recipients: [{ status, partnerId: 'p' }],
+          },
+        ],
+        [match],
+      );
+      await check(expected);
+    }
   });
   await probe('RF5: blank treatment rows do not become prior programs', async () => {
     const result = fromAnswers({ priorTreatment: 'yes', treatmentHistory: [{}, {}] });
@@ -275,7 +373,7 @@ async function probe(title, test) {
     entries.push({ substance: 'Fentanyl', frequency: 'daily', currentlyUsing: true });
     const f = reviewFacts({ substancesUsed: entries }).join(' ');
     assert.ok(
-      f.includes('Fentanyl') || /truncated|omitted|withheld/i.test(f),
+      f.includes('Fentanyl') && f.length > 1000 && reviewFacts({ substancesUsed: entries }).length === entries.length,
       'A selected substance disappears with no indication of truncation at ' + f.length + ' characters.',
     );
   });
@@ -288,20 +386,36 @@ async function probe(title, test) {
   });
   await probe('RF8: a replacement carrier requires fresh verification', async () => {
     setup();
-    app.benefitsByCase.one = { carrier: 'Aetna', updatedAt: '2026-12-20' };
-    const requests = (app.vobsByCase.one = [
+    app.benefitsByCase.one = { planRevision: 'first', carrier: 'Aetna', updatedAt: '2026-12-20' };
+    const requests = [
       {
         partnerId: 'p',
+        planRevision: 'first',
         programName: 'Demo',
         status: 'in_network',
         requestedAt: '2026-12-20',
         answeredAt: '2026-12-21',
       },
-    ]);
+    ];
+    const { useBenefitsState } = load('app/model/benefits.ts');
+    const recalculate = () => {
+      states = [];
+      hook = 0;
+      const model = useBenefitsState({});
+      model.setBenefitsByCase(app.benefitsByCase);
+      model.setVobsByCase({ one: requests });
+      hook = 0;
+      const updated = useBenefitsState({});
+      assert.equal(updated.allVobsByCase.one.length, 1);
+      app.vobsByCase = updated.vobsByCase;
+      states = [];
+    };
+    recalculate();
     await check('in-network');
-    app.benefitsByCase.one = { carrier: 'Cigna', updatedAt: '2026-12-26' };
+    app.benefitsByCase.one = { planRevision: 'second', carrier: 'Cigna', updatedAt: '2026-12-26' };
+    recalculate();
     const card = await check();
-    const label = deps['./insurance'].planStatusLine('unknown', requests, 'p');
+    const label = deps['./insurance'].planStatusLine('unknown', app.vobsByCase.one, 'p');
     assert.ok(
       !label.confirmed && !card.text.includes('in-network'),
       'New carrier still shows ' +

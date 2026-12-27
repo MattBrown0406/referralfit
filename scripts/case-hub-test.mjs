@@ -139,7 +139,7 @@ check('the case file has a clear Find programs entry that opens Match for that c
   // The label starts as initials from the title, never the title itself (it is printed in the packet): see the hands-on checks below.
   assert.match(start, /applyMatchToForm\(null\); \/\/ nothing carried over from the previous family\s*setPendingCaseMatchId\(record\.id\);\s*(\/\/[^\n]*\n\s*)*setMatchClientLabel\(matchLabelFromCaseTitle\(record\.title\)\);/);
   // The level-of-care level and "See matches from these answers" still land there.
-  assert.match(app, /onFindPlacement=\{\(level\) => startMatchForCase\(record, level\)\}/);
+  assert.match(app, /onFindPlacement=\{\(level\) => void findProgramsForCase\(record, level\)\}/);
   assert.match(body('startMatchFromAssessment'), /startMatchForCase\(record, \(result\.levelOfCare as PlacementLevel \| null\) \?\? undefined\);/);
 });
 
@@ -538,7 +538,7 @@ check('changes not saved are asked about on every way to another match, not only
   // Quick match, Find programs on another case, the answers of another case's request, a finished assessment of another case.
   assert.match(body('openQuickMatch'), /^function openQuickMatch\(\) \{\s*if \(keepOrDropEdits\(null, \(\) => latestRef\.current\.openQuickMatch\(\)\)\) return;/);
   assert.match(body('startMatchForCase'), /const existing = matchForCase\(record, referralMatches\);\s*if \(keepOrDropEdits\(existing\?\.id \?\? null, \(\) => latestRef\.current\.startMatchForCase\(record, level\), record\.id\)\) return;/);
-  assert.match(body('startMatchFromAssessment'), /const existing = matchForCase\(record, referralMatches\);\s*(\/\/[^\n]*\n\s*)*if \(keepOrDropEdits\(existing\?\.id \?\? null, \(\) => latestRef\.current\.startMatchFromAssessment\(record, answers\), record\.id\)\) return;/);
+  assert.match(body('startMatchFromAssessment'), /const existing = matchForCase\(record, referralMatches\);\s*(\/\/[^\n]*\n\s*)*if \(keepOrDropEdits\(existing\?\.id \?\? null, \(\) => latestRef\.current\.startMatchFromAssessment\(record, answers, level\), record\.id\)\) return;/);
   const choose = body('choosePlacementProgram');
   assert.match(choose, /if \(keepOrDropEdits\(match\.id, \(\) => latestRef\.current\.choosePlacementProgram\(view, partner, choice\)\)\) return;/);
   assert.ok(choose.indexOf('keepOrDropEdits(') < choose.indexOf('setPlacementCompareId(null);\n    //'), 'asked while the answers are still up: Cancel leaves them there');
@@ -990,7 +990,7 @@ check('two referrals for one family are told apart, and an admit ends the placem
   assert.deepEqual(rows, ['Check in — did they admit at Cedar House?', 'Check in — did they admit at Juniper Ridge?'], 'two rows on Today, two different titles');
   assert.match(read('src/app/sheets/CaseDetailModal.tsx'), /\{admitCheckTitle\(followUp\.title, followUp\.referralId && followUp\.partnerId \? partnerById\.get\(followUp\.partnerId\)\?\.organization : undefined\)\}/);
   const outcome = read('src/app/sheets/OutcomeCaptureModal.tsx');
-  assert.match(outcome, /\{admitCheckTitle\(outcomeFollowUp\.title, admitProgram\)\}/);
+  assert.match(outcome, /\{admitCheckTitle\(outcomeFollowUp\?\.title \|\| 'Check in — did they admit\?', admitProgram\)\}/);
   assert.match(outcome, /\{admitProgram \? `DID THEY ADMIT AT \$\{admitProgram\.toUpperCase\(\)\}\?` : 'DID THEY ADMIT\?'\}/);
 
   // One family, referred to Cedar House (p1) and then to Juniper Ridge (p2, the match's own referral).

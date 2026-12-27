@@ -38,6 +38,7 @@ jobs:
       PROJECT_REF: ovfafffvcpaahktvlsdm
       FUNCTIONS: >-
           ai-assist
+          family-starter
           practice-calendar
           kipu
           day-review

@@ -2,7 +2,25 @@
 
 December 27, 2026 · [Reviewed revision d255222](https://github.com/MattBrown0406/referralfit/commit/d255222640e4f0d11581eac837f3aaae26b2ab96)
 
-**Release recommendation — Hold.** Six findings can change what a professional sees when choosing a program, reviewing a case or confirming admission. Three more can create unnecessary work. Resolve the six high-priority issues before testing the combined workflow with FamilyBridge.
+**Local retest on December 27 — All nine original issues passed targeted regression checks. Deployment remains on hold.** The original findings below describe the reviewed revision before the fixes.
+
+## Retest results
+
+| Finding | Verified change |
+| --- | --- |
+| RF1 | The main shortcut requests the full latest assessment. A replacement assessment or a case switch stops the original action. Unsaved criteria prompt a choice. |
+| RF2 and RF3 | A Placed referral with unknown admission stays at the admission check. Both outcomes use the existing record function with or without a reminder. |
+| RF4 and RF7 | The card distinguishes unanswered, expired, canceled and answered requests. Aftercare follow-up stays available when the intake read fails. |
+| RF5 and RF6 | Previous programs no longer automatically imply a relapse preference. The last substance survives the long-list fixture. Oversize submissions are blocked visibly. |
+| RF8 and RF9 | New confirmations are scoped to the plan revision. Late answers remain historical. Two attempts with different IDs for the same open verification produce one reminder, one request and one event. |
+
+The local candidate passed ReferralFit quality checks, all 37 AI function tests, and the manual transfer simulation with distinct project identifiers. FamilyBridge passed type checking and 2,307 tests, with 11 skipped. Both clients produced local web, iOS and Android bundles. These are bundler checks, without signing or app store distribution.
+
+The transfer test uses both real handoff components with simulated React Native controls and both transfer functions with a local PostgreSQL database. It checks the no-key path, permission reset after changing topics, transfer code reuse, invalid inputs, draft retrieval, manual selection and clearing. Only selected topic identifiers, a code and a format version travel between projects. Staff still need to confirm the receiving family. The test ends at the editable task draft, before assignment.
+
+**Before release** — Run the full database suite with the new migration and test with separate nonproduction Supabase projects and real mobile clients. The local tests use synthetic authentication, simulated requests and no paid model calls. No release was scheduled. See [case workflow notes](CASE_NEXT_STEPS.md) for upgrade implications.
+
+## Original audit
 
 The scope covered intake, matching, optional AI review, insurance, referrals and follow-up in standalone ReferralFit. Some findings come from existing tools that the new card opens. No application behavior, production data or deployment settings were changed by the audit.
 
@@ -68,17 +86,17 @@ Evidence — [Action](../src/app/components/CaseNextActions.tsx#L137) · [Referr
 
 For RF9 the [request function](../supabase/migrations/20261024120000_directory_membership_hardening.sql#L1107) created one request, one follow-up and one event when the same ID was replayed. Repeating the same case and partner with a fresh ID produced two of each. The test measured internal records only. It did not send or measure external messages.
 
-## Verification record
+## Original verification record
 
 - The standard quality suite, including TypeScript, passed. All 36 AI function tests passed. [Pull request checks](https://github.com/MattBrown0406/referralfit/actions/runs/52153842685) passed before merge.
 - Synthetic controls passed for initial intake, safety flags, benefits navigation and the simulated AI request flow, including missing key, quota and answer references.
-- The targeted scripts below found eight component or logic failures and one database failure. They run separately from the existing suite. Exit code 1 means an expected behavior failed. Exit code 2 indicates a harness error.
+- The targeted scripts below found eight component or logic failures and one database failure. The component checks now run in the regular quality suite. The isolated database scripts remain separate. Exit code 1 means an expected behavior failed. Exit code 2 indicates a harness error.
 - The component harness uses real application logic with simulated rendering, callbacks and query results. RF1 combines a routing assertion with an independent assessment mapping check and source inspection. RF8 simulates replacing the saved plan. RF9 runs the repository's request function and table in disposable PostgreSQL with stub dependencies.
 - No real client records, live AI calls, production writes or physical-device walkthroughs were used. These tests do not measure the frequency of issues in production, model accuracy or the reliability of a cross-app transfer.
 
 ### Replay locally from the repository root
 
-With the repository dependencies installed, run the first script directly. The second uses a temporary dependency outside the project so the application lockfile stays unchanged.
+With the repository dependencies installed, run the first script directly. The database and transfer scripts use a temporary dependency outside the project. The transfer test expects a sibling FamilyBridge checkout at revision 914c9f5c or compatible.
 
 ```sh
 node scripts/audit-case-workflow.cjs
@@ -88,6 +106,5 @@ node scripts/audit-case-workflow.cjs
 audit_dir="$(mktemp -d)"
 npm install --prefix "$audit_dir" --no-save --ignore-scripts @electric-sql/pglite@0.6.4
 NODE_PATH="$audit_dir/node_modules" node scripts/audit-open-vob.cjs
+NODE_PATH="$audit_dir/node_modules" node scripts/audit-handoff.mjs
 ```
-
-Before release, add regression coverage to the normal suite and repeat the flow with fictional cases on web and mobile. Verify that a professional without an AI key or a FamilyBridge account can complete the case. With both enabled, verify that the AI review and the FamilyBridge handoff each require a separate deliberate action and that canceling either leaves the case usable.

@@ -1,3 +1,5 @@
+import { assessmentReviewJob, reviewSystem } from './assessment_review.ts';
+import { familyStarterJob } from './family_starter.ts';
 // ai-assist: small AI helps for practitioners who added their own Anthropic
 // key, each one checked before it reaches the app:
 //
@@ -29,7 +31,6 @@
 //     excerpts and insurance card photos may contain private details.
 //   * neither the input nor the result is logged or stored here.
 
-import { assessmentReviewJob, reviewSystem } from './assessment_review.ts';
 import { documentationJob, documentationSystem } from './documentation.ts';
 import { conferenceJob, conferenceSystem } from './conferences.ts';
 import Anthropic from 'npm:@anthropic-ai/sdk@1.1.0';
@@ -82,8 +83,12 @@ type Action = {
 };
 
 const ACTIONS: Record<string, Action> = {
-  // The optional review uses the existing documentation quota.
   assessment_review: { kind: 'documentation', maxTokens: 4800, system: reviewSystem, parse: assessmentReviewJob },
+  family_starter: {
+    // Shares the existing documentation budget, with the same membership and quota checks.
+    kind: 'documentation', maxTokens: 1800, parse: familyStarterJob,
+    system: 'Prioritize one to three of the supplied family support topics for professional review. Start with daily living stability and caregiver support when relevant, then practical agreements. Use each topic once. Never infer a diagnosis, safety assessment, level of care or placement.',
+  },
   documentation: { kind: 'documentation', system: documentationSystem, maxTokens: 6500, parse: documentationJob },
   conferences: { kind: 'conferences', system: conferenceSystem, maxTokens: 5400, parse: conferenceJob },
   explain_matches: {

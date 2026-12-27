@@ -1,8 +1,8 @@
-# Case intake and optional AI review
+# Case intake, optional AI review and FamilyBridge
 
 ## Use ReferralFit on its own
 
-Open an active, non-sample case. The **Next step** card appears under the case title. It suggests actions using existing records. Opening a case does not invite anyone, change case status, or invoke AI.
+Open an active, non-sample case. The **Next step** card appears under the case title. It suggests actions using existing records. Opening a case does not invite anyone, change case status, invoke AI or contact FamilyBridge.
 
 | Case state | What appears at the top |
 | --- | --- |
@@ -18,16 +18,39 @@ An existing referral, admission or aftercare stage takes priority over intake. A
 
 The card checks the latest assessment on opening, on foregrounding, on Refresh and every 45 seconds while an invitation is pending in the foreground. Full answers load when you open the assessment. If the check fails, the card offers access to the assessment and Refresh. Existing case tools and scheduled follow-ups remain available.
 
+### Matching and verification
+
+**Find programs** opens the current submitted answers with the chosen level of care. If loading fails, the professional can retry or explicitly choose manual matching. When editing an existing match, review the changes before saving. Prior treatment count alone does not select a relapse preference.
+
+**Record admission outcome** uses the same outcome screen as Today. A referral label alone cannot confirm arrival. An existing admission reminder closes with the outcome. Opening a manually entered referral with no reminder does not create a fictitious one.
+
+Verification records are tied to the policy revision at request time. Changing carrier, plan name, member suffix or subscriber relationship creates a new revision. Existing historical and unversioned answers remain accessible in Benefits and are excluded from current status and estimates. Requests made before a plan was added remain separate. Review the saved plan amounts when replacing coverage. New requests reuse the open request for the same case, plan and partner, or the same typed program name. After an answer is recorded, a fresh request is possible.
+
 ## Review a returned assessment with AI
 
 1. Configure an Anthropic key in Workspace and settings under AI drafts. Without a key the new AI option stays hidden.
 2. Open **Clinical placement suggestions** or the returned assessment. Choose **Review assessment with AI**.
-3. Preview the structured answers, confirm permission and run the review. The app excludes free text, demographics, contacts, card images and insurance fields. A written safety concern is represented by a flag only. The remaining data can still be sensitive.
+3. Preview the structured answers, confirm permission and run the review. The app excludes free text, demographics, contacts, card images and insurance fields. A written safety concern is represented by a flag only. The remaining data can still be sensitive. Each structured list entry is separately referenced. If the complete set exceeds the review limit, AI submission is disabled and manual review remains available.
 4. Check each intervention preparation prompt and placement question against its cited answer and the complete assessment. The reference check confirms an answer exists. A professional must verify accuracy and make the final decision. The review cannot rate the case, assign a program, verify benefits or create tasks.
-5. Discard the review or leave the assessment to clear it. A successful review increments the existing AI usage count. The review shares the documentation quota. A failed request leaves manual tools available.
+5. Discard the review or leave the assessment to clear it. A successful review increments the existing AI usage count. The new actions share the documentation quota. A failed request leaves manual tools available.
 
-## Release and verification
+## Enable in stages
 
-Deploy the updated ReferralFit `ai-assist` Edge Function and build the updated client. There are no database migrations or new secrets.
+These are release dependencies for an approved release. Local builds and tests require no deployment.
 
-Run `npm run quality` and `deno test --node-modules-dir=none supabase/functions/ai-assist`. With fictional information check new, waiting, returned and rated cases with and without a key. Verify no AI call occurs until the professional confirms. Try an offline request, retry and discard. Verify a new user cannot see the previous user's review.
+1. The updated ReferralFit client uses the `20261227120000_policy_verification.sql` migration and updated `ai-assist` function. Standalone guidance and assessment review work independently of FamilyBridge. Apply the verification migration before updating clients. Older clients lack the policy filter, so include an upgrade plan for staff who use benefits tools.
+2. For optional transfers, first apply FamilyBridge's `20270101000000_referralfit_starter.sql` migration and deploy its `referralfit-starter` function. Use the same dedicated, randomly generated `STARTER_TRANSFER_SECRET` on both servers. Use at least 32 random bytes encoded as hex. Never use a project key or ship this secret to clients.
+3. On the ReferralFit server only, set `FAMILYBRIDGE_STARTER_URL` to `https://<familybridge-project-ref>.supabase.co/functions/v1/referralfit-starter`. Deploy `family-starter` with the repository configuration. Build the FamilyBridge client. Missing server configuration disables transfers.
+4. Test with fictional information in isolated environments before enabling real use. Confirm the organization has reviewed permissions, data handling and the AI provider arrangement. Removing the transfer secret stops new transfers. Clear outstanding codes or drafts in FamilyBridge.
+
+## Try a handoff
+
+In FamilyBridge open an existing connected family's **Tasks → Open ReferralFit draft → Create transfer code**. In ReferralFit open the latest returned assessment and choose **Open FamilyBridge handoff**. Review the proposed topics. Optional AI ranking sends only candidate topic IDs to Anthropic when there is more than one candidate. It cannot select tasks for you.
+
+Select tasks, confirm the same family in both apps, paste the one-use code within ten minutes, confirm permission and send. Only the version, code and selected topic IDs cross projects. There is no cross-project identity match. The code determines the destination. Do not share it outside this workflow.
+
+Check for the draft in FamilyBridge before retrying an uncertain delivery. Choose a task, edit it, confirm the recipient and due date, then use the existing assignment control. No family is created automatically. No clinical answers, AI text or case updates are synchronized.
+
+## Verification
+
+Run `npm run quality` and `deno test --node-modules-dir=none supabase/functions/ai-assist`. Check new, waiting, returned and rated cases with and without a key. Confirm no AI calls until authorized, no automatic handoff, and no access to a prior user's review. Test an offline request and a rejected code. Confirm a repeated transfer cannot create another draft.

@@ -461,7 +461,8 @@ export function useLiveData(
     ...(matchFormIsSample ? { isSample: true } : {}),
   }), [selectedMatchId, matchType, matchState, matchInsurance, matchNetworkPreferences, matchBudget, matchTherapies, matchMustHave, matchPopulation, matchLocationPreference, matchFormIsSample]);
 
-  const matchCaseVobs = matchCaseId ? vobsByCase[matchCaseId] || [] : [];
+  const matchCaseVobs = matchCaseId && benefitsLoadedFor[matchCaseId] === 'remote'
+    && benefitsState.benefitsByCase[matchCaseId]?.carrier.trim().toLowerCase() === matchInsurance.trim().toLowerCase() ? vobsByCase[matchCaseId] || [] : [];
   useEffect(() => {
     if (tab !== 'match' || !matchCaseId || benefitsLoadedFor[matchCaseId]) return;
     void loadCaseBenefits(matchCaseId);
