@@ -91,6 +91,15 @@ export type ReleaseForm = {
   note: string;
 };
 
+// A changed authorization must be checked against the signed copy again.
+export function applyReleasePatch(form: ReleaseForm, patch: Partial<ReleaseForm>): ReleaseForm {
+  const next = { ...form, ...patch };
+  if ((Object.keys(patch) as (keyof ReleaseForm)[]).some(key =>
+    key !== 'note' && key !== 'programUse' && form[key] !== next[key]
+  )) next.programUse = undefined;
+  return next;
+}
+
 export function isMissingReleaseSchema(error: unknown): boolean {
   const raw = (error as { code?: unknown } | null)?.code;
   const code = typeof raw === 'string' ? raw : undefined;

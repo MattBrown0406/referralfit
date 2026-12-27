@@ -83,7 +83,7 @@ export function useCaseReferrals(
   }, [activeUserId]);
 
   function openAddCaseReferral(record: CaseRecord, program?: { listing: string; program: string }) {
-    const matches = program ? partners.filter(p => p.globalPartnerId === program.listing) : [];
+    const matches = program ? partners.filter(p => !p.isSample && p.globalPartnerId === program.listing) : [];
     const target = matches.length === 1 ? matches[0].id : '';
     setCaseReferralForm({
       caseId: record.id, referralId: null, partnerId: target, direction: program ? 'Outbound' : null, date: localDateStamp(),

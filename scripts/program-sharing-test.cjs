@@ -219,7 +219,7 @@ ${original}`);
   assert.equal((await read(null)).length, 0);
   await assert.rejects(send('clinical'));
   assert.equal(await q('select count(*) v from rf_exchange.views'), 6);
-  assert.ok((await compare()).every((r) => !r.active));
+  assert.ok((await compare()).every((r) => !r.active && r.reply === null));
   assert.equal(await q('select count(*) v from rf_exchange.replies'), 6);
   console.log(
     'Release purposes, authorized replies, stale responses, updates, estimates, comparisons and access controls passed.',

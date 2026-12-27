@@ -3,6 +3,8 @@ import { AppState, ScrollView, StyleSheet, Text, TouchableOpacity, View } from '
 import { supabase } from '../../lib/supabase';
 import {
   groupResponses,
+  canReview,
+  type Comparison,
   questions,
   clinicalLabels,
   availabilityLabels,
@@ -26,6 +28,20 @@ export function PlacementComparison({
     [open, toggle] = useState(false),
     [failed, fail] = useState(false);
   const generation = useRef(0);
+  const reviewing = useRef(false);
+  const [changed, setChanged] = useState(false);
+  const [clock, tick] = useState(Date.now);
+  useEffect(() => {
+    const expiry = Math.min(
+      ...(rows ?? [])
+        .filter((row) => row.active)
+        .map((row) => Date.parse(row.ends))
+        .filter((end) => end > clock),
+    );
+    if (!Number.isFinite(expiry)) return;
+    const timer = setTimeout(() => tick(Date.now()), Math.max(1, expiry - Date.now() + 1));
+    return () => clearTimeout(timer);
+  }, [clock, rows]);
   const load = useCallback(async () => {
     const n = ++generation.current;
     try {
@@ -34,6 +50,7 @@ export function PlacementComparison({
       if (error || !Array.isArray(data)) throw Error();
       show(data);
       fail(false);
+      return data as ResponseRow[];
     } catch {
       if (n === generation.current) {
         show(undefined);
@@ -60,6 +77,20 @@ export function PlacementComparison({
       clearInterval(timer);
     };
   }, [load]);
+  async function reviewCurrent(item: Comparison) {
+    if (reviewing.current || !refer) return;
+    reviewing.current = true;
+    try {
+      const fresh = await load();
+      if (!fresh) return;
+      const current = groupResponses(fresh, Date.now()).find((row) => row.listing === item.listing);
+      const valid = canReview(item, current);
+      setChanged(!valid);
+      if (valid) refer(item.listing, item.program);
+    } finally {
+      reviewing.current = false;
+    }
+  }
   if (failed)
     return (
       <TouchableOpacity accessibilityRole="button" onPress={() => void load()} style={s.button}>
@@ -76,6 +107,8 @@ export function PlacementComparison({
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
         onPress={() => {
+          generation.current++;
+          setChanged(false);
           toggle(!open);
           if (!open) void load();
         }}
@@ -96,6 +129,11 @@ export function PlacementComparison({
             Only current shares for this assessment are compared. Confirm cost, benefits and bed availability directly
             before placement.
           </Text>
+          {changed && (
+            <Text style={s.alert}>
+              The program response or sharing permission changed. Review the updated comparison.
+            </Text>
+          )}
           <ScrollView horizontal contentContainerStyle={{ gap: 10 }} showsHorizontalScrollIndicator>
             {items.map((item) => {
               const c = item.clinical?.reply,
@@ -122,7 +160,7 @@ export function PlacementComparison({
                     <TouchableOpacity
                       accessibilityRole="button"
                       style={s.button}
-                      onPress={() => refer(item.listing, item.program)}
+                      onPress={() => void reviewCurrent(item)}
                     >
                       <Text style={s.link}>Review referral</Text>
                     </TouchableOpacity>

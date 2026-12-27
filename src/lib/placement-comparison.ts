@@ -36,13 +36,30 @@ export type Comparison = { listing: string; program: string; clinical?: Response
 export function groupResponses(rows: ResponseRow[], now: number) {
   const programs = new Map<string, Comparison>();
   for (const row of [...rows].sort((a, b) => Date.parse(b.sent) - Date.parse(a.sent))) {
-    if (!row.active || !(Date.parse(row.ends) > now)) continue;
     const entry: Comparison = programs.get(row.listing) ?? { listing: row.listing, program: row.program };
     if (row.purpose !== 'insurance') entry.clinical ??= row;
     if (row.purpose !== 'clinical') entry.insurance ??= row;
     programs.set(row.listing, entry);
   }
-  return [...programs.values()];
+  // Resolve supersession before filtering so an ended recheck cannot
+  // bring an old estimate or acceptance back into the current comparison.
+  for (const entry of programs.values()) {
+    for (const key of ['clinical', 'insurance'] as const) {
+      const row = entry[key];
+      if (row && (!row.active || !(Date.parse(row.ends) > now))) delete entry[key];
+    }
+  }
+  return [...programs.values()].filter((item) => item.clinical || item.insurance);
+}
+export function canReview(previous: Comparison, current?: Comparison) {
+  return (
+    current?.listing === previous.listing &&
+    current.clinical?.reply?.clinical === 'accepted' &&
+    (['clinical', 'insurance'] as const).every(
+      (key) =>
+        previous[key]?.id === current[key]?.id && previous[key]?.reply?.revision === current[key]?.reply?.revision,
+    )
+  );
 }
 export function questions(item: Comparison) {
   return [

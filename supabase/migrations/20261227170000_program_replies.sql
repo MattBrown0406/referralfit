@@ -363,7 +363,7 @@ begin
  return coalesce((select jsonb_agg(jsonb_build_object(
     'id',d.id,'listing',d.listing,'program',d.program,'purpose',d.purpose,
     'sent',d.granted_at,'ends',d.ends,'active',v.id is not null,
-    'reply',(select to_jsonb(r)-'author'-'delivery' from rf_exchange.replies r where r.delivery=d.id order by revision desc limit 1))
+    'reply',(select to_jsonb(r)-'author'-'delivery' from rf_exchange.replies r where r.delivery=v.id order by revision desc limit 1))
     order by d.granted_at desc,d.id)
     from rf_exchange.deliveries d left join rf_exchange.active v on v.id=d.id
     where d.assessment=p_assessment and d.org=workspace),'[]');

@@ -21,6 +21,7 @@ import {
   sortReleases,
   statusChip,
   untilText,
+  applyReleasePatch,
   validateReleaseForm,
   type CaseRelease,
   type ReleaseForm,
@@ -121,7 +122,7 @@ export function CaseReleasesSection({ caseId, contacts, partners, documents, onV
   }
 
   function update(patch: Partial<ReleaseForm>) {
-    setForm((current) => (current ? { ...current, ...patch } : current));
+    setForm((current) => (current ? applyReleasePatch(current, patch) : current));
   }
 
   async function save() {
@@ -380,23 +381,12 @@ export function CaseReleasesSection({ caseId, contacts, partners, documents, onV
               label={scope.label}
               icon={current.scopes[scope.key] ? 'checkmark' : undefined}
               active={current.scopes[scope.key]}
-              onPress={() => update({ programUse: scope.key === 'assessment' ? undefined : current.programUse, scopes: { ...current.scopes, [scope.key]: !current.scopes[scope.key] } })}
+              onPress={() => update({ scopes: { ...current.scopes, [scope.key]: !current.scopes[scope.key] } })}
             />
           ))}
         </View>
         <FormField label="OTHER (OPTIONAL)" value={current.shareOther} onChangeText={(shareOther) => update({ shareOther })} placeholder="Drug test results" />
         <FormField label="PURPOSE" value={current.purpose} onChangeText={(purpose) => update({ purpose })} placeholder="Coordinate care during treatment" />
-        {current.scopes.assessment && current.clientSigned && <>
-          <Text style={styles.fieldLabel}>PROGRAM SHARING</Text>
-          <Text style={styles.touchLogNote}>Check the signed document. Choose only the purposes it authorizes. Written notes alone do not enable sharing.</Text>
-          <View style={styles.cadenceRow}>
-            <Pill label="No sharing" active={!current.programUse} onPress={() => update({ programUse: undefined })} />
-            {(Object.keys(PROGRAM_USES) as ProgramUse[]).map((use) => (
-              <Pill key={use} label={PROGRAM_USES[use]} active={current.programUse === use}
-                onPress={() => update({ programUse: use })} />
-            ))}
-          </View>
-        </>}
         <FormField label="SIGNED ON (YYYY-MM-DD)" value={current.signedOn} onChangeText={(signedOn) => update({ signedOn })} placeholder={today} />
         <FormField label="EXPIRES ON (YYYY-MM-DD)" value={current.expiresOn} onChangeText={(expiresOn) => update({ expiresOn })} placeholder="Leave blank if it ends on an event" />
         <FormField label="OR ENDS WHEN (EVENT OR CONDITION)" value={current.expiresEvent} onChangeText={(expiresEvent) => update({ expiresEvent })} placeholder="Discharge from treatment" />
@@ -416,6 +406,17 @@ export function CaseReleasesSection({ caseId, contacts, partners, documents, onV
         </View>
         <Text style={[styles.caseSectionHint, { maxWidth: undefined }]}>Add a photo of the signed release under Documents, then pick it here.</Text>
 
+        {current.scopes.assessment && current.clientSigned && <>
+          <Text style={styles.fieldLabel}>PROGRAM SHARING</Text>
+          <Text style={styles.touchLogNote}>Check the signed document. Choose only the purposes it authorizes. Changing release details resets this selection.</Text>
+          <View style={styles.cadenceRow}>
+            <Pill label="No sharing" active={!current.programUse} onPress={() => update({ programUse: undefined })} />
+            {(Object.keys(PROGRAM_USES) as ProgramUse[]).map((use) => (
+              <Pill key={use} label={PROGRAM_USES[use]} active={current.programUse === use}
+                onPress={() => update({ programUse: use })} />
+            ))}
+          </View>
+        </>}
         <FormField label="NOTE (OPTIONAL)" value={current.note} onChangeText={(note) => update({ note })} placeholder="Anything the team should know" />
 
         <TouchableOpacity accessibilityRole="button" accessibilityState={{ busy: saving, disabled: saving }} disabled={saving} onPress={() => { void save(); }} style={[styles.primaryButton, saving && { opacity: 0.6 }]}>

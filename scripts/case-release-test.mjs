@@ -151,6 +151,11 @@ const base = {
     document_id: 'd1', note: '',
   } });
   const permitted = { ...good, programUse: 'insurance', scopes: { ...good.scopes, assessment: true } };
+  for (const patch of [{recipientName:'Another program'}, {recipientListingId:'new'}, {signerName:'New signer'},
+    {documentId:'d2'}, {signedOn:'2025-01-01'}, {purpose:'Different purpose'}, {clientSigned:false}]) {
+    check('reconfirm use on '+Object.keys(patch)[0], rules.applyReleasePatch(permitted,patch).programUse, undefined);
+  }
+  check('note keeps confirmed purpose', rules.applyReleasePatch(permitted,{note:'Filed'}).programUse,'insurance');
   check('explicit assessment use', validateReleaseForm(permitted,'c1',today).payload.program_use, 'insurance');
   check('use cleared on removed signature', validateReleaseForm({...permitted,clientSigned:false},'c1',today).payload.program_use, null);
   for(const allowed of [undefined,'insurance','clinical','both']) for(const request of ['insurance','clinical','both'])
