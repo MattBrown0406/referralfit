@@ -4,7 +4,7 @@
 -- This file is never pasted into production.
 
 BEGIN;
-SELECT plan(129);
+SELECT plan(130);
 
 -- Actors. "The new build" sends sample_workspace: 1 with the practice name
 -- (signUpMetadata in src/lib/auth-flows.ts).
@@ -764,6 +764,10 @@ VALUES ('c1000000-0000-0000-0000-0000000000d5', '55000000-0000-0000-0000-0000000
 INSERT INTO public.cases (id, owner_id, title, status)
 VALUES ('c2000000-0000-0000-0000-0000000000d5', '55000000-0000-0000-0000-0000000000d5', 'Real family J', 'inquiry');
 RESET ROLE;
+-- This pairing belongs to the original practice and must not accompany the case.
+INSERT INTO public.rf_progress_connections (case_id, owner_id, org_id, expires, transfer_key)
+VALUES ('c2000000-0000-0000-0000-0000000000d5', '55000000-0000-0000-0000-0000000000d5',
+        current_setting('test.org_j')::uuid, now() + interval '1 day', repeat('a', 32));
 -- What the joiner's own workspace holds besides its cases and programs: an
 -- invitation it sent to a program, its usage counts, and the record that a
 -- lead's first-call push went out. The practice being joined has counted
@@ -795,6 +799,9 @@ SELECT is(
   (SELECT org_id FROM public.partners WHERE id = 'c1000000-0000-0000-0000-0000000000d5'),
   current_setting('test.org_d')::uuid, 'their real program comes with them');
 SELECT is(
+  (SELECT count(*)::int FROM public.rf_progress_connections WHERE case_id = 'c2000000-0000-0000-0000-0000000000d5'),
+  0, 'moving a case to another practice ends its old FamilyBridge progress connection');
+SELECT is(
   (SELECT count(*)::int FROM public.partners WHERE is_sample AND org_id IN (current_setting('test.org_d')::uuid, current_setting('test.org_j')::uuid))
   + (SELECT count(*)::int FROM public.cases WHERE is_sample AND org_id IN (current_setting('test.org_d')::uuid, current_setting('test.org_j')::uuid))
   + (SELECT count(*)::int FROM public.follow_ups WHERE is_sample AND org_id IN (current_setting('test.org_d')::uuid, current_setting('test.org_j')::uuid)),
@@ -823,6 +830,8 @@ SELECT ok(
   'org_move_workspace_rows still leaves the samples behind and moves the tables added since it was last written');
 -- The next table a migration hangs on a workspace fails here until it is
 -- moved by org_move_workspace_rows or named below with where it is handled:
+-- rf_progress_connections (rf_progress_retire and rf_member_retire end
+-- the old pairing on case or member transfer, verified above),
 -- org_members and push_tokens (accept_org_invite), org_invites (the old
 -- workspace's own invite codes go with it), org_entitlements,
 -- center_claim_requests and global_partners (org_move_directory_state),
@@ -840,7 +849,7 @@ SELECT is(
     WHERE c.contype = 'f' AND c.confrelid = 'public.orgs'::regclass
       AND t.relname NOT IN ('org_members', 'push_tokens', 'org_invites', 'org_entitlements', 'center_claim_requests', 'global_partners',
                             'directory_review_requests', 'program_credentials', 'case_releases',
-                            'case_team_practices', 'case_team_posts')
+                            'case_team_practices', 'case_team_posts', 'rf_progress_connections')
       AND (SELECT prosrc FROM pg_proc WHERE oid = 'public.org_move_workspace_rows(uuid, uuid)'::regprocedure)
           !~ ('public[.]' || t.relname || '[[:space:]]')),
   NULL, 'no table that hangs on a workspace is forgotten when a practice is joined');
