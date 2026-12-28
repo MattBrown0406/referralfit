@@ -32,6 +32,8 @@ create table org_staff(name text,role text,id uuid primary key, org_id uuid, use
   await db.exec(fs.readFileSync('FamilyBridge/supabase/migrations/20270101020000_verified_provider.sql', 'utf8'));
   await db.exec("alter table organizations add column connect_code text default 'BRIDGE01'; create function org_at_capacity(oid uuid) returns boolean language sql as $$ select false $$;");
   await db.exec(fs.readFileSync('FamilyBridge/supabase/migrations/20270101030000_connected_care.sql', 'utf8'));
+  await db.exec('alter table org_staff add column digest boolean');
+  await db.exec(fs.readFileSync('FamilyBridge/supabase/migrations/20270101050000_progress_token_scope.sql', 'utf8'));
   await db.exec(fs.readFileSync('FamilyBridge/supabase/tests/starter/referralfit.test.sql', 'utf8'));
   const env = {
     RESEND_API_KEY: 'synthetic',

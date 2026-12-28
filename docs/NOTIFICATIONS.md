@@ -238,3 +238,11 @@ SELECT count(*) FROM public.notification_outbox o
   authorization.
 * `scripts/notifications-test.mjs`: a tap on a server-sent push opens the
   right place and only for the addressed account.
+
+## Completed assessments
+
+The submitted transition queues one `assessment_ready` push for the sender or, if they left the practice, the owner. Push requires a registered device, master permission and the assessment preference. Urgent submissions use priority wording. The payload contains only the kind and routing IDs. The email is independent. The Today inbox includes previously unopened submitted assessments for the current recipient, even when push is off.
+
+A tap waits for the correct account and a clear screen. The case opens the specific assessment, including older submissions. A missing assessment displays an unavailable message. The server records an open only after a submitted assessment loads. Opening does not constitute clinical acknowledgment. The in-app list refreshes on returning to the foreground, closing the assessment and every 45 seconds while active.
+
+Before production, verify delivery on a physical iOS and Android device with test credentials. Check priority and ordinary wording, opt-out, background and cold start, account switch, link to an older assessment and a deleted submission. The database and routing tests do not prove delivery through Apple or Google.
