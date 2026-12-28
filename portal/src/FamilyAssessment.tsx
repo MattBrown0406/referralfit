@@ -11,6 +11,10 @@ import {
   fieldVisible,
   firstProblemField,
   pruneHidden,
+  assessmentSteps,
+  pruneIntervention,
+  readChecks,
+  writeChecks,
   safetyFlags,
   sectionAnswerLines,
   sectionProblem,
@@ -39,7 +43,7 @@ import { projectUrl, publishableKey, signedOutSupabase as supabase } from './sup
 // Referer header. It is kept for this tab (sessionStorage) so a reload
 // works, and taken out of the address bar.
 //
-// The family answers twelve sections (src/assessment-schema.ts, shared word
+// The family answers up to twelve sections (src/assessment-schema.ts, shared word
 // for word with the app), saved as they go, so they can stop and come back
 // with the same link. Every save carries the revision the page has; the
 // server refuses an older one (another tab or another family member saved
@@ -103,7 +107,10 @@ export default function FamilyAssessment() {
   const [load, setLoad] = useState<LoadState>('loading');
   const [answers, setAnswers] = useState<Answers>({});
   const [flagAnswers, setFlagAnswers] = useState<Answers>({});
-  const [step, setStep] = useState(0);
+  const [savedStep, setStep] = useState(0);
+  const steps = assessmentSteps(answers);
+  const step = savedStep === 0 ? 0 : steps.find((n) => n >= savedStep) ?? CONSENT_STEP;
+  const position = step === CONSENT_STEP ? steps.length + 1 : steps.indexOf(step) + 1;
   const [resumeStep, setResumeStep] = useState(0);
   const [problem, setProblem] = useState('');
   const [invalidField, setInvalidField] = useState<string | null>(null);
@@ -225,7 +232,7 @@ export default function FamilyAssessment() {
     const own = sameAnswers(fresh.answers, sent) || unconfirmedRef.current.some((item) => sameAnswers(item, fresh.answers));
     // The server holds this page's own earlier save: the page's answers as
     // they are now are the newest (an answer changed back stays changed back).
-    const merged = own ? answersRef.current : mergeAnswers(baseRef.current, answersRef.current, fresh.answers);
+    const merged = own ? answersRef.current : pruneIntervention(mergeAnswers(baseRef.current, answersRef.current, fresh.answers));
     revisionRef.current = fresh.revision;
     baseRef.current = fresh.answers;
     unconfirmedRef.current = [];
@@ -368,7 +375,9 @@ export default function FamilyAssessment() {
 
   function setAnswer(field: Field, value: unknown) {
     editsRef.current += 1;
-    const next = { ...answersRef.current, [field.id]: value };
+    const changed = { ...answersRef.current, [field.id]: value };
+    const next = field.id === 'willingnessToChange' || field.id === 'consideringIntervention'
+      ? pruneIntervention(changed) : changed;
     answersRef.current = next;
     setAnswers(next);
     queueSave();
@@ -404,7 +413,7 @@ export default function FamilyAssessment() {
         return;
       }
     }
-    goTo(step + 1);
+    goTo(steps[position] ?? CONSENT_STEP);
   }
 
   async function uploadCard(side: Side, file: File | undefined) {
@@ -434,9 +443,14 @@ export default function FamilyAssessment() {
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     if (!open || !token || submitting) return;
-    for (const [index, section] of SECTIONS.entries()) {
-      const why = sectionProblem(section, answers);
-      if (why) { setProblem(`Section ${index + 1}, ${section.title}: ${why}`); return; }
+    for (const number of steps) {
+      const why = sectionProblem(SECTIONS[number - 1], answers);
+      if (why) {
+        goTo(number);
+        setProblem(why);
+        setInvalidField(firstProblemField(SECTIONS[number - 1], answers));
+        return;
+      }
     }
     if (!agreed) { setProblem('Check the box to agree before sending.'); return; }
     if (signName.trim().length < 2) { setProblem('Type your full name to sign.'); return; }
@@ -589,7 +603,7 @@ export default function FamilyAssessment() {
   const openView = view as OpenAssessment;
   const section = step >= 1 && step <= SECTIONS.length ? SECTIONS[step - 1] : null;
   const saveText = savedLine(saveState, savedAt);
-  const resumeAt = Math.max(1, Math.min(resumeStep || 1, CONSENT_STEP));
+  const resumeAt = steps.find((n) => n >= resumeStep) ?? CONSENT_STEP;
 
   return (
     <main className="shell fa">
@@ -598,10 +612,10 @@ export default function FamilyAssessment() {
 
       {step > 0 ? (
         <div className="fa-progress" aria-hidden="true">
-          <div className="fa-progress-bar" style={{ width: `${Math.round((Math.min(step, CONSENT_STEP) / CONSENT_STEP) * 100)}%` }} />
+          <div className="fa-progress-bar" style={{ width: `${Math.round((position / (steps.length + 1)) * 100)}%` }} />
         </div>
       ) : null}
-      {step > 0 ? <p className="fa-save">{section ? `Section ${step} of ${SECTIONS.length}` : 'Last step'}{saveText ? ` · ${saveText}` : ''}</p> : null}
+      {step > 0 ? <p className="fa-save">{section ? `Section ${position} of ${steps.length}` : 'Last step'}{saveText ? ` · ${saveText}` : ''}</p> : null}
       {saveState === 'failed' ? <p className="fa-hidden" role="status">Your answers are not saved yet.</p> : null}
       {notice ? <p className="fa-notice" role="status">{notice}</p> : null}
 
@@ -645,7 +659,7 @@ export default function FamilyAssessment() {
           ) : null}
           {problem ? <p className="fa-problem" role="alert">{problem}</p> : null}
           <div className="fa-nav">
-            <button type="button" className="fa-secondary" onClick={() => goTo(step - 1)}>Back</button>
+            <button type="button" className="fa-secondary" onClick={() => goTo(steps[position - 2] ?? 0)}>Back</button>
             <button type="submit">Next</button>
           </div>
         </form>
@@ -752,35 +766,52 @@ function FieldInput({ field, value, invalid, onChange, card, uploading, photoErr
         </div>
       );
     }
-    case 'yesno':
+    case 'yesno': {
+      const intervention = field.id === 'consideringIntervention';
       return (
         <fieldset className="fa-field fa-radios fa-inline">
           <legend>{field.label}{required ? ' (required)' : ''}</legend>{help}
           {(['yes', 'no'] as const).map((choice) => (
             <label key={choice} className="fa-check">
-              <input type="radio" name={id} value={choice} checked={value === choice} onChange={() => onChange(choice)} />
+              <input type={intervention ? 'checkbox' : 'radio'} name={id} value={choice} checked={value === choice}
+                onChange={(event) => onChange(event.target.checked ? choice : '')} />
               <span>{choice === 'yes' ? 'Yes' : 'No'}</span>
             </label>
           ))}
         </fieldset>
       );
+    }
+    case 'checksWithOther':
     case 'multi': {
-      const chosen = Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
+      const withOther = field.kind === 'checksWithOther';
+      const { checked, other } = readChecks(field.options, value);
+      const chosen = withOther ? checked : Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
       return (
         <fieldset className="fa-field">
           <legend>{field.label}</legend>{help}
+          {withOther && <p className="fa-help">Select all that apply.</p>}
           <div className="fa-grid">
             {field.options.map((option) => (
               <label key={option} className="fa-check">
                 <input
                   type="checkbox"
                   checked={chosen.includes(option)}
-                  onChange={(event) => onChange(event.target.checked ? [...chosen, option] : chosen.filter((item) => item !== option))}
+                  onChange={(event) => {
+                    const next = event.target.checked ? [...chosen, option] : chosen.filter((item) => item !== option);
+                    onChange(withOther ? writeChecks(next, other) : next);
+                  }}
                 />
                 <span>{option}</span>
               </label>
             ))}
           </div>
+          {withOther && (
+            <div className="fa-other">
+              <label htmlFor={id}>Other</label>
+              <textarea id={id} rows={1} value={other} placeholder="Add details (optional)"
+                onChange={(event) => onChange(writeChecks(chosen, event.target.value.slice(0, 4000)))} />
+            </div>
+          )}
         </fieldset>
       );
     }
@@ -790,7 +821,7 @@ function FieldInput({ field, value, invalid, onChange, card, uploading, photoErr
       const addId = `${id}-add`;
       return (
         <fieldset className="fa-field">
-          <legend>{field.label}</legend>{help}
+          <legend>{field.label}{required ? ' (required)' : ''}</legend>{help}
           {rows.map((row, index) => (
             <div key={index} className="fa-row">
               <div className="fa-row-title">{field.itemLabel} {index + 1}</div>

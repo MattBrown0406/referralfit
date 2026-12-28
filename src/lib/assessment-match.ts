@@ -203,7 +203,8 @@ export function matchFromAssessment(input: AssessmentMatchInput): AssessmentMatc
   for (const rule of PREFERENCE_NEEDS) {
     if (wanted.some((clause) => rule.pattern.test(clause))) addNeed(rule.need, 'the family’s treatment preferences');
   }
-  if (/\bgambl/i.test(text(answers.primarySubstances))) addNeed('Gambling', 'named as a concern');
+  if (/\bgambl/i.test(text(answers.primarySubstances)) ||
+    (Array.isArray(answers.substancesUsed) && answers.substancesUsed.some((row) => row?.substance === 'Gambling (behavioral)'))) addNeed('Gambling', 'named as a concern');
 
   if (namesOpioidsOrAlcohol(answers)) toCheck.push('Opioids or alcohol are named: add MAT if your loved one needs medication (it hides programs without it).');
   if (yes(answers.seizureHistory) || yes(answers.deliriumTremensHistory)) toCheck.push('Seizures or DTs in withdrawal: medical detox may need to come first.');

@@ -9,6 +9,7 @@ import {
   DSM_SEVERITY_LABEL,
   SAFETY_FLAG_LABEL,
   SECTIONS,
+  assessmentSteps,
   dsmCount,
   dsmSeverity,
   fieldIndex,
@@ -127,9 +128,10 @@ export function statusLine(assessment: FamilyAssessment, now = new Date()): stri
     return `The email${assessment.recipientEmail ? ` to ${assessment.recipientEmail}` : ''} did not go out. Check the address, or text or copy the link instead.`;
   }
   if (assessment.status === 'started') {
-    const section = Math.min(Math.max(assessment.step, 1), SECTIONS.length);
+    const steps = assessmentSteps(assessment.answers);
+    const section = Math.min(steps.filter((step) => step < assessment.step).length + 1, steps.length);
     const attention = safetyFlags(assessment.answers).length ? ' · needs attention today' : '';
-    return `In progress${to} · section ${section} of ${SECTIONS.length} · saved ${shortDate(assessment.lastSavedAt)}${attention}`;
+    return `In progress${to} · section ${section} of ${steps.length} · saved ${shortDate(assessment.lastSavedAt)}${attention}`;
   }
   return `Sent${to} ${shortDate(assessment.emailedAt || assessment.createdAt)} · not started yet`;
 }
@@ -187,7 +189,7 @@ export function answerSections(answers: Answers): SectionLines[] {
 // The questions that speak to each level-of-care area, for the practitioner
 // rating by hand (shown under each area) and for the AI suggestion.
 export const DIMENSION_FIELDS: Record<DimensionKey, string[]> = {
-  withdrawal: ['primarySubstances', 'substancesUsed', 'typicalDailyUse', 'ivDrugUse', 'overdoseHistory', 'naloxoneReversals',
+  withdrawal: ['substancesUsed', 'typicalDailyUse', 'ivDrugUse', 'overdoseHistory', 'naloxoneReversals',
     'physicalWithdrawalSymptoms', 'psychologicalWithdrawalSymptoms', 'withdrawalDescription', 'seizureHistory',
     'deliriumTremensHistory', 'hospitalizedDetox'],
   physical: ['healthIssues', 'healthIssuesList', 'chronicPain', 'recentERVisits', 'prescribedMedications', 'prescribedMedicationsList'],
@@ -218,6 +220,8 @@ export function dimensionHints(answers: Answers): Record<DimensionKey, string[]>
       .filter((field): field is Field => Boolean(field))
       .map((field) => lineFor(field, answers))
       .filter(Boolean);
+    if (key === 'withdrawal' && typeof answers.primarySubstances === 'string' && answers.primarySubstances.trim())
+      hints[key].unshift('Primary Substance(s) of Concern: ' + answers.primarySubstances.trim());
     if (key === 'relapse' && dsmCount(answers) > 0) hints[key].push(dsmLine(answers));
   }
   return hints;

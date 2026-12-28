@@ -25,6 +25,9 @@ their own Anthropic key.
 (`scripts/family-assessment-test.mjs` checks). The twelve sections, their
 questions, options and stored values follow the FI form, with these changes:
 
+- Use **Add substance** for each entry and its first-use age. Existing text-only histories remain readable.
+- Willingness 7–10 skips Family System Dynamics. At 1–6 or when unanswered, Yes to considering an intervention opens the participant list and the later readiness question. No or a blank answer leaves them out. The remaining safety questions always appear.
+- The progress display counts visible sections. Saved drafts use the original step numbers. Motivation and treatment preferences use checkboxes with a compact Other field and retain the existing text format for matching and clinical review.
 - written for any practice ("your practitioner"), never one person;
 - the signature is one consent step at the end, not a field;
 - the FI form never mentions 988 and shows nothing when an answer suggests
