@@ -35,8 +35,21 @@ create table org_staff(name text,role text,id uuid primary key, org_id uuid, use
   await db.exec('alter table org_staff add column digest boolean');
   await db.exec(fs.readFileSync('FamilyBridge/supabase/migrations/20270101050000_progress_token_scope.sql', 'utf8'));
   await db.exec(fs.readFileSync('FamilyBridge/supabase/migrations/20270101060000_intervention_groups.sql','utf8'));
+  await db.exec(`
+    alter table public.families add column invite_code text default 'FAMILY01';
+    alter table family_links add column ai_allowed boolean default false;
+    alter table care_tasks add column id uuid primary key default gen_random_uuid(), add column detail text, add column assigned_member_id uuid,add column done_by_member_id uuid;
+    create table public.family_members(id uuid primary key default gen_random_uuid(),family_id uuid,user_id uuid,name text,role text,relation text,status text default 'active',unique(family_id,user_id));
+    create function public.is_family_approver(fid uuid) returns boolean language sql as $$ select exists(select from public.family_members where family_id=fid and status='active' and user_id=auth.uid() and role='parent') $$;
+    create function public.assert_code_tries() returns void language plpgsql as $$ begin return;end $$;
+  `);
+  const joinSource=fs.readFileSync('FamilyBridge/supabase/migrations/20261202000000_invite_pro_hardening.sql','utf8');
+  await db.exec(joinSource.slice(joinSource.indexOf('create or replace function public.join_family('),joinSource.indexOf('create or replace function public.join_org(')));
+  await db.exec(fs.readFileSync('FamilyBridge/supabase/migrations/20270101070000_family_care.sql','utf8'));
   await db.exec(fs.readFileSync('FamilyBridge/supabase/tests/starter/intervention.test.sql','utf8'));
   await db.exec(fs.readFileSync('FamilyBridge/supabase/tests/starter/referralfit.test.sql', 'utf8'));
+  await db.exec(fs.readFileSync('FamilyBridge/supabase/tests/starter/family_care.test.sql','utf8'));
+  console.log('Attached plan, participant approval, limited reports, opt-in history and withdrawal passed.');
   const env = {
     RESEND_API_KEY: 'synthetic',
     STARTER_TRANSFER_SECRET: 'a'.repeat(48),
@@ -53,7 +66,7 @@ insert into organizations(id,plan,plan_until) values('${org}','solo',now()+inter
 insert into family_links(id,org_id) values('${id}','${org}');
 insert into org_staff(id,org_id,user_id) values('${staff}','${org}','${u}');`);
   let code = (await db.query("select public.family_starter($1,'issue')->>'code' code", [id])).rows[0].code;
-  const caseId = crypto.randomUUID();
+  const caseId = crypto.randomUUID(), contactId = crypto.randomUUID();
   const rfUser = crypto.randomUUID(),
     rfOrg = crypto.randomUUID();
   await rfDb.exec(`
@@ -133,6 +146,11 @@ insert into org_staff(id,org_id,user_id) values('${staff}','${org}','${u}');`);
     },
     auth: { getUser: async (token) => ({ data: { user: token === 'ok' ? { ...account } : null } }) },
     from: (name) => {
+      if (name === 'case_contacts') {
+        const filters = {};
+        return { select(cols) {assert.equal(cols,'id'); return this;},
+          eq(k,v) { filters[k]=v; if(k==='org_id') {assert.deepEqual(filters,{case_id:caseId,org_id:rfOrg}); return {data:[{id:contactId}]};} return this; } };
+      }
       if (name === 'rf_progress_connections') return connection();
       let r = name === 'cases' ? record : latest;
       return {
@@ -161,14 +179,17 @@ insert into org_staff(id,org_id,user_id) values('${staff}','${org}','${u}');`);
         [params.p_nonce,params.p_subject,params.p_proof,params.p_practice,params.p_tag,params.p_topics])).rows[0].result};
       if (name === 'rf_invitation') return {data:(await db.query('select rf_invitation($1,$2,$3,$4) result',
         [params.p_nonce,params.p_subject,params.p_proof,params.p_practice])).rows[0].result};
-      if (name === 'exchange_rf_progress')
+      if (name === 'rf_care') return {data:(await db.query('select rf_care($1,$2,$3,$4,$5,$6) result',
+        [params.p_nonce,params.p_subject,params.p_proof,params.p_tag,params.p_action,JSON.stringify(params.p_input)])).rows[0].result};
+      if (name === 'rf_bound_progress')
         return {
           data: (
-            await db.query('select exchange_rf_progress($1,$2,$3,$4) result', [
+            await db.query('select rf_bound_progress($1,$2,$3,$4,$5) result', [
               params.p_action,
               params.p_token,
               params.p_subject,
               params.p_proof,
+              params.p_tag,
             ])
           ).rows[0].result,
         };
@@ -360,6 +381,14 @@ insert into org_staff(id,org_id,user_id) values('${staff}','${org}','${u}');`);
   assert.deepEqual(Object.keys(payloads.at(-1)).sort(),['nonce','practice','proof','subject','tag','topics','version']);
   assert.ok(!JSON.stringify(payloads.at(-1)).includes(caseId));
   assert.equal(await call(early),200);
+  const boundTag=payloads.at(-1).tag;
+  assert.equal(await call({care:'status'}),200);
+  assert.equal(payloads.at(-1).tag,boundTag);
+  assert.deepEqual(payloads.at(-1).payload,{});
+  assert.equal(await call({care:'shared',authorized:false}),400);
+  assert.equal(await call({care:'shared'}),200);
+  assert.equal(await call({care:'invite',contact:crypto.randomUUID(),job:'support'}),403);
+  assert.equal(await call({care:'report'}),403);
   const groups=(await db.query("select rf_groups($1,'list') items",[org])).rows[0].items;
   assert.equal(groups.length,1);
   assert.deepEqual(groups[0].topics,['preparation']);
@@ -387,14 +416,14 @@ insert into org_staff(id,org_id,user_id) values('${staff}','${org}','${u}');`);
         if (!states.has(owner)) states.set(owner, []);
         const state = states.get(owner);
         const i = cursor++;
-        if (i >= state.length) state.push(v);
+        if (i >= state.length) state.push(typeof v === 'function' ? v() : v);
         return [state[i], (next) => (state[i] = typeof next === 'function' ? next(state[i]) : next)];
       },
       useRef(v) {
         return react.useState({ current: v })[0];
       },
       useEffect(effect) {
-        if (name === 'AssessmentInbox') runEffect = effect;
+        if (name === 'AssessmentInbox' || (owner === 'CareWorkspace' && !runEffect)) runEffect = effect;
       },
       createElement(type, props, ...children) {
         if (typeof type === 'function') {
@@ -420,6 +449,7 @@ insert into org_staff(id,org_id,user_id) values('${staff}','${org}','${u}');`);
       new Function('React', 'require', 'exports', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', js)(
         react,
         (s) => {
+          if (s === './CareWorkspace') return {CareWorkspace:'careWorkspace'};
           if (s === '@/components/pro/InterventionGroups') return {InterventionGroups:'interventionGroups'};
           if (s === 'react') return react;
           if (s === 'react-native')
@@ -433,6 +463,8 @@ insert into org_staff(id,org_id,user_id) values('${staff}','${org}','${u}');`);
               TouchableOpacity: 'tap',
               StyleSheet: { create: (x) => x },
             };
+          if (s === '../../lib/care-plan') return component('referralfit/src/lib/care-plan.ts');
+          if (s === './family-starter') return component('referralfit/src/lib/family-starter.ts');
           if (s === '../../lib/family-starter') return component('referralfit/src/lib/family-starter.ts');
           if (s === '@/lib/starterTopics') return component('FamilyBridge/src/lib/starterTopics.ts');
           if (!(s in modules)) throw Error(s);
@@ -475,6 +507,48 @@ insert into org_staff(id,org_id,user_id) values('${staff}','${org}','${u}');`);
     await inflight;
     await new Promise((r) => setImmediate(r));
   };
+  const submissions=[];
+  const at='2026-12-20T19:30:00Z';
+  const person={at,key:'f'.repeat(64),alias:'Helper',need:'money',strength:'asking',obstacle:'pressure',help:'pause',confidence:2,ai:false,
+    history:[{at,need:'money',confidence:2,obstacle:'pressure',strength:'asking',help:'pause'},
+      {at,need:'home',confidence:1,obstacle:'pressure',strength:'asking',help:'partner'},
+      {at,need:'money',confidence:4,obstacle:'time',strength:'asking',help:'pause'}],
+    work:[{stage:'money',due:'2026-12-19',done:null,late:true}]};
+  const status={state:'attached',reference:'SAMPLE',aiAllowed:true,active:true,milestones:[{stage:'scheduled',at}]};
+  const snapshot={asOf:at,since:at,expires:new Date(Date.now()+86400000).toISOString(),
+    stages:[{stage:'money',done:1,total:2,late:1,due:'2026-12-19'}],people:[person,{...person,key:'b'.repeat(64),alias:'Other'}]};
+  const workspace=mount('referralfit/src/app/components/CareWorkspace.tsx','CareWorkspace',
+    {caseId,userId:rfUser,revision:1,onAttached:()=>{}},{
+      '../theme':{COLORS:{}},'expo-crypto':{randomUUID:()=>crypto.randomUUID()},
+      '../../lib/outreach-api':{},'../../lib/ai-assist-api':{},'../../lib/usage':{},'../../lib/ContentSafety':{},'../../lib/family-assessment':{},
+      '../../lib/supabase':{supabase:{functions:{invoke:async(_,opts)=>{
+        const body=opts.body;
+        if(body.care==='propose') submissions.push(body);
+        return {data:body.care==='status'?status:body.care==='report'?snapshot:{ok:true}};
+      }}}}
+    });
+  workspace.nodes();
+  const dispose=workspace.effect();
+  await sync();
+  workspace.press('Progress report');
+  await sync();
+  const reportText=JSON.stringify(workspace.nodes());
+  assert.ok(reportText.indexOf('Family system')>=0 && reportText.indexOf('Individual support')>reportText.indexOf('Family system'));
+  for(const label of ['Shared barrier','Priority shifted','Previously 4/5','same barrier','Support preference changed','Financial decisions']) assert.ok(reportText.includes(label),label);
+  workspace.press('Plan support for Helper');
+  const coaching=JSON.stringify(workspace.nodes());
+  for(const label of ['Day 1','Day 3','Day 7','Manual planning only']) assert.ok(coaching.includes(label),label);
+  assert.ok(!coaching.includes('Generate detailed coaching plan'));
+  assert.equal(workspace.find('Send for private review').disabled,true);
+  workspace.press('I confirm this focus');
+  workspace.press('Send for private review');
+  await sync();
+  assert.equal(submissions.length,1);
+  assert.equal(submissions[0].at,at);
+  assert.equal(submissions[0].person,person.key);
+  assert.ok(!/Helper|pressure|confidence|Previously|barrier/.test(JSON.stringify(submissions)));
+  dispose();
+  console.log('System before individuals, same-priority comparisons, private coaching, consent and current recipient passed.');
   const notices = [
     { error: { code: 'network' } },
     { data: [{ case_id: caseId, assessment_id: assessmentId, urgent: true, submitted_at: new Date().toISOString() }] },
@@ -769,7 +843,7 @@ insert into org_staff(id,org_id,user_id) values('${staff}','${org}','${u}');`);
       .rows[0].v,
     null,
   );
-  assert.deepEqual(Object.keys(sentPair).sort(), ['progress', 'proof', 'subject', 'token', 'version']);
+  assert.deepEqual(Object.keys(sentPair).sort(), ['progress', 'proof', 'subject', 'tag', 'token', 'version']);
   assert.equal(sentPair.version, 4);
   const addTask = (member, done, due) =>
     db.query(
@@ -838,6 +912,46 @@ insert into org_staff(id,org_id,user_id) values('${staff}','${org}','${u}');`);
   assert.equal((await db.query('select count(*) n from fb_starter.accounts')).rows[0].n, 0);
   assert.ok((await ask('pair', await issue())).value.connected);
   console.log('Verified email, account pinning, legacy rejection, grace, expiry, removal, unlink and re-pair passed.');
+  // Exercise both production request handlers and both SQL stores, without a live provider or family.
+  assert.equal(await call(early),200);
+  const linked=(await db.query("select rf_groups($1,'list')->0->>'id' g",[org])).rows[0].g;
+  assert.ok(linked);
+  assert.ok((await db.query("select rf_groups($1,'attach',$2,$3) r",[org,linked,id])).rows[0].r?.ok);
+  const providerCall=async(care,fields={})=>{
+    const res=await send(new Request('https://sender.local',{method:'POST',headers:{authorization:'Bearer ok'},
+      body:JSON.stringify({caseId,care,authorized:true,...fields})}));
+    assert.equal(res.status,200,care);
+    return res.json();
+  };
+  const familyUser=crypto.randomUUID();
+  await db.query("insert into family_members(family_id,user_id,name,role) select family_id,$1,'Fictional','parent' from family_links where id=$2",[familyUser,id]);
+  await db.query("select set_config('request.jwt.claim.sub',$1,false)",[familyUser]);
+  assert.ok((await db.query("select rf_member_plan($1,'allow',$2) r",[id,linked])).rows[0].r.ok);
+  const ticket=await providerCall('invite',{contact:contactId,job:'transport'});
+  assert.ok(!JSON.stringify(payloads.at(-1)).includes(contactId));
+  assert.ok((await providerCall('sent',{contact:contactId,code:ticket.code})).ok);
+  const state=await providerCall('status');
+  assert.equal(state.invitations[0].contact,contactId);
+  assert.equal(state.invitations[0].state,'sent');
+  assert.equal(state.invitations[0].slot,undefined);
+  assert.ok((await providerCall('cancel',{contact:contactId})).ok);
+  const reflection={consent:true,alias:'Contributor',need:'support',obstacle:'pressure',strength:'asking',help:'written',confidence:2};
+  assert.ok((await db.query("select rf_member_plan($1,'checkin',$2,$3) r",[id,linked,JSON.stringify(reflection)])).rows[0].r.ok);
+  const fresh=await providerCall('report');
+  assert.equal(fresh.people.length,1);
+  assert.equal(fresh.stages.length,0);
+  const step={stage:'support',days:3,person:fresh.people[0].key,at:fresh.people[0].at,request:crypto.randomUUID(),
+    title:'Check in',detail:'Choose one time to talk.'};
+  assert.ok((await providerCall('propose',step)).ok);
+  await db.query("select set_config('request.jwt.claim.sub',$1,false)",[u]);
+  assert.equal((await db.query('select rf_plan_notices($1) n',[org])).rows[0].n[0].waiting,1);
+  assert.ok((await db.query("select rf_plan_review($1,'approve',$2,$3) r",[id,step.request,JSON.stringify({...step,confirmed:true})])).rows[0].r.ok);
+  const finalReport=await providerCall('report');
+  assert.equal(finalReport.people[0].work[0].stage,'support');
+  assert.equal(finalReport.stages[0].total,1);
+  assert.ok(!JSON.stringify(finalReport).includes(step.detail));
+  assert.equal((await ask('read')).value.total,1);
+  console.log('Linked plan across both handlers passed. Invitation, participant feedback, provider confirmation and scoped report verified.');
   await rfDb.exec('delete from org_members');
   assert.equal((await rfDb.query('select count(*) n from rf_progress_connections')).rows[0].n, 0);
   const lateInsert = () =>

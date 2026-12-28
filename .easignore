@@ -300,3 +300,6 @@
 !/src/app/components/FamilyStarter.tsx
 !/src/lib/family-starter.ts
 !/src/app/components/ProgramSharing.tsx
+
+!/src/app/components/CareWorkspace.tsx
+!/src/lib/care-plan.ts

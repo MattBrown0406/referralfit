@@ -1,3 +1,4 @@
+import { CareWorkspace } from './CareWorkspace';
 import { SafetyMenu } from '../../lib/ContentSafety';
 import { countUse } from '../../lib/usage';
 import { useEffect, useRef, useState } from 'react';
@@ -18,9 +19,12 @@ import { COLORS } from '../theme';
 
 type Props = { hasKey: boolean; assessment: FamilyAssessment; userId: string };
 
-export function FamilyStarter(props: Props | { caseId: string }) {
+export function FamilyStarter(props: Props | { caseId: string; userId: string }) {
   const assessment = 'assessment' in props ? props.assessment : undefined;
   const [open, toggle] = useState(false);
+  const [attached, setAttached] = useState(false);
+  const [revision, refresh] = useState(0);
+  const caseId = 'caseId' in props ? props.caseId : props.assessment.caseId;
   const [verified, setVerified] = useState(false);
   return (
     <View style={s.panel}>
@@ -29,6 +33,7 @@ export function FamilyStarter(props: Props | { caseId: string }) {
         accessibilityState={{ expanded: open }}
         onPress={() => {
           setVerified(false);
+          setAttached(false);
           toggle(!open);
         }}
         style={s.button}
@@ -42,9 +47,13 @@ export function FamilyStarter(props: Props | { caseId: string }) {
         </Text>
       )}
       {open && !verified && <VerifyMailbox onVerified={() => setVerified(true)} />}
-      {open && verified && <FamilyInvite caseId={'caseId' in props ? props.caseId : props.assessment.caseId} assessment={assessment} />}
-      {open && 'assessment' in props && <Draft {...props} verified={verified} />}
-      {open && assessment && <Progress key={String(verified)} caseId={assessment.caseId} verified={verified} />}
+      {open && verified && (
+        <CareWorkspace key={String(revision)} caseId={caseId} userId={props.userId}
+          assessment={assessment} onAttached={setAttached} revision={revision} />
+      )}
+      {open && verified && !attached && <FamilyInvite caseId={caseId} assessment={assessment} changed={()=>refresh(n=>n+1)} />}
+      {open && !attached && 'assessment' in props && <Draft {...props} verified={verified} />}
+      {open && <Progress key={String(verified)} caseId={caseId} verified={verified} changed={()=>refresh(n=>n+1)} />}
     </View>
   );
 }
@@ -151,7 +160,7 @@ function VerifyMailbox({ onVerified }: { onVerified: () => void }) {
   );
 }
 
-function FamilyInvite({ caseId, assessment }: { caseId: string; assessment?: FamilyAssessment }) {
+function FamilyInvite({ caseId, assessment, changed }: { caseId: string; assessment?: FamilyAssessment; changed:()=>void }) {
   const [group, created] = useState('');
   const [consent, authorize] = useState(false);
   const [custom, customize] = useState(false);
@@ -186,6 +195,7 @@ function FamilyInvite({ caseId, assessment }: { caseId: string; assessment?: Fam
         'For a connected family open Tasks → Open ReferralFit draft. Match this reference before attaching.' +
         (data.code ? '' : ' No new invitation is available at current practice capacity.'));
       setCode(data.code || '');
+      changed();
     } catch {
       say(
         'Unable to verify one available practice. Check your active Provider plan, matching verified email and family capacity. If you use multiple practices, enter the family connect code.',
@@ -608,7 +618,7 @@ type Counts = {
   completed?: number;
   overdue?: number;
 };
-function Progress({ caseId, verified }: { caseId: string; verified: boolean }) {
+function Progress({ caseId, verified, changed }: { caseId: string; verified: boolean; changed:()=>void }) {
   const [confirmStop, askStop] = useState(false);
   const [stopped, markStopped] = useState(false);
   const [open, toggle] = useState(false),
@@ -646,6 +656,7 @@ function Progress({ caseId, verified }: { caseId: string; verified: boolean }) {
         if (data.connected) throw Error();
         markStopped(true);
       }
+      if (progress !== 'read' || !data.connected) changed();
       show(data);
       type('');
       approve(false);
@@ -701,8 +712,8 @@ function Progress({ caseId, verified }: { caseId: string; verified: boolean }) {
       {open && (
         <>
           <Text style={s.body}>
-            Separate permission is required. Counts cover tasks created by the connected FamilyBridge professional for
-            this family since permission was enabled. No task text or member identities are returned.
+            Separate permission is required. Attached plans count only approved plan tasks since permission began.
+            Older connections count this provider’s tasks for the family. Individual details require each person’s separate opt-in.
           </Text>
           {summary?.connected && (
             <>
