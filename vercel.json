@@ -13,10 +13,6 @@
   ],
   "headers": [
     {
-      "source": "/.well-known/(.*)",
-      "headers": [{ "key": "Content-Type", "value": "application/json" }]
-    },
-    {
       "source": "/(.*)",
       "headers": [
         {
@@ -48,6 +44,10 @@
           "value": "noindex, nofollow"
         }
       ]
+    },
+    {
+      "source": "/.well-known/(.*)",
+      "headers": [{ "key": "Content-Type", "value": "application/json" }]
     },
     {
       "source": "/_expo/static/(.*)",
