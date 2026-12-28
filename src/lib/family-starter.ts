@@ -31,6 +31,12 @@ export function suggestedTopics(a: Record<string, unknown>): Partial<Record<Topi
   if (a.familyReadyIntervention === 'unsure' || ['1', '2', '3', '4', '5', '6'].some((v) => v === a.willingnessToChange))
     reasons.conversation = 'Readiness for help is uncertain.';
   if (a.priorTreatment === 'yes') reasons.continuity = 'There was a previous treatment attempt.';
+  if (['limitKept','limitTrust','rescueConflict','limitFear'].some(k=>['once','repeated'].includes(String(a[k]))))
+    reasons.boundaries = 'Review credibility, safety and ability to maintain limits with a professional before planning an intervention.';
+  if (a.limitSplit === 'repeated') reasons.alignment='Review conflicting responses privately.';
+  if (a.rescueMoney === 'repeated') reasons.money='Review how money requests are handled.';
+  if (a.rescueSelf === 'repeated') reasons.personal='Discuss the caregiver’s own support and wellbeing.';
+  if (['rescueCover','rescueFeelings','rescueControl','rescueSecrets'].some(k=>a[k]==='repeated')) reasons.enabling='Explore responsibilities and what is making change difficult.';
   if (reasons.boundaries) reasons.enabling = 'The family reported taking over responsibilities.';
   if (reasons.alignment) reasons.communication = 'Family members may benefit from a shared communication plan.';
   if (a.familyReadyIntervention) reasons.preparation = 'The family described readiness for an intervention.';

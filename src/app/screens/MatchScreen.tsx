@@ -1,3 +1,4 @@
+import { ProgramCheck } from '../components/InterventionDesk';
 import { AdmissionContext, Readiness } from '../components/Readiness';
 import { isIndividualProfessional, programPriceText } from '../../lib/directory-submission';
 import { ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
@@ -40,6 +41,7 @@ import type { AppModel } from '../useAppModel';
 // from the case) or from Quick match on Home (no case). The header says which
 // case it is for and its Back goes to that case file (src/lib/case-hub.ts).
 export function MatchScreen({ app }: { app: AppModel }) {
+  const { disputes, heldForReview } = app;
   const {
     partnerById, matchCase, matchOrigin, NAV_ITEMS, matchFormEdited, matchChangedElsewhere, closeMatchScreen, clearQuickMatch, undoMatchEdits,
     setSelectedPartner, setShowMatchExplanation, selectedMatchId, matchClientLabel, setMatchClientLabel, matchType, setMatchType,
@@ -305,6 +307,7 @@ export function MatchScreen({ app }: { app: AppModel }) {
         <View>
           <Text style={styles.sectionTitle}>Recommended matches</Text>
           <Text style={styles.resultsCount}>{matches.length} eligible {matches.length === 1 ? 'option' : 'options'}</Text>
+          {heldForReview > 0 && <Text style={styles.resultsCount}>{heldForReview} held for practice review due to disputed eligibility.</Text>}
           {noStateHidden > 0 ? (
             <Text style={styles.resultsCount}>{noStateHidden === 1 ? '1 partner has' : `${noStateHidden} partners have`} no state we recognise and {noStateHidden === 1 ? 'is' : 'are'} hidden. Add {noStateHidden === 1 ? 'its' : 'their'} state in Directory (for example OR or Oregon) to include {noStateHidden === 1 ? 'it' : 'them'}.</Text>
           ) : null}
@@ -350,13 +353,17 @@ export function MatchScreen({ app }: { app: AppModel }) {
                 </View>
                 <View style={styles.scoreBlock}><Text style={styles.scoreNumber}>{Math.round(match.total)}</Text><Text style={styles.scoreLabel}>FIT / 100</Text></View>
               </View>
+              {!partnerIsSample(match.partner, sampleIdx) && <ProgramCheck key={app.activeUserId+match.partner.id} id={match.partner.id}/>}
               <View style={styles.matchReason}>
+                {!partnerIsSample(match.partner, sampleIdx) && !disputes && (
+                  <Text style={styles.matchReasonText}>Verification status unavailable. Confirm eligibility with admissions before recommending.</Text>
+                )}
                 <AppIcon name="checkmark-circle" size={17} color={COLORS.forest} />
                 <Text style={styles.matchReasonText}>{[
                   match.requiredNeeds.length ? `Required: ${match.requiredNeeds.join(', ')}` : '',
                   match.matchedNeeds.length ? `Offers ${match.matchedNeeds.join(', ')}` : '',
                   match.missingNeeds.length ? `Not listed: ${match.missingNeeds.join(', ')}` : '',
-                ].filter(Boolean).join(' · ') || 'Meets every requirement'}</Text>
+                ].filter(Boolean).join(' · ') || 'Matches recorded requirements. Confirm eligibility.'}</Text>
               </View>
               <View style={styles.matchDetails}>
                 <Text numberOfLines={1} style={[styles.matchDetailText, styles.matchInsuranceText]}>{matchInsurance === 'Cash pay'
