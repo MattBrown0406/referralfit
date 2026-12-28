@@ -43,6 +43,7 @@ Deno.serve(async (req) => {
       const status = await mailbox(user.data.user, secret, input.mailbox, input.verificationCode);
       return Response.json({ status }, { headers });
     }
+    if (input?.invite !== undefined && input?.progress !== undefined) return reply(400);
     if (input?.progress !== 'stop' && (await mailbox(user.data.user, secret, 'status', null)) !== 'verified')
       return reply(403);
     if (input?.progress !== undefined) {
@@ -52,11 +53,14 @@ Deno.serve(async (req) => {
       return Response.json(data, { headers });
     }
     const topics = checkedTopics(input?.topics);
+    const invite = input?.invite === true;
+    const stage = input?.stage;
     if (
-      !topics.length ||
-      input.authorized !== true ||
-      typeof input.code !== 'string' ||
-      !/^[0-9a-f]{32}$/.test(input.code) ||
+      (!invite &&
+        ((!topics.length && !(stage && Array.isArray(input?.topics) && input.topics.length === 0)) ||
+          typeof input?.code !== 'string' ||
+          !/^[0-9a-f]{32}$/.test(input.code))) ||
+      input?.authorized !== true ||
       typeof input.caseId !== 'string' ||
       !uuid.test(input.caseId) ||
       typeof input.assessmentId !== 'string' ||
@@ -82,6 +86,28 @@ Deno.serve(async (req) => {
       latest.data.id !== input.assessmentId
     )
       return reply(403);
+    if (invite) {
+      const practice = input.practice ?? null;
+      if (practice !== null && (typeof practice !== 'string' || !/^[A-Z0-9]{8}$/.test(practice))) return reply(400);
+      const nonce = crypto.randomUUID().replaceAll('-', '');
+      const result = await fetch(target, {
+        method: 'POST',
+        redirect: 'error',
+        signal: AbortSignal.timeout(12000),
+        headers: { 'Content-Type': 'application/json', 'x-starter-secret': secret },
+        body: JSON.stringify({ version: 5, nonce, practice, ...provider(nonce) }),
+      });
+      if (!result.ok) return reply(result.status === 403 ? 403 : 503);
+      const { code } = await result.json();
+      if (typeof code !== 'string' || !/^[A-Z0-9]{8}$/.test(code)) return reply(503);
+      return Response.json({ code }, { headers });
+    }
+    if (stage !== undefined) {
+      if (!['acceptance', 'admission', 'transition', 'aftercare'].includes(stage)) return reply(400);
+      const { data, error } = await client.rpc('assessment_care_stage', { p_assessment: input.assessmentId });
+      if (error || data !== stage) return reply(409);
+      topics.unshift(stage);
+    }
     const response = await fetch(target, {
       method: 'POST',
       redirect: 'error',

@@ -95,6 +95,29 @@ CREATE FUNCTION pg_temp.ho(p_extra jsonb) RETURNS jsonb LANGUAGE sql AS $$
 $$;
 GRANT EXECUTE ON FUNCTION pg_temp.ho(jsonb) TO authenticated;
 
+-- The latest admitted referral determines the stage. Test the complete transition
+-- without changing the records used by the remaining discharge tests.
+SAVEPOINT stage_test;
+INSERT INTO public.family_assessments(id,case_id,status,submitted_at)
+ VALUES('d5aa0000-0000-0000-0000-0000000000d5','d5010000-0000-0000-0000-0000000000d5','submitted',now());
+UPDATE public.referrals SET admitted_on=current_date WHERE id='d5110000-0000-0000-0000-0000000000d5';
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','d5a10000-0000-0000-0000-0000000000d5',true);
+DO $$
+BEGIN
+ assert public.assessment_care_stage('d5aa0000-0000-0000-0000-0000000000d5')='admission';
+ perform set_config('request.jwt.claim.sub','d5c10000-0000-0000-0000-0000000000d5',true);
+ assert public.assessment_care_stage('d5aa0000-0000-0000-0000-0000000000d5') is null;
+ perform public.set_planned_discharge('d5110000-0000-0000-0000-0000000000d5',current_date+5);
+ perform set_config('request.jwt.claim.sub','d5a10000-0000-0000-0000-0000000000d5',true);
+ assert public.assessment_care_stage('d5aa0000-0000-0000-0000-0000000000d5')='transition';
+ perform set_config('request.jwt.claim.sub','d5c10000-0000-0000-0000-0000000000d5',true);
+ perform public.send_discharge_handoff('d5110000-0000-0000-0000-0000000000d5',pg_temp.ho('{}'));
+ perform set_config('request.jwt.claim.sub','d5a10000-0000-0000-0000-0000000000d5',true);
+ assert public.assessment_care_stage('d5aa0000-0000-0000-0000-0000000000d5')='aftercare';
+END $$;
+ROLLBACK TO stage_test;
+
 -- ===========================================================================
 -- 1. Schema and grants
 -- ===========================================================================

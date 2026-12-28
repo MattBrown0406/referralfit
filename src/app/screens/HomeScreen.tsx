@@ -1,3 +1,4 @@
+import { AssessmentInbox } from '../components/AssessmentInbox';
 import { PlannerHome } from '../../lib/planner/Home';
 import PracticeHome from '../../lib/PracticeHome';
 import DischargesToday from '../../lib/DischargesToday';
@@ -284,6 +285,7 @@ export function HomeScreen({ app }: { app: AppModel }) {
           </View>
           <Text style={styles.heroSubtitle}>{loadLine}</Text>
         </View>
+        <AssessmentInbox key={'assessments-' + activeUserId + '-' + app.workspaceEpoch} app={app} />
         {teamWorkspace ? (
           <View style={styles.todayScopeBlock}>
             <View style={styles.segmented}>

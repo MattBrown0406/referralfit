@@ -1,3 +1,4 @@
+import { supabase } from './supabase';
 import { ProgramSharing } from '../app/components/ProgramSharing';
 import { AssessmentReview } from '../app/components/AssessmentReview';
 import { FamilyStarter } from '../app/components/FamilyStarter';
@@ -76,6 +77,7 @@ const COLORS = {
 };
 
 type Props = {
+  initialId?: string;
   allowStarter?: boolean;
   caseId: string;
   userId: string;
@@ -101,7 +103,7 @@ type Props = {
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-export default function FamilyAssessmentSheet({ allowStarter, caseId, userId, recipient, onClose, onRateLevel, onMatch, planCarrier, rated, caseNames, carriers, benefitsBlock, onCardRead }: Props) {
+export default function FamilyAssessmentSheet({ initialId, allowStarter, caseId, userId, recipient, onClose, onRateLevel, onMatch, planCarrier, rated, caseNames, carriers, benefitsBlock, onCardRead }: Props) {
   const [practiceName, setPracticeName] = useState('Your practice');
   const [list, setList] = useState<FamilyAssessment[] | null>(null);
   const [loadError, setLoadError] = useState('');
@@ -115,7 +117,7 @@ export default function FamilyAssessmentSheet({ allowStarter, caseId, userId, re
   const [showConsent, setShowConsent] = useState(false);
   const [hasKey, setHasKey] = useState(false);
   // An earlier assessment the practitioner opened (the newest is shown otherwise).
-  const [shownId, setShownId] = useState<string | null>(null);
+  const [shownId, setShownId] = useState<string | null>(initialId ?? null);
   // In a browser: the link just made, shown with its own Copy and Share
   // buttons. Safari allows the share sheet and the clipboard only during a
   // tap, never after the wait for the server, so the web never shares or
@@ -145,9 +147,12 @@ export default function FamilyAssessmentSheet({ allowStarter, caseId, userId, re
   }, [userId]);
 
   const newest = useMemo(() => (list ? currentAssessment(list) : null), [list]);
-  const current = useMemo(() => (list && shownId ? list.find((item) => item.id === shownId) ?? newest : newest), [list, shownId, newest]);
+  const current = useMemo(() => (list && shownId ? list.find((item) => item.id === shownId) ?? null : newest), [list, shownId, newest]);
   const earlier = useMemo(() => (list && newest ? list.filter((item) => item.id !== newest.id) : []), [list, newest]);
   const finished = current?.status === 'submitted' ? current : null;
+  useEffect(() => {
+    if (finished && !loadError) void Promise.resolve(supabase.rpc('open_assessment_notice', { p_assessment: finished.id })).catch(() => undefined);
+  }, [finished?.id, loadError]);
   const live = current && current.id === newest?.id && isOpen(current) ? current : null;
   // The case brief for programs, as built from the answers; the practitioner's edits replace it until another assessment shows.
   const builtBrief = useMemo(() => (finished ? caseBriefText({ answers: finished.answers, planCarrier, rated }) : ''), [finished, planCarrier, rated]);
@@ -438,6 +443,9 @@ export default function FamilyAssessmentSheet({ allowStarter, caseId, userId, re
             </View>
           ) : null}
 
+          {list && shownId && !current && <TouchableOpacity accessibilityRole="button" onPress={() => setShownId(null)} style={styles.notice}>
+            <Text style={styles.noticeText}>This assessment is unavailable. Tap to view the latest case activity.</Text>
+          </TouchableOpacity>}
           {webLinkCard}
 
           {list && current ? (

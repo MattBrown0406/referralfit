@@ -5,7 +5,7 @@
 -- This file is never pasted into production.
 
 BEGIN;
-SELECT plan(105);
+SELECT plan(110);
 
 -- Actors
 --   p1  owner of practice P (sends assessments)
@@ -227,6 +227,10 @@ SELECT is((SELECT count(*)::int FROM public.email_outbox
 -- D. Consent and submitting
 -- ===========================================================================
 
+INSERT INTO public.notification_preferences(user_id,push_enabled)
+VALUES ('fa100000-0000-0000-0000-0000000000fa',true) ON CONFLICT(user_id) DO UPDATE SET push_enabled=true;
+INSERT INTO public.push_tokens(expo_push_token,user_id,platform)
+VALUES('ExponentPushToken[assessmenttest111]','fa100000-0000-0000-0000-0000000000fa','ios');
 SELECT set_config('test.final', '{"contactName": "Maria Lopez", "suicideIdeation": "yes", "immediateSafetyConcerns": "He keeps a gun in the truck."}', true);
 SET LOCAL ROLE anon;
 SELECT throws_ok(format($$ SELECT public.public_family_assessment_submit(%L, %L, false, 'Maria Lopez', '2026-12-27', 'Safari', 3) $$,
@@ -251,6 +255,21 @@ SELECT throws_ok(format($$ SELECT public.family_assessment_photo_done(%L, 'front
   'P0002', NULL, 'a photo cannot be swapped after it was sent');
 RESET ROLE;
 
+SELECT is((SELECT count(*)::int FROM public.notification_outbox WHERE kind='assessment_ready'
+ AND user_id='fa100000-0000-0000-0000-0000000000fa'),1,'one push for this submission');
+SELECT is((SELECT data FROM public.notification_outbox WHERE kind='assessment_ready'
+ AND user_id='fa100000-0000-0000-0000-0000000000fa' AND title='Priority review requested'),
+ jsonb_build_object('kind','assessment_ready','user_id','fa100000-0000-0000-0000-0000000000fa',
+ 'case_id',(select case_id from public.family_assessments where id=current_setting('test.id')::uuid),
+ 'assessment_id',current_setting('test.id')), 'priority push has routing IDs only');
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','fa300000-0000-0000-0000-0000000000fa',true);
+SELECT is((select count(*)::int from public.unread_assessments()),0,'other practice sees no notice');
+SELECT set_config('request.jwt.claim.sub','fa100000-0000-0000-0000-0000000000fa',true);
+SELECT is((select count(*)::int from public.unread_assessments() where urgent),1,'sender sees priority badge');
+SELECT public.open_assessment_notice(current_setting('test.id')::uuid);
+SELECT is((select count(*)::int from public.unread_assessments()),0,'opening the assessment clears the notice');
+RESET ROLE;
 SELECT is((SELECT consent_name FROM public.family_assessments WHERE id = current_setting('test.id')::uuid), 'Maria Lopez', 'the typed name is the signature');
 SELECT ok((SELECT consent_text LIKE '%Cascade Interventions%' AND consent_at IS NOT NULL AND consent_client = 'Safari'
              FROM public.family_assessments WHERE id = current_setting('test.id')::uuid), 'the signed words, time and browser are kept');
