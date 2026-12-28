@@ -126,7 +126,7 @@ check('every way into the Match screen is a case, Quick match, or a program chos
     assert.doesNotMatch(read(file), /setTab\('match'\)/, `${file} goes through the model`);
   }
   // A notification can never name Match.
-  assert.match(read('src/lib/notifications.ts'), /export type NotificationTarget = 'home' \| 'directory' \| 'case' \| 'workspace' \| 'placement' \| 'day_review' \| 'shared_case';/);
+  assert.match(read('src/lib/notifications.ts'), /export type NotificationTarget = 'home' \| 'directory' \| 'case' \| 'workspace' \| 'placement' \| 'day_review' \| 'shared_case' \| 'assessment';/);
 });
 
 check('the case file has a clear Find programs entry that opens Match for that case', () => {
