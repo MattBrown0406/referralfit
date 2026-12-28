@@ -41,6 +41,7 @@ import {
   dsmLine,
   isOpen,
   levelOfCareFacts,
+  linkForAssessment,
   linkMessage,
   statusLine,
   type FamilyAssessment,
@@ -122,7 +123,7 @@ export default function FamilyAssessmentSheet({ initialId, allowStarter, caseId,
   // buttons. Safari allows the share sheet and the clipboard only during a
   // tap, never after the wait for the server, so the web never shares or
   // copies on the tap that made the link.
-  const [webLink, setWebLink] = useState<string | null>(null);
+  const [preparedLink, setWebLink] = useState<{ id: string; message: string } | null>(null);
   const mountedRef = useRef(true);
   // One action at a time, even with two quick taps before a re-render.
   const busyRef = useRef(false);
@@ -154,6 +155,7 @@ export default function FamilyAssessmentSheet({ initialId, allowStarter, caseId,
     if (finished && !loadError) void Promise.resolve(supabase.rpc('open_assessment_notice', { p_assessment: finished.id })).catch(() => undefined);
   }, [finished?.id, loadError]);
   const live = current && current.id === newest?.id && isOpen(current) ? current : null;
+  const webLink = loadError ? null : linkForAssessment(preparedLink, live, caseId);
   // The case brief for programs, as built from the answers; the practitioner's edits replace it until another assessment shows.
   const builtBrief = useMemo(() => (finished ? caseBriefText({ answers: finished.answers, planCarrier, rated }) : ''), [finished, planCarrier, rated]);
   const [briefEdit, setBriefEdit] = useState<{ id: string; text: string } | null>(null);
@@ -186,18 +188,19 @@ export default function FamilyAssessmentSheet({ initialId, allowStarter, caseId,
     busyRef.current = true;
     setBusy(how);
     setMessage(null);
+    setWebLink(null);
     try {
       const sent = await sendFamilyAssessment(caseId, who, address, how === 'email');
       countUse('assessment_sent');
       setShownId(null);
       if (how === 'share' && sent.link && Platform.OS === 'web') {
-        setWebLink(linkMessage(practiceName, sent.link));
-        setMessage({ ok: true, text: 'The new link is below. Copy it or share it. It works for 30 days; only the ten newest links work.' });
+        setWebLink({ id: sent.id, message: linkMessage(practiceName, sent.link) });
+        setMessage({ ok: true, text: 'Private link created for this case. Earlier links may still work.' });
       } else if (how === 'share' && sent.link) {
         const shared = await Share.share({ message: linkMessage(practiceName, sent.link) });
         setMessage(shared?.action === Share.dismissedAction
-          ? { ok: true, text: 'Not sent. The new link was made anyway; only the ten newest links work.' }
-          : { ok: true, text: 'The link is ready to send. It works for 30 days; only the ten newest links work.' });
+          ? { ok: true, text: 'Sharing canceled. The new link was created. Earlier links may still work.' }
+          : { ok: true, text: 'Link created for this case. Earlier links may still work.' });
       } else {
         setMessage({ ok: true, text: `Emailed to ${address} in your practice’s name. Replies come to you.` });
       }
@@ -211,12 +214,14 @@ export default function FamilyAssessmentSheet({ initialId, allowStarter, caseId,
 
   function stop() {
     if (!live || busy) return;
-    Alert.alert('Stop this link?', 'The family can no longer open it. If you send a new link afterwards, they continue where they left off; the stopped link stays stopped.', [
+    Alert.alert('Stop all links for this assessment?', 'Everyone with a link will lose access. You can send a new link to resume saved answers within 30 days. Stopped links stay inactive.', [
       { text: 'Keep it', style: 'cancel' },
       {
         text: 'Stop the link',
         style: 'destructive',
         onPress: () => {
+          setWebLink(null);
+          setMessage(null);
           setBusy('stop');
           void revokeFamilyAssessment(live.id)
             .then(() => load())
@@ -235,6 +240,8 @@ export default function FamilyAssessmentSheet({ initialId, allowStarter, caseId,
         text: 'Delete',
         style: 'destructive',
         onPress: () => {
+          setWebLink(null);
+          setMessage(null);
           setBusy('delete');
           void deleteFamilyAssessment(current)
             .then(() => { setShownId(null); setMessage({ ok: true, text: 'Deleted.' }); return load(); })
@@ -386,7 +393,8 @@ export default function FamilyAssessmentSheet({ initialId, allowStarter, caseId,
       <Text style={styles.label}>FAMILY MEMBER</Text>
       <TextInput value={name} onChangeText={setName} placeholder="Name" placeholderTextColor={COLORS.gray} accessibilityLabel="Family member's name" maxLength={120} style={styles.input} />
       <Text style={styles.label}>EMAIL</Text>
-      <TextInput value={email} onChangeText={setEmail} placeholder="Email address" placeholderTextColor={COLORS.gray} accessibilityLabel="Family member's email" keyboardType="email-address" autoCapitalize="none" autoCorrect={false} maxLength={254} style={styles.input} />
+      <Text style={styles.hint}>Texting only? Leave email blank. This link opens the assessment for this case. Anyone with it can view and edit saved answers until submission or expiry. Check the number before sending.</Text>
+      <TextInput value={email} onChangeText={setEmail} placeholder="Email address (optional for texting)" placeholderTextColor={COLORS.gray} accessibilityLabel="Family member's email" keyboardType="email-address" autoCapitalize="none" autoCorrect={false} maxLength={254} style={styles.input} />
       <TouchableOpacity accessibilityRole="button" accessibilityState={{ busy: busy === 'email' }} disabled={Boolean(busy)} onPress={() => { void send('email'); }} style={[styles.primaryButton, busy && styles.off]}>
         {busy === 'email' ? <ActivityIndicator color={COLORS.white} accessibilityLabel="Sending" /> : <Text style={styles.primaryButtonText}>Email the link</Text>}
       </TouchableOpacity>
@@ -409,6 +417,7 @@ export default function FamilyAssessmentSheet({ initialId, allowStarter, caseId,
   const webLinkCard = webLink ? (
     <View style={styles.card}>
       <Text style={styles.cardTitle}>The family’s link</Text>
+      <Text style={styles.hint}>Send privately to the intended person. If you sent it to the wrong number, use “Stop the link” before sending another.</Text>
       <TextInput value={webLink} editable={false} multiline selectTextOnFocus accessibilityLabel="The message with the family's link" style={[styles.input, styles.briefInput, { minHeight: 90 }]} />
       <TouchableOpacity accessibilityRole="button" onPress={() => { void copyWebLink(); }} style={styles.primaryButton}>
         <Text style={styles.primaryButtonText}>Copy the link</Text>

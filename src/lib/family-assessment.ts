@@ -134,7 +134,18 @@ export function statusLine(assessment: FamilyAssessment, now = new Date()): stri
   return `Sent${to} ${shortDate(assessment.emailedAt || assessment.createdAt)} · not started yet`;
 }
 
-/** The private link for a token (only the newest ten links of an assessment work). */
+/** Limit the web copy/share controls to the currently displayed, open assessment. */
+export function linkForAssessment(
+  link: { id: string; message: string } | null,
+  assessment: FamilyAssessment | null,
+  caseId: string,
+  now = new Date(),
+): string | null {
+  if (!link || !assessment || assessment.caseId !== caseId || assessment.id !== link.id || !isOpen(assessment, now)) return null;
+  return link.message;
+}
+
+/** A private link for a single assessment. A resend can leave earlier links active. */
 export function assessmentLink(token: string): string {
   return `${FAMILY_ASSESSMENT_PAGE}#${token}`;
 }

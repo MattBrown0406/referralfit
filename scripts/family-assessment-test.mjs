@@ -221,6 +221,15 @@ check(() => {
 check(() => {
   const now = new Date('2026-11-10T00:00:00Z');
   const sent = app.assessmentFromRow({ ...row, status: 'sent', urgent: [], emailed_at: '2026-11-08T00:00:00Z', expires_at: '2026-12-08T00:00:00Z' });
+  const link = { id: sent.id, message: 'private link' };
+  assert.equal(app.linkForAssessment(link, sent, 'c1', now), link.message);
+  assert.equal(app.linkForAssessment(link, sent, 'another-case', now), null);
+  assert.equal(app.linkForAssessment(link, { ...sent, id: 'another-assessment' }, 'c1', now), null);
+  for (const status of ['revoked', 'submitted']) {
+    assert.equal(app.linkForAssessment(link, { ...sent, status }, 'c1', now), null);
+  }
+  assert.equal(app.linkForAssessment(link, sent, 'c1', new Date('2027-01-01')), null);
+  assert.equal(app.linkForAssessment(link, null, 'c1', now), null);
   assert.match(app.statusLine(sent, now), /^Sent to Lena Ortiz Nov \d+ · not started yet$/);
   const started = { ...sent, status: 'started', step: 5, lastSavedAt: '2026-11-09T00:00:00Z' };
   assert.match(app.statusLine(started, now), /^In progress to Lena Ortiz · section 5 of 12 · saved Nov \d+ · needs attention today$/,
@@ -271,6 +280,11 @@ check(() => {
 // ─── Wiring ────────────────────────────────────────────────────────────────
 const appTsx = readAppSource();
 const sheet = read('src/lib/FamilyAssessmentSheet.tsx');
+check(() => {
+  assert.doesNotMatch(sheet, /ten newest links/);
+  assert.match(sheet, /setWebLink\(null\);[^]*?setBusy\('stop'\)/);
+  assert.match(sheet, /linkForAssessment\(preparedLink, live, caseId\)/);
+}, 'only the current open assessment can display the web share card');
 const page = read('portal/src/FamilyAssessment.tsx');
 const upload = read('supabase/functions/family-assessment-upload/index.ts');
 check(() => {
