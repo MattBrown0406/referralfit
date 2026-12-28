@@ -46,6 +46,49 @@ function equal(label, actual, expected) {
   console.log(`${pass ? 'PASS' : 'FAIL'}  ${label} — got ${JSON.stringify(actual)}, want ${JSON.stringify(expected)}`);
 }
 
+// Exercise the Cases card with the device's local calendar. The last payment
+// in December in Oregon is already dated January in UTC.
+{
+  const oldZone = process.env.TZ;
+  process.env.TZ = 'America/Los_Angeles';
+  for (const file of ['app/helpers/dates', 'lib/case-revenue']) {
+    const dest = path.join(tmpDir, file + '.js');
+    mkdirSync(path.dirname(dest), { recursive: true });
+    writeFileSync(dest, ts.transpileModule(readFileSync(path.join(repoRoot, 'src', file + '.ts'), 'utf8'), {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2021 },
+    }).outputText);
+  }
+  const { annualRevenue } = require(path.join(tmpDir, 'lib/case-revenue.js'));
+  const records = [
+    { id: 'old', createdAt: '2024-01-01', status: 'closed', paidAmount: 5000 },
+    { id: 'sample', isSample: true },
+    { id: 'undated', paidAmount: 1000 },
+  ];
+  const receipt = (occurred_at, cents, props = {}) =>
+    ({ case_id: 'old', cash_state: 'counted', currency: 'USD', occurred_at, cents, ...props });
+  const history = [
+    receipt('2024-02-29T14:00:00Z', 5000),
+    receipt('2027-01-01T07:59:59Z', '100000'),
+  ];
+  equal('December includes the last local second', annualRevenue(records, history, '2026-12-31').get(2026), 100000);
+  const reset = annualRevenue(records, history, '2027-01-01');
+  equal('January resets without changing past years', [reset.get(2027), reset.get(2026), reset.get(2024)], [0, 100000, 5000]);
+  const midnight = '2027-01-01T08:00:00Z';
+  const rows = [
+    ...history, receipt(midnight, 25050), receipt(midnight, -201),
+    receipt(midnight, 100, { case_id: 'sample' }), receipt(midnight, 100, { case_id: 'other' }),
+    receipt(midnight, 100, { currency: 'CAD' }), receipt(midnight, 100, { cash_state: 'duplicate' }),
+    receipt(midnight, 100, { cash_state: 'review' }), receipt('2027-01-02T08:00:00Z', 100),
+    receipt('invalid', 100),
+  ];
+  equal('Net receipts use the payment date, exclude ineligible rows and retain cents',
+    annualRevenue(records, rows, '2027-01-01').get(2027), 24849);
+  equal('Refunds can leave a negative year', annualRevenue(records, [receipt(midnight, -500)], '2027-01-01').get(2027), -500);
+  equal('Empty years show zero for this year and last', [...annualRevenue(records, [], '2028-01-01')], [[2028, 0], [2027, 0]]);
+  if (oldZone === undefined) delete process.env.TZ;
+  else process.env.TZ = oldZone;
+}
+
 const makeCase = (overrides) => ({
   id: overrides.id,
   title: overrides.id,

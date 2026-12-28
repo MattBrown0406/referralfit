@@ -193,6 +193,7 @@
 !/src/lib/case-fields.ts
 !/src/lib/case-hub.ts
 !/src/lib/case-referrals.ts
+!/src/lib/case-revenue.ts
 !/src/lib/case-release-rules.ts
 !/src/lib/case-releases.ts
 !/src/lib/case-team-rules.ts
