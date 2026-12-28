@@ -131,7 +131,7 @@ check('every way into the Match screen is a case, Quick match, or a program chos
 
 check('the case file has a clear Find programs entry that opens Match for that case', () => {
   const section = read('src/app/sheets/CasePlacementSection.tsx');
-  assert.match(section, /accessibilityLabel=\{match \? `Find programs: open the saved match for \$\{record\.title\}` : `Find programs for \$\{record\.title\}`\}\s*onPress=\{\(\) => startMatchForCase\(record\)\}/);
+  assert.match(section, /accessibilityLabel=\{match \? `Find programs: open the saved match for \$\{record\.title\}` : `Find programs for \$\{record\.title\}`\}\s*onPress=\{\(\) => match \? startMatchForCase\(record\) : void findProgramsForCase\(record\)\}/);
   assert.match(section, /<Text style=\{styles\.findProgramsTitle\}>Find programs<\/Text>/);
   const start = body('startMatchForCase');
   // Its saved match if it has one (either side of the link), else a new one started from the case.

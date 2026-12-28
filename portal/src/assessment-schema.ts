@@ -198,6 +198,7 @@ export const SECTIONS: Section[] = [
             "Ketamine",
             "Tobacco/Nicotine",
             "Gambling (behavioral)",
+            "Sex addiction (behavioral)",
             "Unknown",
             "Other",
           ] }, // select; stored value = text

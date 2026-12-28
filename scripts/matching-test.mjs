@@ -37,6 +37,9 @@ mkdirSync(tmpDir, { recursive: true });
 transpileTo('src/data.ts', 'data.js');
 transpileTo('src/lib/beds.ts', 'lib/beds.js');
 transpileTo('src/lib/matching.ts', 'lib/matching.js');
+transpileTo('src/lib/assessment-match.ts', 'lib/assessment-match.js');
+const { matchFromAssessment } = require(path.join(tmpDir, 'lib', 'assessment-match.js'));
+const { therapyOptions } = require(path.join(tmpDir, 'data.js'));
 transpileTo('src/lib/directory-submission.ts', 'lib/directory-submission.js');
 transpileTo('src/lib/partner-import.ts', 'lib/partner-import.js');
 
@@ -103,6 +106,51 @@ const noCards = {};
 const ids = (ranked) => ranked.map((score) => score.partner.id);
 
 // ─── (a) hard requirements hide, never demote ───────────────────────────────
+
+{
+  // Regression fixtures mirror the two directory rows, including the legacy casing.
+  const spirit = partner({ id: 'spirit', state: 'UT', organization: 'Spirit Mountain Recovery',
+    therapies: ['Men Only', 'Dual Diagnosis', 'DBT', 'Adventure'], populations: ['Adults'] });
+  const begin = partner({ id: 'begin', state: 'CO', organization: 'Begin Again Institute',
+    globalPartnerId: '0e859a12-fe29-476e-a508-9719437f0d19', therapies: ['Sex addiction'], populations: ['Adults'] });
+  const general = partner({ id: 'general', therapies: ['Sex addiction', 'Dual diagnosis', 'Trauma', 'DBT'] });
+  const specialty = partner({ id: 'specialty', therapies: [' Sex   Addiction '], populations: ['Adults'] });
+  const all = [begin, spirit, general, specialty];
+  const fromFamily = (gender, substance) => {
+    const result = matchFromAssessment({
+      answers: { gender, age: '30', substancesUsed: [{ substance }], treatmentPreferences: 'Dual diagnosis',
+        additionalInformation: 'No mention of sex addiction in the assessment' },
+      needOptions: therapyOptions, insuranceOptions: ['Cash pay'],
+    });
+    return profile({ population: result.population, therapies: result.needs, state: 'ANY' });
+  };
+  const woman = fromFamily('female', 'Alcohol');
+  const man = fromFamily('male', 'Fentanyl');
+  const specialtyMan = fromFamily('male', 'Sex addiction (behavioral)');
+  const specialtyWoman = fromFamily('female', 'Sex addiction (behavioral)');
+  const score = (p, program) => scoreProgram(p, program, undefined, trackRecordPrior(noCards));
+  assert.deepEqual(score(woman, begin).failedRequirements, ['population', 'specialty']);
+  assert.deepEqual(score(man, begin).failedRequirements, ['specialty']);
+  assert.deepEqual(score(specialtyWoman, begin).failedRequirements, ['population']);
+  assert.equal(score(specialtyMan, begin).eligible, true);
+  assert.deepEqual(ids(rankPrograms(woman, all, noCards)), ['general']);
+  assert.deepEqual(ids(rankPrograms(man, all, noCards)).sort(), ['general', 'spirit']);
+  assert.deepEqual(ids(rankPrograms(specialtyWoman, all, noCards)).sort(), ['general', 'specialty']);
+  assert.deepEqual(ids(rankPrograms(specialtyMan, all, noCards)).sort(), ['begin', 'general', 'specialty', 'spirit']);
+  assert.ok(score(man, spirit).matchedNeeds.includes('Dual diagnosis'));
+  assert.equal(score({ ...woman, population: 'Any' }, spirit).eligible, false);
+  assert.equal(score(woman, { ...spirit, globalPartnerId: 'b2d6d28e-767f-4915-bcd9-1a02f835ecc4', therapies: [] }).eligible, false);
+  for (const value of [' MEn  ONLY ', 'Male-only', 'MEN’S ONLY', 'Men', 'Males']) {
+    assert.equal(score(woman, partner({ populations: ['Adults', value] })).eligible, false, value);
+    assert.equal(score(man, partner({ therapies: [value] })).eligible, true, value);
+  }
+  assert.equal(score(man, partner({ therapies: ['Women Only'] })).eligible, false);
+  assert.equal(score(woman, partner({ populations: ['Men', 'Women'] })).eligible, true);
+  assert.equal(score(woman, partner({ therapies: ['Men only', 'Women only'] })).eligible, false);
+  assert.equal(score(woman, partner({ therapies: ['Sex addiction only', 'DBT'] })).eligible, false);
+  assert.equal(score(woman, partner({ organization: 'Begin Again Institute', therapies: ['Trauma'] })).eligible, true,
+    'a similar name alone does not override verified eligibility');
+}
 
 {
   // Bug A: "Women only" + "Trauma" must not surface a men-only trauma program.

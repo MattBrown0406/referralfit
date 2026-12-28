@@ -113,6 +113,7 @@ const PREFERENCE_NEEDS: { pattern: RegExp; need: string }[] = [
   { pattern: /\b(equine|horse)/i, need: 'Equine' },
   { pattern: /\b(adventure|wilderness|outdoor)/i, need: 'Adventure' },
   { pattern: /\bfamily (program|therapy|systems|work)\b/i, need: 'Family systems' },
+  { pattern: /\bdual diagnosis\b/i, need: 'Dual diagnosis' },
   { pattern: /\btrauma\b/i, need: 'Trauma' },
   { pattern: /\b(eating disorder|anorexia|bulimia|binge eating)/i, need: 'Eating disorders' },
   { pattern: /\bgambl/i, need: 'Gambling' },
@@ -169,7 +170,7 @@ export function matchFromAssessment(input: AssessmentMatchInput): AssessmentMatc
   // Who: population.
   let population: ClientPopulation = 'Any';
   const years = age(answers);
-  const gender = text(answers.gender);
+  const gender = text(answers.gender).toLowerCase();
   if (years !== null && years < 18) {
     population = 'Adolescent';
     used.push(`Adolescent: age ${years}`);
@@ -205,6 +206,11 @@ export function matchFromAssessment(input: AssessmentMatchInput): AssessmentMatc
   }
   if (/\bgambl/i.test(text(answers.primarySubstances)) ||
     (Array.isArray(answers.substancesUsed) && answers.substancesUsed.some((row) => row?.substance === 'Gambling (behavioral)'))) addNeed('Gambling', 'named as a concern');
+
+  // Use a structured choice. A reference in family history, a disclosure of
+  // abuse, or free text such as "no sex addiction" cannot turn on this need.
+  if (Array.isArray(answers.substancesUsed) && answers.substancesUsed.some((row) => row?.substance === 'Sex addiction (behavioral)'))
+    addNeed('Sex addiction', 'selected in the detailed history');
 
   if (namesOpioidsOrAlcohol(answers)) toCheck.push('Opioids or alcohol are named: add MAT if your loved one needs medication (it hides programs without it).');
   if (yes(answers.seizureHistory) || yes(answers.deliriumTremensHistory)) toCheck.push('Seizures or DTs in withdrawal: medical detox may need to come first.');
