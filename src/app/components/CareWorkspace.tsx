@@ -278,6 +278,26 @@ function Participants({ caseId, plan, refresh }: { caseId: string; plan: PlanSta
   );
 }
 
+function ReviewPeriod({report}:{report:Report}){
+  const [days,setDays]=useState(30);
+  const requested=Date.parse(report.asOf)-days*86400000;
+  const start=Math.max(requested,Date.parse(report.since));
+  const members=report.people.map(p=>({...p,history:p.history.filter(x=>Date.parse(x.at)>=start)})).filter(p=>p.history.length);
+  const priorities=Object.entries(needs).map(([key,name])=>({name,count:members.filter(p=>p.history.some(x=>x.need===key)).length})).filter(p=>p.count>=2);
+  return <>
+    <Text style={s.header}>Check-ins by review period</Text>
+    <View style={s.row}>{[7,30,60,90,180,365].map(n=><Button key={n} title={n+' days'} on={n===days} run={()=>setDays(n)}/>)}</View>
+    <Text style={s.note}>Only available check-ins from current contributors since {date(new Date(start).toISOString())}. Permission and history limits may shorten the period. Missing days are unknown.</Text>
+    <Text style={s.bold}>Family system · {members.length} contributors</Text>
+    <Text style={s.body}>{priorities.map(x=>x.name+' · '+x.count).join(' · ')||'No priority shared by two or more contributors in this period.'}</Text>
+    <Text style={s.bold}>Individual observations</Text>
+    {members.map(p=><View key={p.key}>
+      <Text style={s.bold}>{p.alias} · {p.history.length} check-ins</Text>
+      <Text style={s.body}>{trend(p)}</Text>
+      <Text style={s.body}>{followUp(p)}</Text>
+    </View>)}
+  </>;
+}
 function FamilyReport({ report }: { report: Report }) {
   const x = familySummary(report);
   return (
@@ -782,6 +802,18 @@ export function CareWorkspace({ caseId, userId, assessment, onAttached, revision
         <>
           {complete && section === 'plan' && (
             <>
+              <Text style={s.header}>Private preparation</Text>
+              <Text style={s.note}>Only with permission, send the latest safety, follow-through, alignment and missing-information flags, readiness checklist and latest outcome to your linked provider view. Replaces the prior snapshot. No answers, names or notes.</Text>
+              <Button title="I have permission · update FamilyBridge preparation" disabled={busy} run={async()=>{
+                const turn=++version.current;
+                wait(true);
+                try {
+                  const result=await send(caseId,'prepare');
+                  if(result.state!=='saved') throw Error();
+                  if(turn===version.current) say('Private preparation updated. Review it under Tasks in FamilyBridge.');
+                }catch{if(turn===version.current)say('Unable to confirm. Check the submitted assessment and connected plan before retrying.')}
+                finally{if(turn===version.current)wait(false)}
+              }}/>
               <Text style={s.header}>Family priorities</Text>
               <Text style={s.note}>
                 Start with a shared need. The group’s original topics appear first. For a person’s own needs, open
@@ -819,6 +851,7 @@ export function CareWorkspace({ caseId, userId, assessment, onAttached, revision
                 Progress permission ends {date(report.expires)}. Renew with a separate code after expiry.
               </Text>
               <FamilyReport report={report} />
+              <ReviewPeriod report={report} />
               <Button title="Plan the next family step" run={() => choose(familySummary(report).focus)} />
               <Text style={s.header}>Individual support</Text>
               <Text style={s.note}>

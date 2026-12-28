@@ -303,3 +303,6 @@
 
 !/src/app/components/CareWorkspace.tsx
 !/src/lib/care-plan.ts
+
+!/src/app/components/InterventionDesk.tsx
+!/src/lib/intervention.ts

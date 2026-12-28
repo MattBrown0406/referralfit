@@ -1,3 +1,4 @@
+import { ProgramCheck } from '../components/InterventionDesk';
 import { ActivityIndicator, Alert, Linking, Modal, SafeAreaView, ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import { financialRelationshipLabel, formatMoney, shortDate, stateOptions } from '../../data';
 import {
@@ -59,6 +60,7 @@ export function PartnerDetailModal({ app }: { app: AppModel }) {
             <View style={styles.profileMeta}><View style={[styles.typeBadge, styles.partnerTypeBadge]}><Text numberOfLines={2} style={styles.typeBadgeText}>{partnerTypeLabel(selectedPartner)}</Text></View><Text style={styles.metaText}>{selectedPartner.city}, {selectedPartner.state}</Text></View>
           </View>
 
+          {!samplePartner && <ProgramCheck key={app.activeUserId+selectedPartner.id} id={selectedPartner.id}/>}
           <View style={styles.profileActions}>
             <TouchableOpacity style={styles.profileAction} onPress={() => { if (!selectedPartner.phone) Alert.alert('No phone on file', 'Add a phone number in Edit.'); else openOutreachForPartner(selectedPartner, 'partner', undefined, 'call'); }}><AppIcon name="call" size={20} color={COLORS.forest} /><Text style={styles.profileActionText}>Call</Text></TouchableOpacity>
             <TouchableOpacity style={styles.profileAction} onPress={() => { if (selectedPartner.email) Linking.openURL(`mailto:${selectedPartner.email}`).catch(() => Alert.alert('Unable to email', 'Set up a mail account on this device to send email.')); else Alert.alert('No email on file', 'Add an email address in Edit.'); }}><AppIcon name="mail" size={20} color={COLORS.forest} /><Text style={styles.profileActionText}>Email</Text></TouchableOpacity>

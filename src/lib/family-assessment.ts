@@ -199,7 +199,8 @@ export const DIMENSION_FIELDS: Record<DimensionKey, string[]> = {
   relapse: ['durationOfUse', 'longestSobrietyPeriod', 'relapseTriggers', 'highRiskSituations', 'priorTreatment', 'treatmentHistory',
     'twelveStepInvolvement'],
   environment: ['livingSituation', 'stableLiving', 'peopleUsingInHome', 'supportNetwork', 'legalIssues', 'probationParole',
-    'legalIssuesDetails', 'familyEnabling', 'enablingDetails', 'childrenPresent', 'familyUnityLevel'],
+    'legalIssuesDetails', 'limitTrust', 'limitKept', 'limitSplit', 'rescueMoney', 'rescueFeelings', 'rescueCover', 'rescueSecrets', 'rescueConflict', 'rescueControl', 'rescueSelf', 'limitFear',
+    'familyEnabling', 'enablingDetails', 'childrenPresent', 'familyUnityLevel'],
 };
 
 const FIELDS = fieldIndex();

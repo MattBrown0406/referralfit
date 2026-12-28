@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useDisputedPrograms } from '../components/InterventionDesk';
 import { stepOrder } from '../../lib/referral-work';
 import { withoutCheckInsAfterHandoff } from '../../lib/discharge-rules';
 import type { FollowUp } from '../../lib/store';
@@ -79,10 +80,14 @@ export function useLookups(
   // rotation breaks ties (src/lib/matching.ts). Referral counts are not an
   // input: the ranker never reads inbound/outbound. With the bed filter on, a
   // confirmed 0 hides; an unknown count sorts below a confirmed open bed.
+  const disputes = useDisputedPrograms(activeUserId ? activeUserId + ':' + workspaceEpoch + ':' + tab : '');
   const matches = useMemo(
     () => rankPrograms(draftMatchProfile, partners, scorecards, bedOptions),
     [draftMatchProfile, partners, scorecards, bedOptions],
   );
+  // An eligibility dispute holds a result out of both the list and the bulk request without changing its score.
+  const verifiedMatches = useMemo(() => matches.filter(m => !disputes?.[m.partner.id]), [matches, disputes]);
+  const heldForReview = matches.length - verifiedMatches.length;
   // A one-state search hides partners with no state on file: the Match
   // screen says how many (they show under All states).
   const noStateHidden = useMemo(
@@ -192,9 +197,9 @@ export function useLookups(
   }, [sortedReferrals, referralSearch, referralDirectionFilter, partnerById]);
 
   return {
-    placementAvailable, caseAssessments, matchAssessment, integrityByPartner, directoryChipFor, credentialWatch, bedLineForPartner, matches,
+    placementAvailable, caseAssessments, matchAssessment, integrityByPartner, directoryChipFor, credentialWatch, bedLineForPartner, matches: verifiedMatches,
     nextActionByCase, partnerById, caseById, handoffCaseNames, primaryContactByCase, referralById, recentPartnerActivity, recentReferrals, filteredReferrals,
-    casePlacements, orphanMatches, noStateHidden,
+    casePlacements, orphanMatches, noStateHidden, disputes, heldForReview,
   };
 }
 

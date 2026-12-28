@@ -58,9 +58,19 @@ create table org_staff(name text,role text,id uuid primary key, org_id uuid, use
   const joinSource=fs.readFileSync('FamilyBridge/supabase/migrations/20261202000000_invite_pro_hardening.sql','utf8');
   await db.exec(joinSource.slice(joinSource.indexOf('create or replace function public.join_family('),joinSource.indexOf('create or replace function public.join_org(')));
   await db.exec(fs.readFileSync('FamilyBridge/supabase/migrations/20270101070000_family_care.sql','utf8'));
+  await db.exec('alter table families add unique(id); create table family_subscriptions(family_id uuid primary key,subscriber_user_id uuid,active_until timestamptz, product_id text);');
+  // Use the real create_family checks for the code-entered but not connected state.
+  const onboarding = fs.readFileSync('FamilyBridge/supabase/migrations/20261120000000_audit_fixes.sql','utf8');
+  const definition = onboarding.split('create or replace function public.create_family(')[1].split('end $$;')[0];
+  await db.exec(`alter table families alter column id set default gen_random_uuid();
+    alter table families add column stage text;
+    create or replace function public.create_family(${definition}end $$;`);
+  await db.exec(fs.readFileSync('FamilyBridge/supabase/migrations/20270101080000_private_preparation.sql','utf8'));
   await db.exec(fs.readFileSync('FamilyBridge/supabase/tests/starter/intervention.test.sql','utf8'));
   await db.exec(fs.readFileSync('FamilyBridge/supabase/tests/starter/referralfit.test.sql', 'utf8'));
   await db.exec(fs.readFileSync('FamilyBridge/supabase/tests/starter/family_care.test.sql','utf8'));
+  await db.exec(fs.readFileSync('FamilyBridge/supabase/tests/starter/preparation.test.sql','utf8'));
+  console.log('Private preparation, direct subscriptions and access checks passed.');
   console.log('Attached plan, participant approval, limited reports, opt-in history and withdrawal passed.');
   const env = {
     RESEND_API_KEY: 'synthetic',
@@ -75,7 +85,8 @@ create table org_staff(name text,role text,id uuid primary key, org_id uuid, use
   await db.exec(`select set_config('request.jwt.claim.sub','${u}',false);
 insert into auth.users(id,email,email_confirmed_at) values('${u}','Provider@example.invalid',now());
 insert into organizations(id,plan,plan_until) values('${org}','solo',now()+interval '7 days');
-insert into family_links(id,org_id) values('${id}','${org}');
+insert into families(id,name) values('${id}','Fixture');
+insert into family_links(id,org_id,family_id) values('${id}','${org}','${id}');
 insert into org_staff(id,org_id,user_id) values('${staff}','${org}','${u}');`);
   let code = (await db.query("select public.family_starter($1,'issue')->>'code' code", [id])).rows[0].code;
   const caseId = crypto.randomUUID(), contactId = crypto.randomUUID();
@@ -148,6 +159,11 @@ insert into org_staff(id,org_id,user_id) values('${staff}','${org}','${u}');`);
   const account = { id: rfUser, email: 'provider@EXAMPLE.invalid', email_confirmed_at: new Date().toISOString() };
   let rf = {
     async rpc(name, p) {
+      if (name === 'intervention_desk') {
+        assert.deepEqual(p,{p_action:'read',p_case:caseId});
+        return {data:{submitted:'2026-12-01',facts:{limitTrust:'repeated',limitFear:'never',limitKept:'once',name:'Private'},
+          checks:{alignment:'confirmed'},history:[{event:'delayed'}]}};
+      }
       if (name === 'assessment_care_stage') return {data:p.p_assessment===assessmentId ? 'transition' : null};
       assert.equal(name, 'rf_provider_mailbox');
       return {
@@ -424,6 +440,7 @@ insert into org_staff(id,org_id,user_id) values('${staff}','${org}','${u}');`);
     let owner = name;
     let cursor = 0;
     const react = {
+      useCallback(fn) { return fn; },
       useState(v) {
         if (!states.has(owner)) states.set(owner, []);
         const state = states.get(owner);
@@ -464,6 +481,8 @@ insert into org_staff(id,org_id,user_id) values('${staff}','${org}','${u}');`);
           if (s === './CareWorkspace') return {CareWorkspace:'careWorkspace'};
           if (s === '@/components/pro/InterventionGroups') return {InterventionGroups:'interventionGroups'};
           if (s === 'react') return react;
+          if (s === 'expo-router' && name === 'Preparation') return {useFocusEffect: (fn) => {runEffect=fn;}};
+          if (s === '@/lib/intervention') return component('FamilyBridge/src/lib/intervention.ts');
           if (s === 'react-native')
             return {
               Platform: { OS: 'ios' },
@@ -519,6 +538,41 @@ insert into org_staff(id,org_id,user_id) values('${staff}','${org}','${u}');`);
     await inflight;
     await new Promise((r) => setImmediate(r));
   };
+  {
+    const submitted=[];
+    const mountIntake=(code,initial)=>mount('FamilyBridge/src/components/care/Preparation.tsx','Preparation',{},{
+      '@/lib/pendingConnect':{readPendingConnect:async()=>code},
+      '@/lib/coach':{askCoach:async()=>assert.fail('no AI without an explicit request')},
+      '@/theme':{colors:{ink:'black'}},
+      '@/lib/supabase':{supabase:{rpc:async(name,{p_action,p_input})=>{
+        assert.equal(name,'preparation_room');
+        assert.ok(!code);
+        if(p_action==='read')return {data:initial};
+        assert.equal(p_action,'baseline');
+        submitted.push(p_input.answers);
+        return {data:{mode:'self',answers:p_input.answers,started:new Date().toISOString(),history:[],checks:{},program:{},team:[]}};
+      }}}
+    });
+    for(const [code,initial] of [['pending',{needIntake:true}],[null,null],[null,{mode:'guided'}]]){
+      const blocked=mountIntake(code,initial);
+      blocked.nodes();blocked.effect();await sync();
+      assert.ok(!JSON.stringify(blocked.nodes()).includes('One response per family'));
+    }
+    const intake=mountIntake(null,{mode:'self',needIntake:true});
+    intake.nodes();intake.effect();await sync();
+    intake.press('More than once');
+    assert.match(JSON.stringify(intake.nodes()),/Seek a professional interventionist/);
+    for(let i=1;i<11;i++)intake.press('Never');
+    intake.press('Submit once and see my plan');
+    await sync();
+    assert.equal(submitted.length,1);
+    assert.equal(Object.keys(submitted[0]).length,11);
+    assert.equal(submitted[0].limitTrust,'repeated');
+    assert.match(JSON.stringify(intake.nodes()),/Seek a professional interventionist/);
+    assert.ok(!JSON.stringify(intake.nodes()).includes('Submit once and see my plan'));
+    assert.equal(fs.readFileSync('FamilyBridge/src/lib/intervention.ts','utf8'),fs.readFileSync('referralfit/src/lib/intervention.ts','utf8'));
+    console.log('Mirrored questions, onboarding gates, eleven responses, recommendation and one-time intake UI passed.');
+  }
   const submissions=[];
   const at='2026-12-20T19:30:00Z';
   const person={at,key:'f'.repeat(64),alias:'Helper',need:'money',strength:'asking',obstacle:'pressure',help:'pause',confidence:2,ai:false,
@@ -935,6 +989,10 @@ insert into org_staff(id,org_id,user_id) values('${staff}','${org}','${u}');`);
     assert.equal(res.status,200,care);
     return res.json();
   };
+  assert.equal(await call({care:'prepare',authorized:false}),400);
+  assert.equal((await providerCall('prepare',{answers:{name:'Private'},checks:{letters:'confirmed'}})).state,'saved');
+  const prepSnapshot=(await db.query("select preparation_room('read',$1)#>'{transfer,summary}' summary",[id])).rows[0].summary;
+  assert.deepEqual(prepSnapshot,{safety:false,credibility:true,unknown:false,alignment:false,checks:{alignment:'confirmed'},event:'delayed'});
   const familyUser=crypto.randomUUID();
   await db.query("insert into family_members(family_id,user_id,name,role) select family_id,$1,'Fictional','parent' from family_links where id=$2",[familyUser,id]);
   await db.query("select set_config('request.jwt.claim.sub',$1,false)",[familyUser]);

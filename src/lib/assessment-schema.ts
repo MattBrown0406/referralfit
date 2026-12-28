@@ -23,7 +23,7 @@
 // Pure: no React, no network. Plain TypeScript for both the portal (Vite)
 // and the app (React Native).
 
-export const ASSESSMENT_FORM_VERSION = '2026-12-27';
+export const ASSESSMENT_FORM_VERSION = '2026-12-28';
 
 export type ShowIf = { field: string; equals: string | string[] };
 
@@ -562,6 +562,17 @@ export const SECTIONS: Section[] = [
       { id: 'legalIssues', kind: 'yesno', label: 'Current legal issues?' },
       { id: 'probationParole', kind: 'yesno', label: 'On probation or parole?' },
       { id: 'legalIssuesDetails', kind: 'textarea', label: 'Describe legal situation', help: 'Pending charges, court dates, etc.', showIf: { field: 'legalIssues', equals: 'yes' } },
+      { id: 'limitTrust', kind: 'choice', label: "When you set a limit, how often does your loved one appear to expect you will give in?", help: "Family support and follow-through · Think about the past 30 days. Answer from your own experience. Leave out names. This is optional. A change made for safety or basic care is not a failure. Your answers go to your professional and can be included in an authorized clinical review.", options: ["Never","Once","More than once","No opportunity to observe","Unsure","Prefer not to answer"], values: ["never","once","repeated","na","unsure","skip"] },
+      { id: 'limitKept', kind: 'choice', label: "How often has someone announced a limit and then backed away when it was tested?", options: ["Never","Once","More than once","No opportunity to observe","Unsure","Prefer not to answer"], values: ["never","once","repeated","na","unsure","skip"] },
+      { id: 'limitSplit', kind: 'choice', label: "How often has your loved one received a different answer by asking another relative?", options: ["Never","Once","More than once","No opportunity to observe","Unsure","Prefer not to answer"], values: ["never","once","repeated","na","unsure","skip"] },
+      { id: 'rescueMoney', kind: 'choice', label: "How often has someone given money or covered a debt after agreeing not to?", options: ["Never","Once","More than once","No opportunity to observe","Unsure","Prefer not to answer"], values: ["never","once","repeated","na","unsure","skip"] },
+      { id: 'rescueFeelings', kind: 'choice', label: "How often have you taken over a responsibility to ease guilt, distress or fear?", options: ["Never","Once","More than once","No opportunity to observe","Unsure","Prefer not to answer"], values: ["never","once","repeated","na","unsure","skip"] },
+      { id: 'rescueCover', kind: 'choice', label: "How often has someone minimized the effects of use or made excuses to an employer, school or relative?", options: ["Never","Once","More than once","No opportunity to observe","Unsure","Prefer not to answer"], values: ["never","once","repeated","na","unsure","skip"] },
+      { id: 'rescueSecrets', kind: 'choice', label: "How often has someone kept a payment or broken agreement secret from others involved?", options: ["Never","Once","More than once","No opportunity to observe","Unsure","Prefer not to answer"], values: ["never","once","repeated","na","unsure","skip"] },
+      { id: 'rescueConflict', kind: 'choice', label: "How often have you given up a reasonable limit to avoid an argument?", options: ["Never","Once","More than once","No opportunity to observe","Unsure","Prefer not to answer"], values: ["never","once","repeated","na","unsure","skip"] },
+      { id: 'rescueControl', kind: 'choice', label: "How often have you tried to manage your loved one’s choices through checking, bargaining or repeated ultimatums?", options: ["Never","Once","More than once","No opportunity to observe","Unsure","Prefer not to answer"], values: ["never","once","repeated","na","unsure","skip"] },
+      { id: 'rescueSelf', kind: 'choice', label: "How often have you missed sleep, work, medical visits or your own support because of the situation?", options: ["Never","Once","More than once","No opportunity to observe","Unsure","Prefer not to answer"], values: ["never","once","repeated","na","unsure","skip"] },
+      { id: 'limitFear', kind: 'choice', label: "How often have threats, intimidation or fear for anyone’s safety affected a decision to hold a limit?", options: ["Never","Once","More than once","No opportunity to observe","Unsure","Prefer not to answer"], values: ["never","once","repeated","na","unsure","skip"] },
       { id: 'duiHistory', kind: 'yesno', label: 'History of DUI/DWI?' },
     ],
   },
@@ -850,7 +861,7 @@ export function safetyFlags(answers: Answers): SafetyFlag[] {
   if (text(answers.homicidalIdeation) === 'yes') flags.push('homicidal_thoughts');
   if (text(answers.urgencyLevel) === 'crisis') flags.push('crisis');
   const concern = normalizeConcern(answers.immediateSafetyConcerns);
-  if (concern && !NO_CONCERN.test(concern)) flags.push('safety_concern');
+  if ((concern && !NO_CONCERN.test(concern)) || ['once', 'repeated'].includes(text(answers.limitFear))) flags.push('safety_concern');
   return flags;
 }
 

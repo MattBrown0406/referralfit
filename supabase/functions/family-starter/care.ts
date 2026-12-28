@@ -17,7 +17,7 @@ export async function care(
     typeof id !== 'string' ||
     !uuid.test(id) ||
     typeof action !== 'string' ||
-    !['status', 'shared', 'invite', 'sent', 'cancel', 'propose', 'report'].includes(action) ||
+    !['status', 'shared', 'invite', 'sent', 'cancel', 'propose', 'report', 'prepare'].includes(action) ||
     (action !== 'status' && input.authorized !== true)
   )
     return 400;
@@ -56,6 +56,26 @@ export async function care(
         payload.revision = input.revision;
       }
     }
+  }
+  if (action === 'prepare') {
+    const { data: desk, error } = await client.rpc('intervention_desk', { p_action: 'read', p_case: id });
+    if (error || !desk?.submitted) return 409;
+    const a = desk.facts;
+    Object.assign(payload, {
+      safety:
+        a.urgent === true ||
+        !!a.immediateSafetyConcerns ||
+        ['once', 'repeated'].includes(a.limitFear) ||
+        [a.violenceHistory, a.suicideIdeation, a.homicidalIdeation, a.suicideAttemptsHistory].includes('yes'),
+      credibility:
+        a.limitTrust === 'repeated' ||
+        a.limitKept === 'repeated' ||
+        (a.limitTrust === 'once' && a.limitKept === 'once'),
+      alignment: a.limitSplit === 'repeated' || ['divided', 'conflicted'].includes(a.familyUnityLevel),
+      unknown: [a.limitTrust, a.limitKept, a.limitFear].some((v) => !['once', 'never', 'repeated'].includes(v)),
+      checks: desk.checks,
+      event: desk.history?.[0]?.event ?? '',
+    });
   }
   if (action === 'propose') {
     if (

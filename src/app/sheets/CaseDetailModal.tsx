@@ -1,3 +1,4 @@
+import { InterventionDesk } from '../components/InterventionDesk';
 import { FamilyStarter } from '../components/FamilyStarter';
 import { CaseNextActions } from '../components/CaseNextActions';
 import { ProgramUpdates } from '../../lib/planner/kipu';
@@ -159,7 +160,10 @@ export function CaseDetailModal({ app }: { app: AppModel }) {
             {renderSavedCopyNotice(caseFileSource, 'case file')}
 
             {!sampleCase && !['closed', 'lost'].includes(record.status) && (
+              <>
               <CaseNextActions key={activeUserId + ':' + record.id} app={app} record={record} />
+              <InterventionDesk id={record.id} key={activeUserId+record.id} />
+              </>
             )}
 
             {/* Referred by a treatment program: the practice's switch for sharing progress */}
