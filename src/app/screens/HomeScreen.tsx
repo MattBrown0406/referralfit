@@ -272,7 +272,6 @@ export function HomeScreen({ app }: { app: AppModel }) {
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={[styles.scrollContent, styles.scrollContentUnderFab]} refreshControl={renderRefreshControl({ app })}>
         {renderHeader(app)}
         {renderRefreshNotice({ app })}
-        <AssessmentInbox key={'assessments-' + activeUserId} app={app} />
         {/* Sample workspace: while any sample row is left, one line and "Remove sample data" (it asks first). */}
         <SampleBanner key={activeUserId} visible={showSampleBanner} userId={activeUserId} onRemoved={() => afterSamplesRemoved(activeUserId)} style={styles.sampleBanner} />
         <View style={styles.welcomeRow}>
@@ -286,6 +285,7 @@ export function HomeScreen({ app }: { app: AppModel }) {
           </View>
           <Text style={styles.heroSubtitle}>{loadLine}</Text>
         </View>
+        <AssessmentInbox key={'assessments-' + activeUserId} app={app} />
         {teamWorkspace ? (
           <View style={styles.todayScopeBlock}>
             <View style={styles.segmented}>
