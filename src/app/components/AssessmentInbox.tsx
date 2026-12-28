@@ -8,6 +8,8 @@ type Notice = { assessment_id: string; case_id: string; urgent: boolean; submitt
 export function AssessmentInbox({ app }: { app: AppModel }) {
   const [rows, show] = useState<Notice[]>([]);
   const [expanded, expand] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [attempt, retry] = useState(0);
   useEffect(() => {
     if (!app.activeUserId || app.familyAssessmentCaseId) return;
     let generation = 0;
@@ -15,9 +17,21 @@ export function AssessmentInbox({ app }: { app: AppModel }) {
       const n = ++generation;
       try {
         const { data, error } = await supabase.rpc('unread_assessments');
-        if (generation === n) show(!error && Array.isArray(data) ? data : []);
+        if (generation !== n) return;
+        // Older standalone servers may not have the optional inbox RPC yet.
+        if (error && ['PGRST202', '42883'].includes(error.code)) {
+          show([]);
+          setFailed(false);
+          return;
+        }
+        if (error || !Array.isArray(data)) throw Error();
+        show(data);
+        setFailed(false);
       } catch {
-        if (generation === n) show([]);
+        if (generation === n) {
+          show([]);
+          setFailed(true);
+        }
       }
     }
     void refresh();
@@ -36,7 +50,20 @@ export function AssessmentInbox({ app }: { app: AppModel }) {
       clearInterval(timer);
       sub.remove();
     };
-  }, [app.activeUserId, app.familyAssessmentCaseId]);
+  }, [app.activeUserId, app.familyAssessmentCaseId, attempt]);
+  if (failed)
+    return (
+      <TouchableOpacity
+        accessibilityRole="button"
+        style={{ padding: 14 }}
+        onPress={() => {
+          setFailed(false);
+          retry(attempt + 1);
+        }}
+      >
+        <Text style={{ color: COLORS.forest }}>Couldn’t check unread assessments. Tap to retry.</Text>
+      </TouchableOpacity>
+    );
   if (!rows.length) return null;
   return (
     <View style={{ padding: 14, backgroundColor: '#edf7f4', borderRadius: 12, gap: 8 }}>

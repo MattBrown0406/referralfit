@@ -211,7 +211,7 @@ insert into org_staff(id,org_id,user_id) values('${staff}','${org}','${u}');`);
     return fn;
   }
   const receive = handler('FamilyBridge/supabase/functions/referralfit-starter/index.ts', fb);
-  let interruptStop = false;
+  let interruptStop = false, stopDuringRead = false;
   let payloads = [],
     inbox = [];
   const send = handler('referralfit/supabase/functions/family-starter/index.ts', rf, (url, o) => {
@@ -224,7 +224,14 @@ insert into org_staff(id,org_id,user_id) values('${staff}','${org}','${u}');`);
     }
     payloads.push(JSON.parse(o.body));
     if (interruptStop && payloads.at(-1).progress === 'stop') return new Response('{}', { status: 503 });
-    return receive(new Request(url, o));
+    const response = receive(new Request(url, o));
+    if (stopDuringRead && payloads.at(-1).progress === 'read') {
+      return response.then(async (result) => {
+        await rfDb.exec('update rf_progress_connections set stopping=true');
+        return result;
+      });
+    }
+    return response;
   });
   const call = async (p = {}, token = 'ok') =>
     (
@@ -352,7 +359,9 @@ insert into org_staff(id,org_id,user_id) values('${staff}','${org}','${u}');`);
   console.log('Provider practice verification, minimal invitation, stale stage refusal and one-use discharge task passed.');
   const en = JSON.parse(fs.readFileSync('FamilyBridge/src/locales/en/pro.json', 'utf8'));
   const t = (key) => key.split('.').reduce((obj, k) => obj[k], en);
+  const shares = [];
   function mount(path, name, props, modules) {
+    let runEffect;
     const states = new Map();
     let owner = name;
     let cursor = 0;
@@ -367,7 +376,9 @@ insert into org_staff(id,org_id,user_id) values('${staff}','${org}','${u}');`);
       useRef(v) {
         return react.useState({ current: v })[0];
       },
-      useEffect() {},
+      useEffect(effect) {
+        if (name === 'AssessmentInbox') runEffect = effect;
+      },
       createElement(type, props, ...children) {
         if (typeof type === 'function') {
           const parent = owner,
@@ -389,12 +400,15 @@ insert into org_staff(id,org_id,user_id) values('${staff}','${org}','${u}');`);
         compilerOptions: { jsx: ts.JsxEmit.React, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
       }).outputText;
       const result = {};
-      new Function('React', 'require', 'exports', 'setTimeout', 'clearTimeout', js)(
+      new Function('React', 'require', 'exports', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', js)(
         react,
         (s) => {
           if (s === 'react') return react;
           if (s === 'react-native')
             return {
+              Platform: { OS: 'ios' },
+              Share: { share: async ({ message }) => shares.push(message) },
+              AppState: { addEventListener: () => ({ remove() {} }) },
               Text: 'text',
               TextInput: 'input',
               View: 'view',
@@ -407,6 +421,8 @@ insert into org_staff(id,org_id,user_id) values('${staff}','${org}','${u}');`);
           return modules[s];
         },
         result,
+        () => 1,
+        () => {},
         () => 1,
         () => {},
       );
@@ -427,6 +443,7 @@ insert into org_staff(id,org_id,user_id) values('${staff}','${org}','${u}');`);
     }
     return {
       nodes,
+      effect: () => runEffect(),
       find,
       press(label) {
         const button = find(label);
@@ -440,6 +457,35 @@ insert into org_staff(id,org_id,user_id) values('${staff}','${org}','${u}');`);
     await inflight;
     await new Promise((r) => setImmediate(r));
   };
+  const notices = [
+    { error: { code: 'network' } },
+    { data: [{ case_id: caseId, assessment_id: assessmentId, urgent: true, submitted_at: new Date().toISOString() }] },
+    { error: { code: 'PGRST202' } },
+  ];
+  const dashboard = mount(
+    'referralfit/src/app/components/AssessmentInbox.tsx',
+    'AssessmentInbox',
+    { app: { activeUserId: 'professional', cases: [] } },
+    {
+      '../theme': { COLORS: {} },
+      '../../lib/supabase': { supabase: { rpc: async () => notices.shift() } },
+    },
+  );
+  dashboard.nodes();
+  let cleanup = dashboard.effect();
+  await sync();
+  dashboard.press('Tap to retry');
+  cleanup();
+  dashboard.nodes();
+  cleanup = dashboard.effect();
+  await sync();
+  assert.match(JSON.stringify(dashboard.nodes()), /Priority review requested/);
+  cleanup();
+  cleanup = dashboard.effect();
+  await sync();
+  assert.deepEqual(dashboard.nodes(), []);
+  cleanup();
+  console.log('Inbox failure, retry, priority notice and standalone fallback passed.');
   let filled = [],
     actions = [];
   const provider = mount(
@@ -454,6 +500,7 @@ insert into org_staff(id,org_id,user_id) values('${staff}','${org}','${u}');`);
         supabase: {
           rpc: (method, args) =>
             (inflight = (async () => {
+              if (method === 'unlink_referralfit') return { error: { message: 'offline' } };
               assert.equal(method, 'family_starter');
               actions.push(args.p_action);
               return {
@@ -519,6 +566,11 @@ insert into org_staff(id,org_id,user_id) values('${staff}','${org}','${u}');`);
   await rfDb.exec(
     "update rf_exchange.provider_mailbox set verified_at=null,sent_at=null,window_start=now()-interval '2 hours'",
   );
+  assert.ok(!JSON.stringify(transfer.nodes()).includes('Review FamilyBridge progress'));
+  transfer.press('Disconnect progress');
+  transfer.press('Confirm disconnect for this case');
+  await sync();
+  assert.match(JSON.stringify(transfer.nodes()), /Progress disconnected/);
   transfer.press('Check email verification');
   await sync();
   transfer.press('Email me a verification code');
@@ -529,6 +581,18 @@ insert into org_staff(id,org_id,user_id) values('${staff}','${org}','${u}');`);
   transfer.press('Verify email');
   await sync();
   assert.ok(!transfer.nodes().some((n) => n.props?.accessibilityLabel === 'Email verification code'));
+  transfer.press('Prepare FamilyBridge invitation');
+  await sync();
+  assert.equal(shares.length, 0);
+  const tapShare = transfer.find('Share invitation').onPress;
+  tapShare();
+  tapShare();
+  assert.ok(transfer.find('Clear invitation').disabled);
+  await sync();
+  assert.equal(shares.length, 1);
+  assert.ok(shares[0].endsWith('https://familybridgeapp.com/connect/BRIDGE01'));
+  assert.ok(![caseId, assessmentId, 'PRIVATE', issued].some((value) => shares[0].includes(value)));
+  transfer.press('Clear invitation');
   transfer.press('Agree on what financial');
   transfer
     .nodes()
@@ -552,6 +616,14 @@ insert into org_staff(id,org_id,user_id) values('${staff}','${org}','${u}');`);
   await sync();
   assert.deepEqual(filled, [t('starter.tasks.money')]);
   assert.deepEqual(actions, ['read', 'issue', 'read', 'read']);
+  provider.press(t('starter.unlink'));
+  provider.press(t('starter.unlinkConfirm'));
+  await sync();
+  assert.ok(!provider.nodes().some((node) => node.props?.title === t('starter.tasks.money')));
+  assert.ok(provider.nodes().some((node) => node.children.includes(t('starter.error'))));
+  provider.press(t('starter.refresh'));
+  await sync();
+  assert.ok(provider.find(t('starter.tasks.money')));
   provider.press(t('starter.clear'));
   await sync();
   assert.equal((await db.query('select count(*) n from fb_starter.drafts')).rows[0].n, 0);
@@ -706,6 +778,13 @@ insert into org_staff(id,org_id,user_id) values('${staff}','${org}','${u}');`);
   assert.equal((await ask('read')).value.completed, 2);
   await db.query("select manage_rf_progress($1,'stop',false)", [id]);
   assert.equal((await ask('read')).value.connected, false);
+  assert.ok((await ask('pair', await issue())).value.connected);
+  stopDuringRead = true;
+  const interrupted = await ask('read');
+  assert.equal(interrupted.status, 503);
+  assert.ok(!('total' in interrupted.value));
+  stopDuringRead = false;
+  assert.deepEqual((await ask('read')).value, { connected: false });
   assert.ok((await ask('pair', await issue())).value.connected);
   interruptStop = true;
   assert.equal((await ask('stop')).status, 503);

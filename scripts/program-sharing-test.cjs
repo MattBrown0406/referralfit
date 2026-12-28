@@ -45,6 +45,16 @@ ${original}`);
   await db.exec(
     migration.slice(0, migration.indexOf('-- Retain')) + migration.slice(migration.indexOf('-- Delivery rules')),
   );
+  await db.exec(`
+    alter table family_assessments add column created_at timestamptz default now();
+    update family_assessments set created_at=now()-interval '1 day' where id='${no}';
+    create table referrals(id uuid, case_id uuid, org_id uuid, is_sample boolean, direction text,
+      admitted boolean, admitted_on date, referred_on date);
+    create table discharge_plans(referral_id uuid, planned_on date);
+    create table discharge_handoffs(referral_id uuid, discharged_on date);
+  `);
+  await db.exec(fs.readFileSync('supabase/migrations/20261227190000_care_stage.sql', 'utf8'));
+  const stage = () => q('select assessment_care_stage($1) v', [aid]);
   const answers = {
     fullName: 'Example Client',
     dateOfBirth: '1992-02-29',
@@ -159,8 +169,10 @@ ${original}`);
     await assert.rejects(reply(id, 0, c, b, null, -1));
     await assert.rejects(reply(id, 0, c, b, null, null, 'Unnecessary question'));
     assert.equal(await reply(id, 0, c ? 'info' : null, b ? 'info' : null, null, null, 'Need clarification'), 1);
+    assert.equal(await stage(), null, 'a request for information is not clinical acceptance');
     await assert.rejects(reply(id, 0, c, b), { code: 'PT409' });
     assert.equal(await reply(id, 1, c, b, c ? 'open' : null, b ? 0 : null), 2);
+    assert.equal(await stage(), c ? 'acceptance' : null, 'benefits alone cannot trigger acceptance');
     const viewed = await q('select program_inbox($1) v', [id]);
     assert.equal(viewed.reply.revision, 2);
     assert.equal(viewed.reply.author, undefined);
@@ -217,6 +229,7 @@ ${original}`);
   }
   await q("select assessment_delivery($1,'withdraw') v", [aid]);
   assert.equal((await read(null)).length, 0);
+  assert.equal(await stage(), null, 'withdrawal clears the acceptance suggestion');
   await assert.rejects(send('clinical'));
   assert.equal(await q('select count(*) v from rf_exchange.views'), 6);
   assert.ok((await compare()).every((r) => !r.active && r.reply === null));

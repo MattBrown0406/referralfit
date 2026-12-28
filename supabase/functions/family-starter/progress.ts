@@ -27,10 +27,11 @@ export async function progress(
   });
   const where = { case_id: id, owner_id: owner, org_id: record.org_id };
   const rows = () => admin.from('rf_progress_connections');
-  const { data: link, error: loadError } = await rows()
+  const load = () => rows()
     .select('transfer_key,expires,stopping')
     .match(where)
     .maybeSingle();
+  const { data: link, error: loadError } = await load();
   if (loadError) throw Error();
   const retire = async (key: string) => {
     const { error } = await rows().delete().match(where).eq('transfer_key', key);
@@ -80,5 +81,10 @@ export async function progress(
     !Number.isFinite(Date.parse(asOf))
   )
     throw Error();
+  // A disconnect or case closure may have happened during the remote read.
+  const { data: current, error: recheckError } = await load();
+  if (recheckError || current?.stopping) throw Error();
+  if (!current || current.transfer_key !== token || !(Date.parse(current.expires) > Date.now()))
+    return { connected: false };
   return { connected: true, total, completed, overdue, expires, asOf };
 }

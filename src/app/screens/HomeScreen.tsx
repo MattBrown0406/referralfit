@@ -285,7 +285,7 @@ export function HomeScreen({ app }: { app: AppModel }) {
           </View>
           <Text style={styles.heroSubtitle}>{loadLine}</Text>
         </View>
-        <AssessmentInbox key={'assessments-' + activeUserId} app={app} />
+        <AssessmentInbox key={'assessments-' + activeUserId + '-' + app.workspaceEpoch} app={app} />
         {teamWorkspace ? (
           <View style={styles.todayScopeBlock}>
             <View style={styles.segmented}>

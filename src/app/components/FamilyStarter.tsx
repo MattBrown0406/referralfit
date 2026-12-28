@@ -43,7 +43,7 @@ export function FamilyStarter(props: Props) {
       {open && !verified && <VerifyMailbox onVerified={() => setVerified(true)} />}
       {open && verified && <FamilyInvite assessment={props.assessment} />}
       {open && <Draft {...props} verified={verified} />}
-      {open && verified && <Progress caseId={props.assessment.caseId} />}
+      {open && <Progress key={String(verified)} caseId={props.assessment.caseId} verified={verified} />}
     </View>
   );
 }
@@ -187,6 +187,9 @@ function FamilyInvite({ assessment }: Pick<Props, 'assessment'>) {
   }
   async function share() {
     if (!link || pending.current) return;
+    pending.current = true;
+    wait(true);
+    say('');
     const message =
       'Connect with my practice in FamilyBridge. Sign in to your existing family or create a new one, then choose what to share. ' +
       link;
@@ -199,7 +202,10 @@ function FamilyInvite({ assessment }: Pick<Props, 'assessment'>) {
         }
       } else await Share.share({ message });
     } catch {
-      say('Invitation not confirmed. You can copy the link below.');
+      say('Invitation not confirmed. You can copy the link above.');
+    } finally {
+      pending.current = false;
+      wait(false);
     }
   }
   return (
@@ -223,13 +229,15 @@ function FamilyInvite({ assessment }: Pick<Props, 'assessment'>) {
       {code ? (
         <>
           <Text selectable>{link}</Text>
-          <TouchableOpacity accessibilityRole="button" style={s.button} onPress={() => void share()}>
+          <TouchableOpacity accessibilityRole="button" style={s.button} disabled={busy} onPress={() => void share()}>
             <Text style={s.bold}>Share invitation</Text>
           </TouchableOpacity>
           <TouchableOpacity
             accessibilityRole="button"
             style={s.button}
+            disabled={busy}
             onPress={() => {
+              if (pending.current) return;
               setCode('');
               say('');
               enter('');
@@ -349,6 +357,12 @@ function Draft({ assessment, userId, hasKey, verified }: Props & { verified: boo
       change('');
       done(true);
     } catch {
+      if (send) {
+        confirm(false);
+        setStage(null);
+        include(false);
+        reload((v) => v + 1);
+      }
       say(
         send
           ? 'Delivery unconfirmed. Check FamilyBridge Tasks before retrying. Verify your Provider plan, matching verified emails, code and permissions.'
@@ -564,7 +578,9 @@ type Counts = {
   completed?: number;
   overdue?: number;
 };
-function Progress({ caseId }: { caseId: string }) {
+function Progress({ caseId, verified }: { caseId: string; verified: boolean }) {
+  const [confirmStop, askStop] = useState(false);
+  const [stopped, markStopped] = useState(false);
   const [open, toggle] = useState(false),
     [summary, show] = useState<Counts>(),
     [code, type] = useState(''),
@@ -583,8 +599,10 @@ function Progress({ caseId }: { caseId: string }) {
     return () => clearTimeout(timer);
   }, [summary]);
   async function update(progress: 'read' | 'pair' | 'stop') {
-    if (lock.current) return;
+    if (lock.current || (!verified && progress !== 'stop')) return;
     lock.current = true;
+    askStop(false);
+    markStopped(false);
     wait(true);
     fail(false);
     show(undefined);
@@ -594,6 +612,10 @@ function Progress({ caseId }: { caseId: string }) {
         timeout: 20000,
       });
       if (error || typeof data?.connected !== 'boolean') throw Error();
+      if (progress === 'stop') {
+        if (data.connected) throw Error();
+        markStopped(true);
+      }
       show(data);
       type('');
       approve(false);
@@ -604,6 +626,31 @@ function Progress({ caseId }: { caseId: string }) {
       wait(false);
     }
   }
+  // Revocation remains available if the mailbox proof expires or a read fails.
+  const disconnect = (
+    <>
+      <TouchableOpacity
+        accessibilityRole="button"
+        style={s.button}
+        disabled={busy}
+        onPress={() => (confirmStop ? void update('stop') : askStop(true))}
+      >
+        <Text>{confirmStop ? 'Confirm disconnect for this case' : 'Disconnect progress'}</Text>
+      </TouchableOpacity>
+      {confirmStop && (
+        <TouchableOpacity accessibilityRole="button" style={s.button} onPress={() => askStop(false)}>
+          <Text>Cancel</Text>
+        </TouchableOpacity>
+      )}
+    </>
+  );
+  if (!verified)
+    return (
+      <View style={s.panel}>
+        {error && <Text accessibilityRole="alert">Disconnect unconfirmed. Retry or stop sharing in FamilyBridge.</Text>}
+        {stopped ? <Text>Progress disconnected.</Text> : disconnect}
+      </View>
+    );
   return (
     <View style={s.panel}>
       <TouchableOpacity
@@ -611,6 +658,7 @@ function Progress({ caseId }: { caseId: string }) {
         style={s.button}
         disabled={busy}
         onPress={() => {
+          askStop(false);
           toggle(!open);
           type('');
           approve(false);
@@ -637,16 +685,10 @@ function Progress({ caseId }: { caseId: string }) {
               ) : (
                 <Text>Refresh to request current counts.</Text>
               )}
-              <TouchableOpacity
-                accessibilityRole="button"
-                style={s.button}
-                disabled={busy}
-                onPress={() => void update('stop')}
-              >
-                <Text>Disconnect progress</Text>
-              </TouchableOpacity>
             </>
           )}
+          {stopped && <Text>Progress disconnected.</Text>}
+          {!busy && summary?.connected !== false && disconnect}
           {summary && !summary.connected && (
             <>
               <Text>
