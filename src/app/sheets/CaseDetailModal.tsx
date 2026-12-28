@@ -395,7 +395,7 @@ export function CaseDetailModal({ app }: { app: AppModel }) {
             </TouchableOpacity>
 
             {!sampleCase && !['closed','lost'].includes(record.status) &&
-              <FamilyStarter key={activeUserId + ':' + record.id} caseId={record.id} />}
+              <FamilyStarter key={'starter:' + activeUserId + ':' + record.id} caseId={record.id} />}
 
             {/* Benefits: the family's plan and the VOB requests */}
             {(() => {
