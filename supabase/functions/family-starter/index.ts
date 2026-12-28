@@ -2,6 +2,7 @@
 import { createHmac } from 'node:crypto';
 import { mailbox } from './mailbox.ts';
 import { providerFor } from './provider.ts';
+import { care } from './care.ts';
 import { progress } from './progress.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2.110.8';
 import { checkedTopics } from '../ai-assist/family_starter.ts';
@@ -38,7 +39,7 @@ Deno.serve(async (req) => {
     if (!user.data.user || user.error) return reply(401);
     const provider = providerFor(user.data.user);
     if (!provider) return reply(403);
-    if (Number(req.headers.get('content-length')) > 2048) return reply(413);
+    if (Number(req.headers.get('content-length')) > 8192) return reply(413);
     const input = await req.json();
     if (input?.mailbox !== undefined) {
       const status = await mailbox(user.data.user, secret, input.mailbox, input.verificationCode);
@@ -49,6 +50,12 @@ Deno.serve(async (req) => {
     if (input?.invite !== undefined && input?.progress !== undefined) return reply(400);
     if (input?.progress !== 'stop' && (await mailbox(user.data.user, secret, 'status', null)) !== 'verified')
       return reply(403);
+    if (input?.care !== undefined) {
+      if (input.progress !== undefined || input.group !== undefined || input.invite !== undefined) return reply(400);
+      const data = await care(client, user.data.user.id, input, target, secret, provider);
+      if (typeof data === 'number') return reply(data);
+      return Response.json(data, { headers });
+    }
     if (input?.progress !== undefined) {
       if (typeof input.caseId !== 'string' || !uuid.test(input.caseId)) return reply(400);
       const data = await progress(client, user.data.user.id, input, target, secret, provider);

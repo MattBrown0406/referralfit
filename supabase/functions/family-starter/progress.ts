@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2.110.8';
 import type { Provider } from './provider.ts';
 type DB = SupabaseClient;
@@ -27,10 +28,7 @@ export async function progress(
   });
   const where = { case_id: id, owner_id: owner, org_id: record.org_id };
   const rows = () => admin.from('rf_progress_connections');
-  const load = () => rows()
-    .select('transfer_key,expires,stopping')
-    .match(where)
-    .maybeSingle();
+  const load = () => rows().select('transfer_key,expires,stopping').match(where).maybeSingle();
   const { data: link, error: loadError } = await load();
   if (loadError) throw Error();
   const retire = async (key: string) => {
@@ -58,7 +56,15 @@ export async function progress(
     redirect: 'error',
     signal: AbortSignal.timeout(12000),
     headers: { 'Content-Type': 'application/json', 'x-starter-secret': secret },
-    body: JSON.stringify({ version: 4, progress: action, token, ...provider(token) }),
+    body: JSON.stringify({
+      version: 4,
+      tag: createHmac('sha256', secret)
+        .update('group/' + owner + '/' + id.toLowerCase())
+        .digest('hex'),
+      progress: action,
+      token,
+      ...provider(token),
+    }),
   });
   if (result.status === 410) return link ? retire(token) : 409;
   if (!result.ok) throw Error();

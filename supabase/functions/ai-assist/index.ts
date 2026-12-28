@@ -1,3 +1,4 @@
+import { careSystem, loadPlanJob } from './care_plan.ts';
 import { assessmentReviewJob, reviewSystem } from './assessment_review.ts';
 import { familyStarterJob } from './family_starter.ts';
 // ai-assist: small AI helps for practitioners who added their own Anthropic
@@ -84,6 +85,10 @@ type Action = {
 
 const ACTIONS: Record<string, Action> = {
   assessment_review: { kind: 'documentation', maxTokens: 4800, system: reviewSystem, parse: assessmentReviewJob },
+  care_plan: {
+    kind: 'documentation', maxTokens: 4400, system: careSystem,
+    parse: (body, { token }) => loadPlanJob(body, token, requiredEnv('SUPABASE_URL'), publicKey()),
+  },
   family_starter: {
     // Shares the existing documentation budget, with the same membership and quota checks.
     kind: 'documentation', maxTokens: 1800, parse: familyStarterJob,

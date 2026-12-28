@@ -662,6 +662,7 @@ const WIRING = [
   ['ai_draft', 'src/lib/MatchExplanationSheet.tsx', 'rewriteWarmer', /const result = await requestExplanationRewrite\(facts, key\);\s*countUse\('ai_draft'\);/],
   ['ai_draft', 'src/app/components/AssessmentReview.tsx', 'review', /await invokeAssist\('assessment_review'[\s\S]*?countUse\('ai_draft'\);\s*set\(r\);/],
   ['ai_draft', 'src/app/components/FamilyStarter.tsx', 'run', /await invokeAssist\('family_starter'[\s\S]*?countUse\('ai_draft'\);\s*rank\(result\.steps\);/],
+  ['ai_draft', 'src/app/components/CareWorkspace.tsx', 'runPlan', /await invokeAssist\(\s*'care_plan'[\s\S]*?countUse\('ai_draft'\);\s*set\(next\);/],
   ['ai_draft', 'src/lib/FamilyAssessmentSheet.tsx', 'runSuggestion', /const suggestion = await requestLevelSuggestion\(levelOfCareFacts\(assessment\.answers\), key\);\s*(\/\/[^\n]*\n\s*)*countUse\('ai_draft'\);/],
   ['day_review_run', 'src/lib/DayReviewSheet.tsx', 'find', /if \(!narrowed\) throw failure;\s*answer = narrowed;\s*\}\s*(\/\/[^\n]*\n\s*)*countUse\('day_review_run'\);/],
   ['day_review_approved', 'src/lib/DayReviewSheet.tsx', 'approve', /if \(any\) onSaved\(\);\s*if \(any\) countUse\('day_review_approved'\);/],
