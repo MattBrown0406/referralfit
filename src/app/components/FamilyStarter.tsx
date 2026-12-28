@@ -154,6 +154,7 @@ function VerifyMailbox({ onVerified }: { onVerified: () => void }) {
 function FamilyInvite({ caseId, assessment }: { caseId: string; assessment?: FamilyAssessment }) {
   const [group, created] = useState('');
   const [consent, authorize] = useState(false);
+  const [custom, customize] = useState(false);
   const [selected, choose] = useState<Topic[]>(['preparation']);
   const [code, setCode] = useState('');
   const [practice, enter] = useState('');
@@ -226,13 +227,17 @@ function FamilyInvite({ caseId, assessment }: { caseId: string; assessment?: Fam
         invitation is a separate step.
       </Text>
       {!group && <>
-        {assessment ? (Object.keys(templates) as Topic[]).map(topic => (
+        {assessment && <TouchableOpacity accessibilityRole="button" accessibilityState={{expanded: custom}} style={s.button}
+          disabled={busy} onPress={() => customize(!custom)}>
+          <Text style={s.bold}>{custom ? 'Hide topics' : 'Choose group topics'}</Text>
+        </TouchableOpacity>}
+        {assessment && custom ? (Object.keys(templates) as Topic[]).map(topic => (
           <TouchableOpacity key={topic} accessibilityRole="checkbox" accessibilityState={{ checked: selected.includes(topic) }}
             disabled={busy} onPress={() => { authorize(false); choose(old => old.includes(topic) ? old.filter(t => t !== topic) : [...old, topic]); }}
             style={s.button}>
             <Text style={s.body}>{selected.includes(topic) ? '☑ ' : '☐ '}{templates[topic]}</Text>
           </TouchableOpacity>
-        )) : <Text style={s.body}>Initial topic · Intervention preparation</Text>}
+        )) : <Text style={s.body}>{selected.map(topic => templates[topic]).join(' ')}</Text>}
         <TouchableOpacity accessibilityRole="checkbox" accessibilityState={{ checked: consent }} disabled={busy}
           style={s.button} onPress={() => authorize(!consent)}>
           <Text style={s.bold}>{consent ? '☑ ' : '☐ '}I have permission to prepare this group and share these topics with my FamilyBridge account.</Text>

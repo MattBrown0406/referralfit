@@ -388,7 +388,7 @@ insert into org_staff(id,org_id,user_id) values('${staff}','${org}','${u}');`);
         const state = states.get(owner);
         const i = cursor++;
         if (i >= state.length) state.push(v);
-        return [state[i], (next) => (state[i] = next)];
+        return [state[i], (next) => (state[i] = typeof next === 'function' ? next(state[i]) : next)];
       },
       useRef(v) {
         return react.useState({ current: v })[0];
