@@ -3,6 +3,8 @@ import { Alert, ScrollView, Text, TextInput, TouchableOpacity, View } from 'reac
 import { effectiveDue } from '../../lib/referral-work';
 import { formatMoney } from '../../data';
 import { CaseRecord, isOpenCase } from '../../lib/cases';
+import { annualRevenue } from '../../lib/case-revenue';
+import { money, readReceipts, usePracticeRead } from '../../lib/practice-work';
 import SampleBadge from '../../lib/SampleBadge';
 import { caseIsSample } from '../../lib/sample-data';
 import { LIST_ROWS_SHOWN, CASE_STATUS_COLORS } from '../constants';
@@ -50,6 +52,77 @@ export function CaseRow(app: AppModel, { record, lastInGroup }: { record: CaseRe
       </View>
       <AppIcon name="chevron-forward" size={16} color={COLORS.gray} />
     </TouchableOpacity>
+  );
+}
+
+type RevenuePeriod = 'ytd' | 'lifetime' | number;
+
+function RevenueSummary({ app, totalRevenue, openBalance }: {
+  app: AppModel;
+  totalRevenue: number;
+  openBalance: number;
+}) {
+  const { activeUserId, activeOrgIdRef, caseListSource, realCases, todayStamp, serverRefreshCount } = app;
+  const [period, setPeriod] = React.useState<RevenuePeriod>('ytd');
+  const current = Number(todayStamp.slice(0, 4));
+  const ready = Boolean(activeUserId && activeOrgIdRef.current && caseListSource?.userId === activeUserId
+    && caseListSource.source === 'remote' && !caseListSource.truncated);
+  const receipts = usePracticeRead(
+    async () => ready ? readReceipts() : null,
+    [activeUserId, ready, realCases, serverRefreshCount, todayStamp],
+    { keepWhileLoading: true },
+  );
+  const totals = React.useMemo(
+    () => annualRevenue(realCases, receipts.data ?? [], todayStamp),
+    [realCases, receipts.data, todayStamp],
+  );
+  const year = typeof period === 'number' ? period : current;
+  const years = [...totals.keys()].filter(y => y < current);
+  if (year < current && !totals.has(year)) years.push(year);
+  const choices: RevenuePeriod[] = ['ytd', ...years.sort((a, b) => b - a), 'lifetime'];
+  const lifetime = period === 'lifetime';
+  const unavailable = !ready || Boolean(receipts.error);
+  const amount = lifetime ? formatMoney(totalRevenue)
+    : unavailable ? 'Unavailable'
+    : !receipts.data ? 'Loading…'
+    : money(totals.get(year) ?? 0);
+
+  return (
+    <>
+      <View style={styles.revenuePeriods}>
+        {choices.map(choice => {
+          const label = choice === 'ytd' ? `${current} YTD` : choice === 'lifetime' ? 'Lifetime' : String(choice);
+          const selected = period === choice;
+          return (
+            <TouchableOpacity key={choice} accessibilityRole="button" accessibilityState={{ selected }}
+              accessibilityLabel={choice === 'ytd' ? `${current} year-to-date revenue` : `${label} revenue`}
+              style={[styles.revenuePeriod, selected && styles.revenuePeriodSelected]}
+              onPress={() => setPeriod(choice)}>
+              <Text style={[styles.revenuePeriodText, selected && styles.revenuePeriodTextSelected]}>{label}</Text>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+      <View style={styles.revenueAmounts}>
+        <View style={styles.caseRevenueMetric}>
+          <Text style={styles.caseRevenueLabel}>{lifetime ? 'TOTAL PAID REVENUE' : 'NET REVENUE'}</Text>
+          <Text accessibilityLiveRegion="polite" style={styles.caseRevenueValue} adjustsFontSizeToFit numberOfLines={1}>{amount}</Text>
+        </View>
+        <View style={styles.caseRevenueDivider} />
+        <View style={styles.caseRevenueMetric}>
+          <Text style={styles.caseRevenueLabel}>OPEN QUOTED BALANCE</Text>
+          <Text style={styles.caseRevenueValue} adjustsFontSizeToFit numberOfLines={1}>{formatMoney(openBalance)}</Text>
+        </View>
+      </View>
+      {!lifetime && (unavailable ? (
+        <TouchableOpacity accessibilityRole="button" style={styles.revenueRetry}
+          onPress={() => ready ? receipts.reload() : void app.pullToRefresh()}>
+          <Text style={styles.revenuePeriodText}>Couldn’t load dated payments. Tap to retry.</Text>
+        </TouchableOpacity>
+      ) : (
+        <Text style={styles.revenueNote}>Dated USD payments less refunds. Open balance covers all years.</Text>
+      ))}
+    </>
   );
 }
 
@@ -105,15 +178,8 @@ export function CasesScreen({ app }: { app: AppModel }) {
       </View>
       {canSeeMoney ? (
       <View style={styles.caseRevenueCard}>
-        <View style={styles.caseRevenueMetric}>
-          <Text style={styles.caseRevenueLabel}>TOTAL PAID REVENUE</Text>
-          <Text style={styles.caseRevenueValue}>{formatMoney(totalRevenue)}</Text>
-        </View>
-        <View style={styles.caseRevenueDivider} />
-        <View style={styles.caseRevenueMetric}>
-          <Text style={styles.caseRevenueLabel}>OPEN QUOTED BALANCE</Text>
-          <Text style={styles.caseRevenueValue}>{formatMoney(openBalance)}</Text>
-        </View>
+        <RevenueSummary key={`${app.activeUserId}:${app.activeOrgIdRef.current}`}
+          app={app} totalRevenue={totalRevenue} openBalance={openBalance} />
       </View>
       ) : null}
       <View style={styles.searchBox}>
