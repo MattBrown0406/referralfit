@@ -34,6 +34,8 @@ create table org_staff(name text,role text,id uuid primary key, org_id uuid, use
   await db.exec(fs.readFileSync('FamilyBridge/supabase/migrations/20270101030000_connected_care.sql', 'utf8'));
   await db.exec('alter table org_staff add column digest boolean');
   await db.exec(fs.readFileSync('FamilyBridge/supabase/migrations/20270101050000_progress_token_scope.sql', 'utf8'));
+  await db.exec(fs.readFileSync('FamilyBridge/supabase/migrations/20270101060000_intervention_groups.sql','utf8'));
+  await db.exec(fs.readFileSync('FamilyBridge/supabase/tests/starter/intervention.test.sql','utf8'));
   await db.exec(fs.readFileSync('FamilyBridge/supabase/tests/starter/referralfit.test.sql', 'utf8'));
   const env = {
     RESEND_API_KEY: 'synthetic',
@@ -155,6 +157,8 @@ insert into org_staff(id,org_id,user_id) values('${staff}','${org}','${u}');`);
   };
   let fb = {
     rpc: async (name, params) => {
+      if (name === 'start_rf_group') return {data:(await db.query('select start_rf_group($1,$2,$3,$4,$5,$6) result',
+        [params.p_nonce,params.p_subject,params.p_proof,params.p_practice,params.p_tag,params.p_topics])).rows[0].result};
       if (name === 'rf_invitation') return {data:(await db.query('select rf_invitation($1,$2,$3,$4) result',
         [params.p_nonce,params.p_subject,params.p_proof,params.p_practice])).rows[0].result};
       if (name === 'exchange_rf_progress')
@@ -348,6 +352,19 @@ insert into org_staff(id,org_id,user_id) values('${staff}','${org}','${u}');`);
   assert.deepEqual(Object.keys(payloads.at(-1)).sort(),['nonce','practice','proof','subject','version']);
   assert.equal(await call({invite:true,practice:'OTHER001'}),403);
   assert.equal(await call({invite:true,practice:'BRIDGE01'}),200);
+  const early={group:true,assessmentId:undefined,code:undefined,topics:['preparation']};
+  assert.equal(await call({...early,authorized:false}),400);
+  assert.equal(await call({...early,topics:['home']}),400);
+  assert.equal(await call({...early,practice:'OTHER001'}),403);
+  assert.equal(await call(early),200);
+  assert.deepEqual(Object.keys(payloads.at(-1)).sort(),['nonce','practice','proof','subject','tag','topics','version']);
+  assert.ok(!JSON.stringify(payloads.at(-1)).includes(caseId));
+  assert.equal(await call(early),200);
+  const groups=(await db.query("select rf_groups($1,'list') items",[org])).rows[0].items;
+  assert.equal(groups.length,1);
+  assert.deepEqual(groups[0].topics,['preparation']);
+  assert.equal((await db.query("select rf_groups($1,'discard',$2)->>'ok' ok",[org,groups[0].id])).rows[0].ok,'true');
+  console.log('Early intervention group, verification, privacy, idempotent creation and discard passed');
   const nextCode=(await db.query("select family_starter($1,'issue')->>'code' code",[id])).rows[0].code;
   assert.equal(await call({code:nextCode,stage:'acceptance',topics:[]}),409);
   assert.equal(await call({code:nextCode,stage:'transition',topics:['private']}),400);
@@ -371,7 +388,7 @@ insert into org_staff(id,org_id,user_id) values('${staff}','${org}','${u}');`);
         const state = states.get(owner);
         const i = cursor++;
         if (i >= state.length) state.push(v);
-        return [state[i], (next) => (state[i] = next)];
+        return [state[i], (next) => (state[i] = typeof next === 'function' ? next(state[i]) : next)];
       },
       useRef(v) {
         return react.useState({ current: v })[0];
@@ -403,6 +420,7 @@ insert into org_staff(id,org_id,user_id) values('${staff}','${org}','${u}');`);
       new Function('React', 'require', 'exports', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', js)(
         react,
         (s) => {
+          if (s === '@/components/pro/InterventionGroups') return {InterventionGroups:'interventionGroups'};
           if (s === 'react') return react;
           if (s === 'react-native')
             return {
@@ -581,18 +599,19 @@ insert into org_staff(id,org_id,user_id) values('${staff}','${org}','${u}');`);
   transfer.press('Verify email');
   await sync();
   assert.ok(!transfer.nodes().some((n) => n.props?.accessibilityLabel === 'Email verification code'));
-  transfer.press('Prepare FamilyBridge invitation');
+  transfer.press('I have permission to prepare');
+  transfer.press('Create or find FamilyBridge group');
   await sync();
   assert.equal(shares.length, 0);
   const tapShare = transfer.find('Share invitation').onPress;
   tapShare();
   tapShare();
-  assert.ok(transfer.find('Clear invitation').disabled);
+  assert.ok(transfer.find('Hide invitation').disabled);
   await sync();
   assert.equal(shares.length, 1);
   assert.ok(shares[0].endsWith('https://familybridgeapp.com/connect/BRIDGE01'));
   assert.ok(![caseId, assessmentId, 'PRIVATE', issued].some((value) => shares[0].includes(value)));
-  transfer.press('Clear invitation');
+  transfer.press('Hide invitation');
   transfer.press('Agree on what financial');
   transfer
     .nodes()

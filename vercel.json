@@ -7,7 +7,7 @@
   "outputDirectory": "dist",
   "rewrites": [
     {
-      "source": "/((?!_expo/|assets/).*)",
+      "source": "/((?!_expo/|assets/|[.]well-known/).*)",
       "destination": "/index.html"
     }
   ],
@@ -44,6 +44,10 @@
           "value": "noindex, nofollow"
         }
       ]
+    },
+    {
+      "source": "/.well-known/(.*)",
+      "headers": [{ "key": "Content-Type", "value": "application/json" }]
     },
     {
       "source": "/_expo/static/(.*)",

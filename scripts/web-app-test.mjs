@@ -72,7 +72,18 @@ assert.match(supabase, /const LOCAL_URL = DEV_BUILD \? process\.env\.EXPO_PUBLIC
 const vercel = JSON.parse(read('vercel.json'));
 assert.equal(vercel.outputDirectory, 'dist');
 // Every page is the app, but a missing bundle file is a 404, never the page cached for a year.
-assert.deepEqual(vercel.rewrites, [{ source: '/((?!_expo/|assets/).*)', destination: '/index.html' }]);
+assert.deepEqual(vercel.rewrites, [{ source: '/((?!_expo/|assets/|[.]well-known/).*)', destination: '/index.html' }]);
+const expo = JSON.parse(read('app.json')).expo;
+const association = JSON.parse(read('public/.well-known/apple-app-site-association')).applinks.details[0];
+assert.deepEqual(expo.ios.associatedDomains, ['applinks:app.referralfit.com']);
+assert.deepEqual(association.appIDs, ['4D2KRG86P2.' + expo.ios.bundleIdentifier]);
+assert.deepEqual(association.components, [{ '/': '/open/assessment' }]);
+const android = JSON.parse(read('public/.well-known/assetlinks.json'))[0].target;
+assert.equal(android.package_name, expo.android.package);
+assert.match(android.sha256_cert_fingerprints[0], /^([A-F0-9]{2}:){31}[A-F0-9]{2}$/);
+assert.equal(expo.android.intentFilters[0].autoVerify, true);
+assert.deepEqual(expo.android.intentFilters[0].data, [{scheme:'https', host:'app.referralfit.com', path:'/open/assessment'}]);
+assert.equal(vercel.headers.find(rule => rule.source === '/.well-known/(.*)').headers[0].value, 'application/json');
 const headers = Object.fromEntries(vercel.headers.find((rule) => rule.source === '/(.*)').headers.map((h) => [h.key, h.value]));
 assert.equal(headers['X-Frame-Options'], 'DENY');
 assert.match(headers['Content-Security-Policy'], /frame-ancestors 'none'/);

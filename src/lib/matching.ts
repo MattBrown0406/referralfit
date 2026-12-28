@@ -104,69 +104,92 @@ export function hasFinancialRelationship(partner: Pick<Partner, 'financialRelati
 
 // ─── Population ─────────────────────────────────────────────────────────────
 
-const ADOLESCENT_POPULATIONS = ['Adolescent', 'Adolescents', 'Teens'];
-const ADULT_POPULATIONS = ['Adults', 'Men', 'Women'];
-
-export function isMenOnly(partner: Partner): boolean {
-  return partner.therapies.includes('Men only') || (partner.populations.includes('Men') && !partner.populations.includes('Women'));
+// Compare whole tags. Imports vary in case, whitespace, apostrophes and dashes.
+// A clinical note or an incidental word in a description is never an eligibility rule.
+function tag(value: string): string {
+  return (typeof value === 'string' ? value : '').trim().toLowerCase().replace(/[’']/g, '').replace(/[-_‐‑–—\s]+/g, ' ');
 }
 
-export function isWomenOnly(partner: Partner): boolean {
-  return partner.therapies.includes('Women only') || (partner.populations.includes('Women') && !partner.populations.includes('Men'));
+const MEN = new Set(['men', 'mens', 'male', 'males', 'men only', 'mens only', 'male only', 'males only']);
+const WOMEN = new Set(['women', 'womens', 'female', 'females', 'women only', 'womens only', 'female only', 'females only']);
+const TEENS = new Set(['adolescent', 'adolescents', 'teen', 'teens']);
+const ADULTS = new Set(['adults', 'adult']);
+
+// Reviewed residential listings whose imported population is only "Adults".
+// Match the directory identity even on older cached copies. Never filter a provider
+// by name fragments. These limits supplement the same rules used for every listing.
+const reviewedAdmissions: Record<string, { menOnly: boolean; sexAddictionOnly?: boolean }> = {
+  '0e859a12-fe29-476e-a508-9719437f0d19': { menOnly: true, sexAddictionOnly: true }, // Begin Again Institute
+  'b2d6d28e-767f-4915-bcd9-1a02f835ecc4': { menOnly: true }, // Spirit Mountain Recovery
+};
+
+function admissionRules(partner: Partner) {
+  const verified = reviewedAdmissions[(partner.globalPartnerId || partner.id).toLowerCase()];
+  const populations = partner.populations.map(tag);
+  const therapies = partner.therapies.map(tag);
+  const labels = [...populations, ...therapies];
+  const male = labels.some((v) => MEN.has(v));
+  const female = labels.some((v) => WOMEN.has(v));
+  const restricted = (options: Set<string>) => labels.some((v) => options.has(v) && v.endsWith(' only'));
+  const menOnly = !!verified?.menOnly || restricted(MEN) || (male && !female);
+  const womenOnly = restricted(WOMEN) || (female && !male);
+  const teens = labels.some((v) => TEENS.has(v));
+  const adults = populations.some((v) => ADULTS.has(v) || MEN.has(v) || WOMEN.has(v)) ||
+    (populations.length === 0 && !teens);
+  // A general program that also treats this concern is still available. A program
+  // listing it as its sole specialty needs an explicit matching reason.
+  const specialties = therapies.filter((v) => v && !MEN.has(v) && !WOMEN.has(v) && !TEENS.has(v) && !ADULTS.has(v));
+  const sexAddictionOnly = !!verified?.sexAddictionOnly || specialties.includes('sex addiction only') ||
+    (specialties.length > 0 && specialties.every((v) => v === 'sex addiction'));
+  return { menOnly, womenOnly, teens, adults, sexAddictionOnly };
 }
 
-export function servesAdolescents(partner: Partner): boolean {
-  return partner.therapies.includes('Adolescent') || partner.populations.some((population) => ADOLESCENT_POPULATIONS.includes(population));
-}
-
-/**
- * No population recorded is read as adults (the partner form's default),
- * unless the program lists Adolescent as a need, in which case it is read as
- * adolescent-only: the safer reading for an adult client.
- */
-export function servesAdults(partner: Partner): boolean {
-  if (partner.populations.some((population) => ADULT_POPULATIONS.includes(population))) return true;
-  return partner.populations.length === 0 && !partner.therapies.includes('Adolescent');
-}
-
+export function isMenOnly(partner: Partner): boolean { return admissionRules(partner).menOnly; }
+export function isWomenOnly(partner: Partner): boolean { return admissionRules(partner).womenOnly; }
+export function servesAdolescents(partner: Partner): boolean { return admissionRules(partner).teens; }
+export function servesAdults(partner: Partner): boolean { return admissionRules(partner).adults; }
 export function isAdolescentOnly(partner: Partner): boolean {
-  return servesAdolescents(partner) && !servesAdults(partner);
+  const rules = admissionRules(partner);
+  return rules.teens && !rules.adults;
 }
 
-/** Older profiles carry the population as a selected need; newer ones carry it on the profile. */
+/** Older profiles carry the population as a selected need. */
 export function populationForProfile(profile: Pick<ReferralMatch, 'population' | 'therapies'>): ClientPopulation {
   if (profile.population && profile.population !== 'Any') return profile.population;
-  if (profile.therapies.includes('Adolescent')) return 'Adolescent';
-  if (profile.therapies.includes('Women only')) return 'Women';
-  if (profile.therapies.includes('Men only')) return 'Men';
-  return profile.population || 'Any';
+  const needs = profile.therapies.map(tag);
+  if (needs.includes('adolescent')) return 'Adolescent';
+  if (needs.includes('women only')) return 'Women';
+  if (needs.includes('men only')) return 'Men';
+  return 'Any';
+}
+
+function admits(population: ClientPopulation, rules: ReturnType<typeof admissionRules>): boolean {
+  // Unknown gender is not evidence for a restricted program. Contradictory
+  // "only" restrictions cannot be resolved by ranking or a positive bed count.
+  if (rules.menOnly && population !== 'Men') return false;
+  if (rules.womenOnly && population !== 'Women') return false;
+  if (population === 'Adolescent') return rules.teens;
+  return population === 'Any' || !rules.teens || rules.adults;
 }
 
 export function populationFits(population: ClientPopulation, partner: Partner): boolean {
-  switch (population) {
-    case 'Men':
-      return !isWomenOnly(partner) && !isAdolescentOnly(partner);
-    case 'Women':
-      return !isMenOnly(partner) && !isAdolescentOnly(partner);
-    case 'Adolescent':
-      return servesAdolescents(partner);
-    default:
-      return true;
-  }
+  return admits(population, admissionRules(partner));
 }
 
 // ─── Needs ──────────────────────────────────────────────────────────────────
 
 export function partnerOffersNeed(partner: Partner, need: string): boolean {
-  if (need === 'Men only') return partner.therapies.includes(need) || (partner.populations.includes('Men') && !partner.populations.includes('Women'));
-  if (need === 'Women only') return partner.therapies.includes(need) || (partner.populations.includes('Women') && !partner.populations.includes('Men'));
-  if (need === 'LGBTQ+') return partner.therapies.includes(need) || partner.populations.includes('LGBTQ+');
-  if (need === 'Adolescent') return partner.therapies.includes(need) || partner.populations.some((population) => ADOLESCENT_POPULATIONS.includes(population));
-  return partner.therapies.includes(need);
+  const key = tag(need);
+  if (key === 'men only') return isMenOnly(partner);
+  if (key === 'women only') return isWomenOnly(partner);
+  if (key === 'lgbtq+' && partner.populations.some((value) => tag(value) === key)) return true;
+  if (key === 'adolescent') return servesAdolescents(partner);
+  if (key === 'sex addiction' && admissionRules(partner).sexAddictionOnly) return true;
+  return partner.therapies.some((value) => tag(value) === key);
 }
 
 export function isPopulationNeed(need: string): boolean {
-  return POPULATION_NEEDS.includes(need);
+  return POPULATION_NEEDS.some((value) => tag(value) === tag(need));
 }
 
 /** Must-have defaults for a list of selected needs: MAT only. */
@@ -483,7 +506,7 @@ export type ScoreComponents = {
   trackRecord: number;
 };
 
-export type Requirement = 'level' | 'population' | 'payment' | 'location' | 'mustHave' | 'bed';
+export type Requirement = 'level' | 'population' | 'specialty' | 'payment' | 'location' | 'mustHave' | 'bed';
 
 /**
  * The bed filter as the ranker sees it: which bed must be open, and the live
@@ -547,7 +570,9 @@ export function scoreProgram(
   // not a monthly program cost. It is ranked only when its own type is chosen.
   const partnerTypeList = typesForPartner(partner);
   if (profile.levelOfCare === 'Any type' ? isIndividualProfessional(partnerTypeList) : !partnerTypeList.includes(profile.levelOfCare)) failed.push('level');
-  if (!populationFits(populationForProfile(profile), partner)) failed.push('population');
+  const admissions = admissionRules(partner);
+  if (!admits(populationForProfile(profile), admissions)) failed.push('population');
+  if (admissions.sexAddictionOnly && !profile.therapies.some((need) => tag(need) === 'sex addiction')) failed.push('specialty');
   const payment = paymentFitForPartner(profile, partner);
   if (!payment.paymentFit) failed.push('payment');
   const regionFit = regionFitForPartner(profile, partner);

@@ -25,6 +25,9 @@ their own Anthropic key.
 (`scripts/family-assessment-test.mjs` checks). The twelve sections, their
 questions, options and stored values follow the FI form, with these changes:
 
+- Use **Add substance** for each entry and its first-use age. Existing text-only histories remain readable.
+- Willingness 7–10 skips Family System Dynamics. At 1–6 or when unanswered, Yes to considering an intervention opens the participant list and the later readiness question. No or a blank answer leaves them out. The remaining safety questions always appear.
+- The progress display counts visible sections. Saved drafts use the original step numbers. Motivation and treatment preferences use checkboxes with a compact Other field and retain the existing text format for matching and clinical review.
 - written for any practice ("your practitioner"), never one person;
 - the signature is one consent step at the end, not a field;
 - the FI form never mentions 988 and shows nothing when an answer suggests
@@ -336,3 +339,28 @@ its own repo). Worth a look at the App Store privacy answers too
 **Left out:** the group number and member services phone (Benefits has no
 field for them); comparing the card with the family's typed insurance
 answers; reading the card before the family finishes.
+
+### Practitioner email links
+
+Completed assessments and early safety alerts use the same HTTPS link on all devices.
+The fragment of `https://app.referralfit.com/open/assessment#<assessment UUID>`
+identifies the assessment. It provides no access. Normal sign-in and workspace
+permissions apply. Family invitations continue to use their private portal links.
+
+When releases resume, publish the web build first. Check that both files under
+`/.well-known/` on app.referralfit.com return 200 and JSON without redirects.
+Keep email click tracking off so the button goes directly to that domain.
+Install a newly signed iOS build with Associated Domains. Check Mail with the app
+closed and running, signed in and signed out, and repeat in a browser without
+the app. Confirm the right assessment opens and a different practice sees no data.
+Enable the updated email dispatcher after testing. Old messages keep their original URL.
+
+The Android association covers the directly installed EAS test APK. Before Play
+distribution compare the Play **app signing** SHA-256 with assetlinks.json and add
+it if different. Verify the domain on an installed Play test build.
+
+## Intervention preparation
+
+Open FamilyBridge handoff on a nonsample open case to start before assessment, admission or discharge. After a returned assessment, the same option in the latest assessment offers additional topics. Verify the mailbox, confirm permission and choose Create or find FamilyBridge group. Only the provider can see this private group in the FamilyBridge Inbox. Match the reference in the connected family’s Tasks. The family controls connection and plan access. An invitation never grants access by itself.
+
+Add participants to case imports the latest returned list once per new contact. A repeated name, normalized phone or email is skipped for manual review. Optional phones and emails remain out of AI and FamilyBridge requests. Nobody is contacted. The first valid import becomes primary only on an empty case.

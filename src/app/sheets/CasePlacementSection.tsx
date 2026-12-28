@@ -18,7 +18,7 @@ import type { AppModel } from '../useAppModel';
 // each referral with its packet and admit state. Shown only; the ranking
 // never reads any of it.
 export function CasePlacementSection(app: AppModel, record: CaseRecord) {
-  const { partnerById, referrals, casePlacements, placementAvailable, startMatchForCase, openCaseAnswers, sampleIdx } = app;
+  const { partnerById, referrals, casePlacements, placementAvailable, startMatchForCase, findProgramsForCase, openCaseAnswers, sampleIdx } = app;
   const placement = casePlacements.get(record.id) ?? null;
   const match = placement?.match ?? null;
   const linkedReferrals = referrals.filter((item) => item.caseId === record.id || (match ? item.matchProfileId === match.id : false));
@@ -33,7 +33,7 @@ export function CasePlacementSection(app: AppModel, record: CaseRecord) {
       <TouchableOpacity
         accessibilityRole="button"
         accessibilityLabel={match ? `Find programs: open the saved match for ${record.title}` : `Find programs for ${record.title}`}
-        onPress={() => startMatchForCase(record)}
+        onPress={() => match ? startMatchForCase(record) : void findProgramsForCase(record)}
         style={styles.findProgramsButton}
       >
         <AppIcon name="sparkles" size={18} color={COLORS.white} />

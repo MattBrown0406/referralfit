@@ -26,6 +26,7 @@ export function FamilyAssessmentModal(app: AppModel, record: CaseRecord) {
       <FamilyAssessmentSheet
         key={JSON.stringify([activeUserId, record.id])}
         caseId={record.id}
+        onImported={app.refreshAfterServerChange}
         initialId={app.assessmentNotice?.caseId === record.id ? app.assessmentNotice.assessmentId : undefined}
         userId={activeUserId}
         allowStarter={!caseIsSample(record, app.sampleIdx) && !['closed','lost'].includes(record.status)}

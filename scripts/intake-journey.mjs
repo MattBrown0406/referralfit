@@ -6,6 +6,7 @@ import { resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { createClient } from '@supabase/supabase-js';
 import { chromium } from 'playwright-core';
+import { assessmentJourney } from './family-assessment-journey.mjs';
 
 const config = JSON.parse(execFileSync('supabase', ['status', '-o', 'json', ...(process.env.REFERRALFIT_TEST_WORKDIR ? ['--workdir',process.env.REFERRALFIT_TEST_WORKDIR]:[])], { encoding: 'utf8' }));
 assert.ok(['http://127.0.0.1:55421','http://127.0.0.1:57421'].includes(config.API_URL), 'Run against a disposable local referent test stack');
@@ -199,6 +200,8 @@ try {
   assert.deepEqual(pageErrors,[],'No uncaught browser errors');
   console.log('Engagement and admission plan persisted through the practice UI.');
   console.log('Family submission committed one lead, one primary contact and one first call accessible from Today.');
+  await app.close();
+  await assessmentJourney({ practice, browser, start, api: config.API_URL, key, appOrigin, email, password, viewport });
 } finally {
   await browser?.close();
   for (const server of servers) server.kill('SIGTERM');

@@ -505,3 +505,22 @@ assert.equal(nativeState.scheduled.some((item) => /Teammate/.test(item.content.b
 }
 
 console.log('notification permission/scheduling/deep-link regression checks: ok');
+
+// Only verified practitioner links can enter the assessment notification flow.
+{
+  const linkModule = ts.transpileModule(readFileSync(path.join(repoRoot, 'src/lib/assessment-app-link.ts'), 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+  }).outputText;
+  const exports = {};
+  new Function('require', 'exports', linkModule)(() => ({}), exports);
+  const id = '0eab672e-b337-4482-a612-18e959151b60';
+  const origin = 'https://app.referralfit.com';
+  const route = '/open/assessment#' + id;
+  assert.equal(exports.assessmentIdFromUrl(origin + route), id);
+  assert.equal(exports.assessmentIdFromUrl(origin + '/open/assessment#' + id.toUpperCase()), id);
+  for (const url of [
+    'http://app.referralfit.com' + route, origin + '.invalid' + route, origin + '@example.com' + route,
+    'referralfit://' + route, origin + '/f#' + id, origin + '/auth/reset#' + id, origin + '/open/assessment',
+    origin + '/open/assessment#access_token=abc', origin + route + '&case_id=bad', origin + route + '/extra',
+  ]) assert.equal(exports.assessmentIdFromUrl(url), null, url);
+}

@@ -55,8 +55,53 @@ check(() => {
 }, 'sections');
 check(() => {
   const required = SECTIONS.flatMap((section) => section.fields.filter((field) => field.required).map((field) => field.id));
-  assert.deepEqual(required, ['contactName', 'contactRelationship', 'contactEmail', 'contactPhone', 'fullName', 'age', 'primarySubstances']);
+  assert.deepEqual(required, ['contactName', 'contactRelationship', 'contactEmail', 'contactPhone', 'fullName', 'age', 'substancesUsed']);
 }, 'the few required questions');
+check(() => {
+  const history = SECTIONS[2];
+  assert.ok(!history.fields.some((f) => ['primarySubstances', 'ageFirstUsed'].includes(f.id)));
+  assert.match(schema.sectionProblem(history, {}), /Add at least one/);
+  assert.equal(schema.firstProblemField(history, {}), 'substancesUsed-add');
+  const entry = { substance: 'Alcohol', ageFirstUsed: '18' };
+  assert.equal(schema.firstProblemField(history, { substancesUsed: [entry, {}] }), 'substancesUsed-1-substance');
+  const values = { substancesUsed: [entry, { substance: 'Fentanyl', ageFirstUsed: '23' }] };
+  assert.equal(schema.sectionProblem(history, values), '');
+  assert.match(app.dimensionHints(values).withdrawal[0], /Alcohol; Age Started: 18[^]*Fentanyl; Age Started: 23/);
+  const legacy = { primarySubstances: 'Alcohol', ageFirstUsed: '16' };
+  assert.equal(schema.sectionProblem(history, legacy), '');
+  assert.deepEqual(schema.sectionAnswerLines(history, legacy).map((line) => line.value), ['Alcohol', '16']);
+}, 'one history, one age per substance, earlier records remain readable');
+check(() => {
+  for (const score of ['', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', 7]) {
+    const a = { willingnessToChange: score, consideringIntervention: 'yes', familyMembersParticipating: [{ name: 'Test' }],
+      familyReadyIntervention: 'mostly', familyEnabling: 'some', enablingDetails: 'example', immediateSafetyConcerns: 'example' };
+    const skip = Number(score) >= 7;
+    const route = schema.assessmentSteps(a);
+    assert.deepEqual(route.slice(8), skip ? [9, 11, 12] : [9, 10, 11, 12]);
+    const submitted = schema.pruneHidden(a);
+    for (const id of ['consideringIntervention', 'familyMembersParticipating', 'familyReadyIntervention', 'familyEnabling', 'enablingDetails']) {
+      assert.equal(id in submitted, !skip, id + ' at ' + score);
+    }
+    assert.equal(submitted.immediateSafetyConcerns, 'example');
+    for (const consideringIntervention of ['no', '', undefined]) {
+      const no = schema.pruneHidden({ ...a, consideringIntervention });
+      assert.equal(no.familyMembersParticipating, undefined);
+      assert.equal(no.familyReadyIntervention, undefined);
+    }
+  }
+}, 'skip the intervention page only at 7–10, discard hidden details, keep safety answers');
+check(() => {
+  const a = { whatMotivatesIndividual: 'Family and money', treatmentPreferences: 'Near home, quiet room' };
+  for (const f of SECTIONS[11].fields.filter((f) => f.kind === 'checksWithOther')) {
+    assert.deepEqual(schema.readChecks(f.options, a[f.id]), { checked: [], other: a[f.id] });
+    const checked = f.options.slice(0, 2);
+    for (const other of ['', 'Art, music', 'Line 1\nLine 2', f.options[0]]) {
+      assert.deepEqual(schema.readChecks(f.options, schema.writeChecks(checked, other)), { checked, other });
+      assert.deepEqual(schema.readChecks(f.options, schema.writeChecks([], other)), { checked: [], other });
+    }
+  }
+  assert.equal(schema.sectionAnswerLines(SECTIONS[11], a).length, 2);
+}, 'checkbox choices and Other survive save, resume and old free text');
 check(() => {
   const dsm = SECTIONS.find((section) => section.id === 'dsm').fields[0];
   assert.equal(dsm.criteria.length, 11);
@@ -198,7 +243,7 @@ const row = {
     contactName: 'Lena Ortiz', contactEmail: 'lena@example.com', contactPhone: '503-555-0166', contactRelationship: 'parent',
     fullName: 'Marco Ortiz', dateOfBirth: '2002-04-01', insurancePolicyNumber: 'XYZ123456789', age: '24',
     primarySubstances: 'Fentanyl', seizureHistory: 'yes', suicideIdeation: 'yes', acknowledgesProblem: 'full-denial',
-    familyMembersParticipating: [{ name: 'Rosa Ortiz', relationship: 'Aunt', willingToParticipate: true }],
+    familyMembersParticipating: [{ name: 'Rosa Ortiz', phone: '5035550109', email: 'rosa@example.com', relationship: 'Aunt', willingToParticipate: true }],
     treatmentHistory: [{ programName: 'Cedar House', programType: 'detox' }], priorTreatment: 'yes',
     dsmBehaviors: { tolerance: true, withdrawal: true, cravings: true, time_spent: true, larger_amounts: true, desire_cut_down: true },
   },
@@ -259,7 +304,7 @@ check(() => {
 }, 'the family\'s answers under each level-of-care area');
 check(() => {
   const facts = JSON.stringify(app.levelOfCareFacts(row.answers));
-  for (const secret of ['Lena Ortiz', 'lena@example.com', '503-555-0166', 'Marco Ortiz', '2002-04-01', 'XYZ123456789', 'Rosa Ortiz', 'Cedar House']) {
+  for (const secret of ['Lena Ortiz', 'lena@example.com', '503-555-0166', 'Marco Ortiz', '2002-04-01', 'XYZ123456789', 'Rosa Ortiz', '5035550109', 'rosa@example.com', 'Cedar House']) {
     assert.ok(!facts.includes(secret), `${secret} is not sent`);
   }
   assert.match(facts, /Primary Substance\(s\) of Concern: Fentanyl/);

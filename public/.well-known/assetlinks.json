@@ -1,0 +1,10 @@
+[{
+  "relation": ["delegate_permission/common.handle_all_urls"],
+  "target": {
+    "namespace": "android_app",
+    "package_name": "com.mattbrown.referralfit",
+    "sha256_cert_fingerprints": [
+      "DB:DC:E5:56:F2:48:DF:C6:E6:C0:07:4E:D3:AB:64:1D:2E:DE:B3:70:97:63:44:4A:41:1E:99:DA:23:D4:31:5B"
+    ]
+  }
+}]

@@ -1,4 +1,5 @@
 // Manual draft transfer and separately authorized progress counts. Case details stay local.
+import { createHmac } from 'node:crypto';
 import { mailbox } from './mailbox.ts';
 import { providerFor } from './provider.ts';
 import { progress } from './progress.ts';
@@ -43,6 +44,8 @@ Deno.serve(async (req) => {
       const status = await mailbox(user.data.user, secret, input.mailbox, input.verificationCode);
       return Response.json({ status }, { headers });
     }
+    if (input?.group !== undefined && (input.group !== true || input.invite !== undefined ||
+        input.progress !== undefined || input.stage !== undefined || input.code !== undefined)) return reply(400);
     if (input?.invite !== undefined && input?.progress !== undefined) return reply(400);
     if (input?.progress !== 'stop' && (await mailbox(user.data.user, secret, 'status', null)) !== 'verified')
       return reply(403);
@@ -53,7 +56,10 @@ Deno.serve(async (req) => {
       return Response.json(data, { headers });
     }
     const topics = checkedTopics(input?.topics);
-    const invite = input?.invite === true;
+    const group = input?.group === true;
+    const invite = input?.invite === true || group;
+    const early = group && input.assessmentId === undefined;
+    if (group && (!topics.length || (early && (topics.length !== 1 || topics[0] !== 'preparation')))) return reply(400);
     const stage = input?.stage;
     if (
       (!invite &&
@@ -63,17 +69,16 @@ Deno.serve(async (req) => {
       input?.authorized !== true ||
       typeof input.caseId !== 'string' ||
       !uuid.test(input.caseId) ||
-      typeof input.assessmentId !== 'string' ||
-      !uuid.test(input.assessmentId)
+      (!early && (typeof input.assessmentId !== 'string' || !uuid.test(input.assessmentId)))
     )
       return reply(400);
     const [record, latest] = await Promise.all([
       client.from('cases').select('id,status').eq('id', input.caseId).eq('is_sample', false).maybeSingle(),
-      client
+      early ? Promise.resolve(null) : client
         .from('family_assessments')
         .select('id,status')
         .eq('case_id', input.caseId)
-        .order('created_at', { ascending: false })
+        .order('created_at', { ascending: false }).order('id', { ascending: false })
         .limit(1)
         .maybeSingle(),
     ]);
@@ -81,9 +86,7 @@ Deno.serve(async (req) => {
       record.error ||
       !record.data ||
       ['closed', 'lost'].includes(record.data.status) ||
-      latest.error ||
-      latest.data?.status !== 'submitted' ||
-      latest.data.id !== input.assessmentId
+      (!early && (!latest || latest.error || latest.data?.status !== 'submitted' || latest.data.id !== input.assessmentId))
     )
       return reply(403);
     if (invite) {
@@ -95,10 +98,18 @@ Deno.serve(async (req) => {
         redirect: 'error',
         signal: AbortSignal.timeout(12000),
         headers: { 'Content-Type': 'application/json', 'x-starter-secret': secret },
-        body: JSON.stringify({ version: 5, nonce, practice, ...provider(nonce) }),
+        body: JSON.stringify(group ? {
+          version: 6, nonce, practice, ...provider(nonce), topics,
+          tag: createHmac('sha256', secret).update('group/' + user.data.user.id + '/' + input.caseId.toLowerCase()).digest('hex'),
+        } : { version: 5, nonce, practice, ...provider(nonce) }),
       });
       if (!result.ok) return reply(result.status === 403 ? 403 : 503);
-      const { code } = await result.json();
+      const { code, reference, expires, unchanged } = await result.json();
+      if (group) {
+        if (!/^[A-F0-9]{8}$/.test(reference) || !Number.isFinite(Date.parse(expires)) ||
+          (code !== null && !/^[A-Z0-9]{8}$/.test(code))) return reply(503);
+        return Response.json({ code, reference, expires, unchanged: unchanged === true }, { headers });
+      }
       if (typeof code !== 'string' || !/^[A-Z0-9]{8}$/.test(code)) return reply(503);
       return Response.json({ code }, { headers });
     }

@@ -1,3 +1,4 @@
+import { FamilyStarter } from '../components/FamilyStarter';
 import { CaseNextActions } from '../components/CaseNextActions';
 import { ProgramUpdates } from '../../lib/planner/kipu';
 import { Documentation } from '../../lib/planner/documentation';
@@ -392,6 +393,9 @@ export function CaseDetailModal({ app }: { app: AppModel }) {
                 <AppIcon name="chevron-forward" size={16} color={COLORS.gray} />
               </View>
             </TouchableOpacity>
+
+            {!sampleCase && !['closed','lost'].includes(record.status) &&
+              <FamilyStarter key={'starter:' + activeUserId + ':' + record.id} caseId={record.id} />}
 
             {/* Benefits: the family's plan and the VOB requests */}
             {(() => {
