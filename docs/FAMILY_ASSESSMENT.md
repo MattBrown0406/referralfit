@@ -40,7 +40,10 @@ questions, options and stored values follow the FI form, with these changes:
 ## The family's page (portal `/f#<token>`)
 
 - **The link:** 256 random bits in the URL fragment (never in a server log),
-  stored only as a sha256. The ten newest links of an assessment work; a
+  stored only as a sha256. Up to 50 links can open the same assessment. A text link
+  requires no email and does not verify a phone number. Anyone with an active
+  link can resume the same draft. Stop all links before correcting a misdirected
+  text. After submission the link shows confirmation only. An open assessment’s
   link stops when the assessment is stopped, deleted, or after 30 days
   (each new link gives 30 more days). A corrected email address, or sending
   an expired assessment again, retires the older links (a mistyped address
