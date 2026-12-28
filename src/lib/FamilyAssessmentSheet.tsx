@@ -713,7 +713,7 @@ function InterventionContacts({ assessment, onImported }: { assessment: FamilyAs
   return (
     <View style={styles.card}>
       <Text style={styles.cardTitle}>Intervention participants</Text>
-      <Text style={styles.body}>Copy names, relationships, phone numbers and emails into this case. Nobody will be contacted. Existing contacts stay unchanged.</Text>
+      <Text style={styles.body}>Copy names, relationships, phone numbers and emails into this case. Nobody will be contacted. Existing contacts stay unchanged. On an empty case the first valid participant becomes the primary contact.</Text>
       <TouchableOpacity accessibilityRole="button" disabled={saving} style={styles.secondaryButton} onPress={() => void add()}>
         <Text style={styles.secondaryButtonText}>{saving ? 'Adding participants…' : 'Add participants to case'}</Text>
       </TouchableOpacity>

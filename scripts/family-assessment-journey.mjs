@@ -58,6 +58,8 @@ export async function assessmentJourney({ practice, browser, start, api, key, ap
       await field('familyMembersParticipating-0-phone').fill('2025550125');
       await field('familyMembersParticipating-0-email').fill('parent@example.test');
       await field('familyMembersParticipating-0-relationship').fill('Mother');
+      await participants.click();
+      await field('familyMembersParticipating-1-name').fill('Test Sibling');
       await next();
     }
     const history = page.getByRole('heading', { name: 'Family Addiction & Mental Health History' });
@@ -94,11 +96,14 @@ export async function assessmentJourney({ practice, browser, start, api, key, ap
     assert.equal(row.answers.treatmentPreferences, 'Family program\nOther: Accessible rooms');
     if (!skip) {
       const importContacts = () => practice.rpc('import_intervention_contacts', {p_case: caseId, p_assessment: row.id}).throwOnError();
-      assert.deepEqual((await importContacts()).data, {added: 1, skipped: 0});
-      assert.deepEqual((await importContacts()).data, {added: 0, skipped: 1});
+      assert.deepEqual((await importContacts()).data, {added: 2, skipped: 0});
+      assert.deepEqual((await importContacts()).data, {added: 0, skipped: 2});
       const {data: contact} = await practice.from('case_contacts').select('name,relationship,email,phone,is_primary,note')
         .eq('case_id',caseId).eq('email','parent@example.test').single().throwOnError();
-      assert.deepEqual(contact, {name:'Test Parent',relationship:'Mother',phone:'2025550125',email:'parent@example.test',is_primary:false,note:''});
+      assert.deepEqual(contact, {name:'Test Parent',relationship:'Mother',phone:'2025550125',email:'parent@example.test',is_primary:true,note:''});
+      const {data: sibling} = await practice.from('case_contacts').select('is_primary').eq('case_id',caseId)
+        .eq('name','Test Sibling').single().throwOnError();
+      assert.equal(sibling.is_primary,false);
       const wrong = await practice.rpc('import_intervention_contacts',{p_case:randomUUID(),p_assessment:row.id});
       assert.ok(wrong.error);
     }

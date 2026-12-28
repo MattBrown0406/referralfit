@@ -363,4 +363,4 @@ it if different. Verify the domain on an installed Play test build.
 
 Open FamilyBridge handoff on a nonsample open case to start before assessment, admission or discharge. After a returned assessment, the same option in the latest assessment offers additional topics. Verify the mailbox, confirm permission and choose Create or find FamilyBridge group. Only the provider can see this private group in the FamilyBridge Inbox. Match the reference in the connected family’s Tasks. The family controls connection and plan access. An invitation never grants access by itself.
 
-Add participants to case imports the latest returned list once per new contact. A repeated name, normalized phone or email is skipped for manual review. Optional phones and emails remain out of AI and FamilyBridge requests. No participant is contacted or marked primary.
+Add participants to case imports the latest returned list once per new contact. A repeated name, normalized phone or email is skipped for manual review. Optional phones and emails remain out of AI and FamilyBridge requests. Nobody is contacted. The first valid import becomes primary only on an empty case.

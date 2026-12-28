@@ -1,9 +1,10 @@
--- One professional action. No invitations, primary contact changes or clinical notes.
+-- One professional action. No invitations, replacement of an existing primary contact or clinical notes.
 create function public.import_intervention_contacts(p_case uuid,p_assessment uuid)
 returns jsonb language plpgsql security invoker set search_path='' as $$
 declare
   org uuid:=public.current_org_id(); a public.family_assessments; item jsonb;
   person text; relation text; address text; tel text; digits text;
+  needs_primary boolean;
   added int:=0; skipped int:=0;
 begin
   perform 1 from public.cases where id=p_case and org_id=org and auth.uid() is not null
@@ -15,6 +16,8 @@ begin
      or jsonb_typeof(a.answers->'familyMembersParticipating') is distinct from 'array' then
     raise exception 'Assessment unavailable' using errcode='42501';
   end if;
+  -- Same rule as adding a contact manually. The case lock serializes imports.
+  needs_primary:=not exists(select from public.case_contacts where case_id=p_case and org_id=org);
   for item in select value from jsonb_array_elements(a.answers->'familyMembersParticipating') loop
     person:=regexp_replace(btrim(item->>'name'),'[[:space:]]+',' ','g');
     relation:=btrim(coalesce(item->>'relationship',''));
@@ -33,7 +36,8 @@ begin
       skipped:=skipped+1;
     else
       insert into public.case_contacts(org_id,owner_id,case_id,name,relationship,phone,email,is_primary)
-        values(org,auth.uid(),p_case,btrim(person),relation,tel,address,false);
+        values(org,auth.uid(),p_case,btrim(person),relation,tel,address,needs_primary);
+      needs_primary:=false;
       added:=added+1;
     end if;
   end loop;
