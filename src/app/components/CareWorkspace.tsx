@@ -103,7 +103,8 @@ function Participants({ caseId, plan, refresh }: { caseId: string; plan: PlanSta
     [consent, confirm] = useState(false),
     [code, ticket] = useState('');
   const lock = useRef(false);
-  const current = plan.invitations?.find((i) => i.contact === id);
+  const [invitations, updateInvitations] = useState(plan.invitations ?? []);
+  const current = invitations.find((i) => i.contact === id);
   const selected = list?.find((c) => c.id === id);
   async function run(action: string) {
     if (lock.current) return;
@@ -129,9 +130,20 @@ function Participants({ caseId, plan, refresh }: { caseId: string; plan: PlanSta
         } else await Share.share({ message });
         say('Confirm below only after you send the link to the intended person.');
       } else {
-        const data = await send(caseId, action, { contact: id, job, code });
+        const data = await send(caseId, action, { contact: id, job, revision: current?.revision });
         if (action === 'invite') {
           if (!/^[A-F0-9]{12}$/.test(data.code)) throw Error();
+          if (!data.revision) throw Error();
+          updateInvitations([
+            ...invitations.filter((i) => i.contact !== id),
+            {
+              contact: id,
+              job,
+              revision: data.revision,
+              state: 'prepared',
+              expires: new Date(Date.now() + 7 * 86400000).toISOString(),
+            },
+          ]);
           ticket(data.code);
           confirm(false);
         } else {
@@ -176,7 +188,7 @@ function Participants({ caseId, plan, refresh }: { caseId: string; plan: PlanSta
             <Text style={s.body}>No contacts yet. Add or import participants in the case file.</Text>
           )}
           {list.map((c) => {
-            const state = plan.invitations?.find((i) => i.contact === c.id);
+            const state = invitations.find((i) => i.contact === c.id);
             return (
               <Button
                 key={c.id}
@@ -208,6 +220,15 @@ function Participants({ caseId, plan, refresh }: { caseId: string; plan: PlanSta
                 </>
               ) : (
                 <>
+                  {current?.state === 'prepared' && (
+                    <>
+                      <Text style={s.note}>
+                        If you already shared the current link with {selected.name}, confirm it here. Replacing it
+                        makes the previous link unusable.
+                      </Text>
+                      <Button title="I sent this invitation" disabled={busy} run={() => void run('sent')} />
+                    </>
+                  )}
                   <Text style={s.bold}>Choose a support role</Text>
                   <View style={s.row}>
                     {(Object.keys(jobs) as (keyof typeof jobs)[]).map((k) => (

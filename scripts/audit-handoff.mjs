@@ -43,6 +43,18 @@ create table org_staff(name text,role text,id uuid primary key, org_id uuid, use
     create function public.is_family_approver(fid uuid) returns boolean language sql as $$ select exists(select from public.family_members where family_id=fid and status='active' and user_id=auth.uid() and role='parent') $$;
     create function public.assert_code_tries() returns void language plpgsql as $$ begin return;end $$;
   `);
+  await db.exec("create function public.my_member_id(fid uuid) returns uuid language sql stable as $$ select id from public.family_members where family_id=fid and user_id=auth.uid() and status='active' limit 1 $$;");
+  // Exercise the same approval and sharing actions as the phone in the embedded database.
+  for (const [file, action] of [
+    ['20261012000000_third_audit.sql', 'approve_member'],
+    ['20261102000000_year_end_audit.sql', 'set_link_ai'],
+  ]) {
+    const source = fs.readFileSync('FamilyBridge/supabase/migrations/' + file, 'utf8');
+    const start = source.indexOf('create or replace function public.' + action + '(');
+    const end = source.indexOf('end $$;', start);
+    assert.ok(start >= 0 && end > start);
+    await db.exec(source.slice(start, end + 'end $$;'.length));
+  }
   const joinSource=fs.readFileSync('FamilyBridge/supabase/migrations/20261202000000_invite_pro_hardening.sql','utf8');
   await db.exec(joinSource.slice(joinSource.indexOf('create or replace function public.join_family('),joinSource.indexOf('create or replace function public.join_org(')));
   await db.exec(fs.readFileSync('FamilyBridge/supabase/migrations/20270101070000_family_care.sql','utf8'));
@@ -929,12 +941,15 @@ insert into org_staff(id,org_id,user_id) values('${staff}','${org}','${u}');`);
   assert.ok((await db.query("select rf_member_plan($1,'allow',$2) r",[id,linked])).rows[0].r.ok);
   const ticket=await providerCall('invite',{contact:contactId,job:'transport'});
   assert.ok(!JSON.stringify(payloads.at(-1)).includes(contactId));
-  assert.ok((await providerCall('sent',{contact:contactId,code:ticket.code})).ok);
+  const pendingTicket=(await providerCall('status')).invitations[0];
+  assert.equal(pendingTicket.revision,ticket.revision);
+  assert.ok(!JSON.stringify(pendingTicket).includes(ticket.code));
+  assert.ok((await providerCall('sent',{contact:contactId,revision:pendingTicket.revision})).ok);
   const state=await providerCall('status');
   assert.equal(state.invitations[0].contact,contactId);
   assert.equal(state.invitations[0].state,'sent');
   assert.equal(state.invitations[0].slot,undefined);
-  assert.ok((await providerCall('cancel',{contact:contactId})).ok);
+  assert.ok((await providerCall('cancel',{contact:contactId,revision:ticket.revision})).ok);
   const reflection={consent:true,alias:'Contributor',need:'support',obstacle:'pressure',strength:'asking',help:'written',confidence:2};
   assert.ok((await db.query("select rf_member_plan($1,'checkin',$2,$3) r",[id,linked,JSON.stringify(reflection)])).rows[0].r.ok);
   const fresh=await providerCall('report');

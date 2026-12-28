@@ -87,6 +87,7 @@ export type PlanStatus = {
   waiting?: number;
   invitations?: {
     contact: string;
+    revision: string;
     job: keyof typeof jobs;
     state: 'prepared' | 'sent' | 'joined' | 'approval' | 'expired';
     expires: string;

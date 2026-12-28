@@ -51,9 +51,9 @@ export async function care(
           return 400;
         payload.job = input.job;
       }
-      if (action === 'sent') {
-        if (typeof input.code !== 'string' || !/^[A-F0-9]{12}$/.test(input.code)) return 400;
-        payload.code = input.code;
+      if (action !== 'invite' || input.revision != null) {
+        if (typeof input.revision !== 'string' || !uuid.test(input.revision)) return 400;
+        payload.revision = input.revision;
       }
     }
   }
@@ -136,9 +136,18 @@ export async function care(
     return 403;
   if (action === 'status' && data.invitations) {
     data.invitations = data.invitations.flatMap(
-      (i: { slot: string; job: string; state: string; expires: string; sent?: string }) =>
+      (i: { slot: string; revision: string; job: string; state: string; expires: string; sent?: string }) =>
         contacts.has(i.slot)
-          ? [{ contact: contacts.get(i.slot), job: i.job, state: i.state, expires: i.expires, sent: i.sent }]
+          ? [
+              {
+                contact: contacts.get(i.slot),
+                revision: i.revision,
+                job: i.job,
+                state: i.state,
+                expires: i.expires,
+                sent: i.sent,
+              },
+            ]
           : [],
     );
   }
