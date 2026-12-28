@@ -582,6 +582,8 @@ export const SECTIONS: Section[] = [
         fields: [
           { id: 'name', kind: 'text', label: 'Name' },
           { id: 'relationship', kind: 'text', label: 'Relationship' },
+          { id: 'phone', kind: 'phone', label: 'Phone (optional)' },
+          { id: 'email', kind: 'email', label: 'Email (optional)' },
           { id: 'willingToParticipate', kind: 'yesno', label: 'Willing' }, // checkbox -> boolean
           { id: 'hasLeverage', kind: 'yesno', label: 'Has Leverage' }, // checkbox -> boolean
           { id: 'leverageDetails', kind: 'text', label: 'Leverage Details', help: 'e.g., finances, housing' },

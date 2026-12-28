@@ -235,7 +235,7 @@ export const IDENTIFYING_FIELDS = new Set([
   'insuranceProvider', 'insurancePolicyNumber', 'insuranceGroupNumber', 'insurancePhone', 'stateMedicaid', 'budgetForTreatment',
 ]);
 // Names inside list rows.
-const IDENTIFYING_ROW_FIELDS = new Set(['name', 'programName']);
+const IDENTIFYING_ROW_FIELDS = new Set(['name', 'programName', 'phone', 'email']);
 
 /** The answers for an AI suggestion: every answered section, without who anyone is. */
 export function levelOfCareFacts(answers: Answers): { section: string; lines: string[] }[] {

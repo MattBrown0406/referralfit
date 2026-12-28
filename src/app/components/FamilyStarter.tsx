@@ -18,7 +18,8 @@ import { COLORS } from '../theme';
 
 type Props = { hasKey: boolean; assessment: FamilyAssessment; userId: string };
 
-export function FamilyStarter(props: Props) {
+export function FamilyStarter(props: Props | { caseId: string }) {
+  const assessment = 'assessment' in props ? props.assessment : undefined;
   const [open, toggle] = useState(false);
   const [verified, setVerified] = useState(false);
   return (
@@ -36,14 +37,14 @@ export function FamilyStarter(props: Props) {
       </TouchableOpacity>
       {open && (
         <Text style={s.body}>
-          Use your own active FamilyBridge Provider account with the same verified email in both apps. Your first
-          successful transfer or progress connection links these accounts. You can unlink them in FamilyBridge Tasks.
+          You can start before the intervention. Use your active FamilyBridge Provider account with the same verified
+          email in both apps. Starting a group links the accounts. You can unlink them in FamilyBridge Tasks.
         </Text>
       )}
       {open && !verified && <VerifyMailbox onVerified={() => setVerified(true)} />}
-      {open && verified && <FamilyInvite assessment={props.assessment} />}
-      {open && <Draft {...props} verified={verified} />}
-      {open && <Progress key={String(verified)} caseId={props.assessment.caseId} verified={verified} />}
+      {open && verified && <FamilyInvite caseId={'caseId' in props ? props.caseId : props.assessment.caseId} assessment={assessment} />}
+      {open && 'assessment' in props && <Draft {...props} verified={verified} />}
+      {open && assessment && <Progress key={String(verified)} caseId={assessment.caseId} verified={verified} />}
     </View>
   );
 }
@@ -150,7 +151,10 @@ function VerifyMailbox({ onVerified }: { onVerified: () => void }) {
   );
 }
 
-function FamilyInvite({ assessment }: Pick<Props, 'assessment'>) {
+function FamilyInvite({ caseId, assessment }: { caseId: string; assessment?: FamilyAssessment }) {
+  const [group, created] = useState('');
+  const [consent, authorize] = useState(false);
+  const [selected, choose] = useState<Topic[]>(['preparation']);
   const [code, setCode] = useState('');
   const [practice, enter] = useState('');
   const [message, say] = useState('');
@@ -158,7 +162,7 @@ function FamilyInvite({ assessment }: Pick<Props, 'assessment'>) {
   const pending = useRef(false);
   const link = code ? 'https://familybridgeapp.com/connect/' + code : '';
   async function prepare() {
-    if (pending.current) return;
+    if (pending.current || !consent || !selected.length) return;
     pending.current = true;
     wait(true);
     say('');
@@ -166,16 +170,21 @@ function FamilyInvite({ assessment }: Pick<Props, 'assessment'>) {
     try {
       const { data, error } = await supabase.functions.invoke('family-starter', {
         body: {
-          invite: true,
+          group: true,
+          topics: selected,
           authorized: true,
-          caseId: assessment.caseId,
-          assessmentId: assessment.id,
+          caseId,
+          assessmentId: assessment?.id,
           practice: practice || null,
         },
         timeout: 20000,
       });
-      if (error || typeof data?.code !== 'string' || !/^[A-Z0-9]{8}$/.test(data.code)) throw Error();
-      setCode(data.code);
+      if (error || !data?.reference || !/^[A-F0-9]{8}$/.test(data.reference)) throw Error();
+      created('Group ' + data.reference + ' is in your FamilyBridge Inbox until ' + new Date(data.expires).toLocaleDateString() +
+        '. ' + (data.unchanged ? 'Your earlier topics were kept. ' : '') +
+        'For a connected family open Tasks → Open ReferralFit draft. Match this reference before attaching.' +
+        (data.code ? '' : ' No new invitation is available at current practice capacity.'));
+      setCode(data.code || '');
     } catch {
       say(
         'Unable to verify one available practice. Check your active Provider plan, matching verified email and family capacity. If you use multiple practices, enter the family connect code.',
@@ -210,12 +219,27 @@ function FamilyInvite({ assessment }: Pick<Props, 'assessment'>) {
   }
   return (
     <View style={s.option}>
-      <Text style={s.bold}>Invite a new or existing family</Text>
+      <Text style={s.bold}>Start an intervention group</Text>
       <Text style={s.body}>
-        Get permission before inviting. The link contains only your practice code. The family signs in or creates a
-        family and approves the connection. Already connected? Skip to the draft below.
+        Prepare a private group for seven days. Only selected topic labels go to your FamilyBridge Provider inbox.
+        No names, assessment answers or contact details are sent. The family chooses whether to connect. Sharing an
+        invitation is a separate step.
       </Text>
-      {!code && !!message && (
+      {!group && <>
+        {assessment ? (Object.keys(templates) as Topic[]).map(topic => (
+          <TouchableOpacity key={topic} accessibilityRole="checkbox" accessibilityState={{ checked: selected.includes(topic) }}
+            disabled={busy} onPress={() => { authorize(false); choose(old => old.includes(topic) ? old.filter(t => t !== topic) : [...old, topic]); }}
+            style={s.button}>
+            <Text style={s.body}>{selected.includes(topic) ? '☑ ' : '☐ '}{templates[topic]}</Text>
+          </TouchableOpacity>
+        )) : <Text style={s.body}>Initial topic · Intervention preparation</Text>}
+        <TouchableOpacity accessibilityRole="checkbox" accessibilityState={{ checked: consent }} disabled={busy}
+          style={s.button} onPress={() => authorize(!consent)}>
+          <Text style={s.bold}>{consent ? '☑ ' : '☐ '}I have permission to prepare this group and share these topics with my FamilyBridge account.</Text>
+        </TouchableOpacity>
+      </>}
+      {!!group && <Text selectable style={s.bold}>{group}</Text>}
+      {!group && !!message && (
         <TextInput
           accessibilityLabel="Practice family connect code"
           editable={!busy}
@@ -223,7 +247,7 @@ function FamilyInvite({ assessment }: Pick<Props, 'assessment'>) {
           value={practice}
           maxLength={8}
           style={s.option}
-          onChangeText={(v) => enter(v.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
+          onChangeText={(v) => { authorize(false); enter(v.toUpperCase().replace(/[^A-Z0-9]/g, '')); }}
         />
       )}
       {code ? (
@@ -239,20 +263,21 @@ function FamilyInvite({ assessment }: Pick<Props, 'assessment'>) {
             onPress={() => {
               if (pending.current) return;
               setCode('');
+              created('');
+              authorize(false);
               say('');
               enter('');
             }}
           >
-            <Text>Clear invitation</Text>
+            <Text>Hide invitation</Text>
           </TouchableOpacity>
           <Text style={s.body}>
-            After the family connects, confirm this is the correct family in FamilyBridge Tasks. Create a transfer code
-            only if the family permits plan sharing.
+            This invitation includes only your practice code. You can discard the private group in FamilyBridge Inbox.
           </Text>
         </>
       ) : (
-        <TouchableOpacity accessibilityRole="button" style={s.button} disabled={busy} onPress={() => void prepare()}>
-          <Text style={s.bold}>{busy ? 'Checking provider…' : 'Prepare FamilyBridge invitation'}</Text>
+        !group && <TouchableOpacity accessibilityRole="button" style={s.button} disabled={busy || !consent || !selected.length} onPress={() => void prepare()}>
+          <Text style={s.bold}>{busy ? 'Checking provider…' : 'Create or find FamilyBridge group'}</Text>
         </TouchableOpacity>
       )}
       {!!message && <Text accessibilityRole="alert">{message}</Text>}

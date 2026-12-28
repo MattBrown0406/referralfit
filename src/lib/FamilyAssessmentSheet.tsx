@@ -79,6 +79,7 @@ const COLORS = {
 
 type Props = {
   initialId?: string;
+  onImported?: () => void;
   allowStarter?: boolean;
   caseId: string;
   userId: string;
@@ -104,7 +105,7 @@ type Props = {
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-export default function FamilyAssessmentSheet({ initialId, allowStarter, caseId, userId, recipient, onClose, onRateLevel, onMatch, planCarrier, rated, caseNames, carriers, benefitsBlock, onCardRead }: Props) {
+export default function FamilyAssessmentSheet({ onImported, initialId, allowStarter, caseId, userId, recipient, onClose, onRateLevel, onMatch, planCarrier, rated, caseNames, carriers, benefitsBlock, onCardRead }: Props) {
   const [practiceName, setPracticeName] = useState('Your practice');
   const [list, setList] = useState<FamilyAssessment[] | null>(null);
   const [loadError, setLoadError] = useState('');
@@ -535,6 +536,11 @@ export default function FamilyAssessmentSheet({ initialId, allowStarter, caseId,
                 </View>
               ) : null}
 
+              {allowStarter && onImported && !loadError && finished.id === newest?.id &&
+                Array.isArray(finished.answers.familyMembersParticipating) && finished.answers.familyMembersParticipating.length > 0 &&
+                finished.answers.consideringIntervention !== 'no' && (
+                  <InterventionContacts key={finished.id} assessment={finished} onImported={onImported} />
+                )}
               {!loadError && <ProgramSharing key={'program'+userId+finished.id} assessment={finished} />}
               {allowStarter && !loadError && finished.id === newest?.id && (
                 <FamilyStarter hasKey={hasKey} key={userId + finished.id} assessment={finished} userId={userId} />
@@ -682,3 +688,36 @@ const styles = StyleSheet.create({
   consent: { fontSize: 13, lineHeight: 19, color: COLORS.inkSoft },
   off: { opacity: 0.5 },
 });
+
+function InterventionContacts({ assessment, onImported }: { assessment: FamilyAssessment; onImported: () => void }) {
+  const [state, setState] = useState('');
+  const lock = useRef(false);
+  const saving = state === 'saving';
+  async function add() {
+    if (lock.current) return;
+    lock.current = true;
+    setState('saving');
+    try {
+      const { data, error } = await supabase.rpc('import_intervention_contacts', {
+        p_case: assessment.caseId, p_assessment: assessment.id,
+      });
+      if (error || typeof data?.added !== 'number') throw Error();
+      onImported();
+      setState(`Added ${data.added} to case contacts. ${data.skipped} skipped because of a possible duplicate, missing name or invalid details.`);
+    } catch {
+      setState('Could not confirm the import. Refresh this case and try again. Existing contacts will be preserved.');
+    } finally {
+      lock.current = false;
+    }
+  }
+  return (
+    <View style={styles.card}>
+      <Text style={styles.cardTitle}>Intervention participants</Text>
+      <Text style={styles.body}>Copy names, relationships, phone numbers and emails into this case. Nobody will be contacted. Existing contacts stay unchanged.</Text>
+      <TouchableOpacity accessibilityRole="button" disabled={saving} style={styles.secondaryButton} onPress={() => void add()}>
+        <Text style={styles.secondaryButtonText}>{saving ? 'Adding participants…' : 'Add participants to case'}</Text>
+      </TouchableOpacity>
+      {!!state && !saving && <Text accessibilityRole="alert" style={styles.body}>{state}</Text>}
+    </View>
+  );
+}

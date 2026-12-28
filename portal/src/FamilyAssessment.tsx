@@ -843,6 +843,7 @@ function FieldInput({ field, value, invalid, onChange, card, uploading, photoErr
                   <div key={sub.id} className="fa-field">
                     <label htmlFor={`${id}-${index}-${sub.id}`}>{sub.label}</label>
                     <input id={`${id}-${index}-${sub.id}`} value={asText(row[sub.id])} placeholder={'help' in sub ? sub.help : undefined}
+                      type={sub.kind === 'phone' ? 'tel' : sub.kind === 'email' ? 'email' : 'text'} autoComplete="off"
                       inputMode={sub.kind === 'number' ? 'numeric' : undefined}
                       onChange={(event) => update(index, sub.id, event.target.value.slice(0, 200))} />
                   </div>

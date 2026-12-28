@@ -55,6 +55,9 @@ export async function assessmentJourney({ practice, browser, start, api, key, ap
       assert.equal(await field('familyMembersParticipating-0-name').count(), 0);
       await participants.click();
       await field('familyMembersParticipating-0-name').fill('Test Parent');
+      await field('familyMembersParticipating-0-phone').fill('2025550125');
+      await field('familyMembersParticipating-0-email').fill('parent@example.test');
+      await field('familyMembersParticipating-0-relationship').fill('Mother');
       await next();
     }
     const history = page.getByRole('heading', { name: 'Family Addiction & Mental Health History' });
@@ -89,6 +92,16 @@ export async function assessmentJourney({ practice, browser, start, api, key, ap
     assert.equal(row.answers.familyMembersParticipating?.[0]?.name, skip ? undefined : 'Test Parent');
     assert.equal(row.answers.whatMotivatesIndividual, 'Family, Money\nOther: Music, art');
     assert.equal(row.answers.treatmentPreferences, 'Family program\nOther: Accessible rooms');
+    if (!skip) {
+      const importContacts = () => practice.rpc('import_intervention_contacts', {p_case: caseId, p_assessment: row.id}).throwOnError();
+      assert.deepEqual((await importContacts()).data, {added: 1, skipped: 0});
+      assert.deepEqual((await importContacts()).data, {added: 0, skipped: 1});
+      const {data: contact} = await practice.from('case_contacts').select('name,relationship,email,phone,is_primary,note')
+        .eq('case_id',caseId).eq('email','parent@example.test').single().throwOnError();
+      assert.deepEqual(contact, {name:'Test Parent',relationship:'Mother',phone:'2025550125',email:'parent@example.test',is_primary:false,note:''});
+      const wrong = await practice.rpc('import_intervention_contacts',{p_case:randomUUID(),p_assessment:row.id});
+      assert.ok(wrong.error);
+    }
     await page.reload();
     await page.getByRole('heading', { name: /already sent/i }).waitFor();
     assert.equal(await field('fullName').count(), 0);

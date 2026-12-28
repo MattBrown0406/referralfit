@@ -243,7 +243,7 @@ const row = {
     contactName: 'Lena Ortiz', contactEmail: 'lena@example.com', contactPhone: '503-555-0166', contactRelationship: 'parent',
     fullName: 'Marco Ortiz', dateOfBirth: '2002-04-01', insurancePolicyNumber: 'XYZ123456789', age: '24',
     primarySubstances: 'Fentanyl', seizureHistory: 'yes', suicideIdeation: 'yes', acknowledgesProblem: 'full-denial',
-    familyMembersParticipating: [{ name: 'Rosa Ortiz', relationship: 'Aunt', willingToParticipate: true }],
+    familyMembersParticipating: [{ name: 'Rosa Ortiz', phone: '5035550109', email: 'rosa@example.com', relationship: 'Aunt', willingToParticipate: true }],
     treatmentHistory: [{ programName: 'Cedar House', programType: 'detox' }], priorTreatment: 'yes',
     dsmBehaviors: { tolerance: true, withdrawal: true, cravings: true, time_spent: true, larger_amounts: true, desire_cut_down: true },
   },
@@ -304,7 +304,7 @@ check(() => {
 }, 'the family\'s answers under each level-of-care area');
 check(() => {
   const facts = JSON.stringify(app.levelOfCareFacts(row.answers));
-  for (const secret of ['Lena Ortiz', 'lena@example.com', '503-555-0166', 'Marco Ortiz', '2002-04-01', 'XYZ123456789', 'Rosa Ortiz', 'Cedar House']) {
+  for (const secret of ['Lena Ortiz', 'lena@example.com', '503-555-0166', 'Marco Ortiz', '2002-04-01', 'XYZ123456789', 'Rosa Ortiz', '5035550109', 'rosa@example.com', 'Cedar House']) {
     assert.ok(!facts.includes(secret), `${secret} is not sent`);
   }
   assert.match(facts, /Primary Substance\(s\) of Concern: Fentanyl/);
