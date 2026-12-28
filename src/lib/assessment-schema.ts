@@ -23,7 +23,7 @@
 // Pure: no React, no network. Plain TypeScript for both the portal (Vite)
 // and the app (React Native).
 
-export const ASSESSMENT_FORM_VERSION = '2026-11-08';
+export const ASSESSMENT_FORM_VERSION = '2026-12-27';
 
 export type ShowIf = { field: string; equals: string | string[] };
 
@@ -31,8 +31,9 @@ export type Field =
   | { id: string; kind: 'text' | 'textarea' | 'email' | 'phone' | 'date' | 'number'; label: string; help?: string; required?: boolean; showIf?: ShowIf }
   | { id: string; kind: 'choice'; label: string; options: string[]; values?: string[]; help?: string; required?: boolean; showIf?: ShowIf }
   | { id: string; kind: 'multi'; label: string; options: string[]; help?: string; showIf?: ShowIf }
+  | { id: string; kind: 'checksWithOther'; label: string; options: string[]; help?: string }
   | { id: string; kind: 'yesno'; label: string; help?: string; required?: boolean; showIf?: ShowIf }
-  | { id: string; kind: 'list'; label: string; itemLabel: string; fields: Field[]; help?: string; showIf?: ShowIf }
+  | { id: string; kind: 'list'; label: string; itemLabel: string; fields: Field[]; required?: boolean; help?: string; showIf?: ShowIf }
   | { id: string; kind: 'photo'; label: string; help?: string }
   | { id: string; kind: 'dsm'; label: string; criteria: { id: string; criterion: string; question: string; examples: string }[] }
   | { id: string; kind: 'signature'; label: string; help?: string; required?: boolean };
@@ -174,9 +175,9 @@ export const SECTIONS: Section[] = [
     id: 'substance_history', // progress bar: "Substance Use History"
     title: 'Comprehensive Substance Use History',
     fields: [
-      { id: 'primarySubstances', kind: 'textarea', label: 'Primary Substance(s) of Concern', help: 'List all substances of concern', required: true },
       {
-        id: 'substancesUsed', kind: 'list', label: 'Detailed Substance History', itemLabel: 'Substance', // button "Add Substance"; table, trash icon per row
+        id: 'substancesUsed', kind: 'list', label: 'Detailed Substance History', itemLabel: 'Substance', required: true,
+        help: 'Add each substance separately. Include the age they first used it if you know it.',
         fields: [
           { id: 'substance', kind: 'choice', label: 'Substance', options: [
             "Alcohol",
@@ -197,6 +198,7 @@ export const SECTIONS: Section[] = [
             "Ketamine",
             "Tobacco/Nicotine",
             "Gambling (behavioral)",
+            "Unknown",
             "Other",
           ] }, // select; stored value = text
           { id: 'ageFirstUsed', kind: 'number', label: 'Age Started' },
@@ -229,7 +231,6 @@ export const SECTIONS: Section[] = [
       { id: 'overdoseHistory', kind: 'yesno', label: 'History of Overdose?' },
       { id: 'naloxoneReversals', kind: 'number', label: '# of Narcan/Naloxone Reversals', showIf: { field: 'overdoseHistory', equals: 'yes' } },
       { id: 'overdoseDetails', kind: 'textarea', label: 'Overdose Details', help: 'Describe circumstances...', showIf: { field: 'overdoseHistory', equals: 'yes' } },
-      { id: 'ageFirstUsed', kind: 'number', label: 'Age of First Use' },
       {
         id: 'durationOfUse', kind: 'choice', label: 'Duration of Problematic Use', // select
         options: ['Less than 6 months', '6-12 months', '1-2 years', '2-5 years', '5-10 years', '10+ years'],
@@ -568,11 +569,13 @@ export const SECTIONS: Section[] = [
   {
     id: 'family_system', // progress bar: "Family System Dynamics"
     title: 'Family System Dynamics',
-    intro: 'Understanding family dynamics is critical for intervention planning',
+    intro: 'Tell us about your family and the support available to your loved one.',
     fields: [
+      { id: 'consideringIntervention', kind: 'yesno', label: 'Are you currently considering a DIY or Professional Intervention for your loved one?' },
       {
         // The form's state is `familyMembers`; it is submitted as family_members_participating (= types.ts familyMembersParticipating).
-        id: 'familyMembersParticipating', kind: 'list', label: 'Family Members Who May Participate in Intervention', itemLabel: 'Member', // button "Add Member"
+        id: 'familyMembersParticipating', kind: 'list', label: 'Family Members Who May Participate in Intervention', itemLabel: 'Member',
+        showIf: { field: 'consideringIntervention', equals: 'yes' },
         // types.ts FamilyMemberEntry also has age and relationshipWithLovedOne; the form never renders or stores them.
         // leverageDetails is always shown, even when hasLeverage is unchecked.
         fields: [
@@ -637,7 +640,7 @@ export const SECTIONS: Section[] = [
   // ─────────────────────────────────────────────────────────────── Section 12
   {
     id: 'consequences_planning', // progress bar: "Consequences & Planning"
-    title: 'Consequences & Intervention Planning',
+    title: 'Consequences & Treatment Preferences',
     fields: [
       // FI's types.ts files violenceHistory under the mental health area, but its form shows it here.
       { id: 'violenceHistory', kind: 'yesno', label: 'History of violence or aggression?' },
@@ -648,12 +651,19 @@ export const SECTIONS: Section[] = [
         values: ['severe', 'moderate', 'minimal'],
       },
       {
-        id: 'familyReadyIntervention', kind: 'choice', label: 'Is family ready for intervention?', // radio
+        id: 'familyReadyIntervention', kind: 'choice', label: 'Is family ready for intervention?',
+        showIf: { field: 'consideringIntervention', equals: 'yes' },
         options: ['Yes', 'Mostly ready', 'Unsure'],
         values: ['yes', 'mostly', 'unsure'],
       },
-      { id: 'whatMotivatesIndividual', kind: 'textarea', label: 'What motivates this person? What do they care about?', help: 'Children, career, relationships, health, hobbies, reputation...' },
-      { id: 'treatmentPreferences', kind: 'textarea', label: 'Treatment preferences or requirements', help: 'Gender-specific, faith-based, executive, etc.' },
+      {
+        id: 'whatMotivatesIndividual', kind: 'checksWithOther', label: 'What motivates this person? What do they care about?',
+        options: ['Family', 'Children', 'Relationships', 'Career', 'Money', 'Health', 'Hobbies', 'Reputation', 'Independence', 'Faith or spirituality'],
+      },
+      {
+        id: 'treatmentPreferences', kind: 'checksWithOther', label: 'Treatment preferences or requirements',
+        options: ['Gender-specific', 'Faith-based', 'Secular', 'Executive', 'Family program', 'Trauma-informed', 'Dual diagnosis', 'LGBTQ+ affirming', 'Close to home', 'Out of area', 'In-network insurance'],
+      },
       {
         // "crisis" triggers no on-screen message; on the server it marks the staff email HIGH PRIORITY (see top of file).
         id: 'urgencyLevel', kind: 'choice', label: 'Urgency Level', // select
@@ -674,8 +684,46 @@ function text(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
 }
 
+const familySection = SECTIONS.find((section) => section.id === 'family_system')!;
+const skipFamilySection = (answers: Answers) => ['7', '8', '9', '10'].includes(String(answers.willingnessToChange));
+
+// Save original page numbers so a draft resumes on the same topic even if the route changes.
+export function assessmentSteps(answers: Answers): number[] {
+  return SECTIONS.flatMap((section, index) => section === familySection && skipFamilySection(answers) ? [] : [index + 1]);
+}
+
+// These two answers remain strings for older drafts, programs, and treatment matching.
+// Preserve free text as a single Other value even when it contains commas.
+export function readChecks(options: string[], value: unknown): { checked: string[]; other: string } {
+  const raw = typeof value === 'string' ? value : '';
+  const [first, ...rest] = raw.split('\n');
+  const selected = first.split(', ');
+  if (first.startsWith('Other: ')) return { checked: [], other: raw.slice(7) };
+  if (!selected.every((v) => options.includes(v)) || (rest.length && !rest[0].startsWith('Other: '))) {
+    return { checked: [], other: raw };
+  }
+  return { checked: selected, other: rest.join('\n').slice(7) };
+}
+
+export function writeChecks(checked: string[], other: string): string {
+  return [checked.join(', '), other ? 'Other: ' + other : ''].filter(Boolean).join('\n');
+}
+
+function substanceProblem(answers: Answers): string {
+  const rows = Array.isArray(answers.substancesUsed) ? answers.substancesUsed : [];
+  if (!rows.length) return text(answers.primarySubstances) ? '' : 'Add at least one substance to continue.';
+  const incomplete = rows.findIndex((row) => !text(row?.substance));
+  return incomplete < 0 ? '' : `Choose a substance for entry ${incomplete + 1} or remove that entry.`;
+}
+
+function isMissing(field: Field, answers: Answers): boolean {
+  if (!('required' in field && field.required && fieldVisible(field, answers))) return false;
+  return field.id === 'substancesUsed' ? !!substanceProblem(answers) : !text(answers[field.id]);
+}
+
 /** A field is shown when it has no condition, or its condition's answer matches. */
 export function fieldVisible(field: Field, answers: Answers): boolean {
+  if ((field.id === 'familyReadyIntervention' || familySection.fields.includes(field)) && skipFamilySection(answers)) return false;
   const rule = 'showIf' in field ? field.showIf : undefined;
   if (!rule) return true;
   const value = text(answers[rule.field]);
@@ -685,8 +733,7 @@ export function fieldVisible(field: Field, answers: Answers): boolean {
 /** The visible required fields of a section that are still empty (labels, in order). */
 export function missingRequired(section: Section, answers: Answers): string[] {
   return section.fields
-    .filter((field) => 'required' in field && field.required && fieldVisible(field, answers))
-    .filter((field) => !text(answers[field.id]))
+    .filter((field) => isMissing(field, answers))
     .map((field) => field.label);
 }
 
@@ -694,7 +741,11 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** The field to put the cursor on when a section cannot move on, or null. */
 export function firstProblemField(section: Section, answers: Answers): string | null {
-  const missing = section.fields.find((field) => 'required' in field && field.required && fieldVisible(field, answers) && !text(answers[field.id]));
+  const missing = section.fields.find((field) => isMissing(field, answers));
+  if (missing?.id === 'substancesUsed') {
+    const rows = Array.isArray(answers.substancesUsed) ? answers.substancesUsed : [];
+    return rows.length ? `substancesUsed-${rows.findIndex((row) => !text(row?.substance))}-substance` : 'substancesUsed-add';
+  }
   if (missing) return missing.id;
   const email = section.fields.find((field) => field.kind === 'email' && text(answers[field.id]));
   return email && !EMAIL.test(text(answers[email.id])) ? email.id : null;
@@ -704,8 +755,20 @@ export function firstProblemField(section: Section, answers: Answers): string | 
  * The answers without those to questions now hidden (a detail typed before
  * its yes/no was changed to no), so nothing is kept that the family took back.
  */
+export function pruneIntervention(answers: Answers): Answers {
+  const out = { ...answers };
+  if (skipFamilySection(answers)) {
+    for (const field of familySection.fields) delete out[field.id];
+  }
+  if (out.consideringIntervention !== 'yes') {
+    delete out.familyMembersParticipating;
+    delete out.familyReadyIntervention;
+  }
+  return out;
+}
+
 export function pruneHidden(answers: Answers): Answers {
-  const out: Answers = { ...answers };
+  const out = pruneIntervention(answers);
   for (const section of SECTIONS) {
     for (const field of section.fields) {
       if (!fieldVisible(field, answers)) delete out[field.id];
@@ -716,6 +779,7 @@ export function pruneHidden(answers: Answers): Answers {
 
 /** What stops a section from moving on: a required answer, or an email that is not one. '' when it can. */
 export function sectionProblem(section: Section, answers: Answers): string {
+  if (section.id === 'substance_history') return substanceProblem(answers);
   const missing = missingRequired(section, answers);
   if (missing.length) return `Please answer: ${missing.join(', ')}.`;
   const email = section.fields.find((field) => field.kind === 'email' && text(answers[field.id]));
@@ -852,8 +916,18 @@ function valueWords(field: Field, value: unknown): string {
 
 /** A section's answers in words, skipping anything unanswered or hidden. */
 export function sectionAnswerLines(section: Section, answers: Answers): AnswerLine[] {
-  return section.fields
-    .filter((field) => fieldVisible(field, answers))
+  // Past assessments predate the intervention question and the structured-only intake.
+  const lines = section.fields
+    .filter((field) => {
+      const legacy = answers.consideringIntervention === undefined;
+      if (legacy && ['familyMembersParticipating', 'familyReadyIntervention'].includes(field.id)) return true;
+      return fieldVisible(field, legacy && section.id === 'family_system' ? { ...answers, willingnessToChange: '' } : answers);
+    })
     .map((field) => ({ label: field.label, value: valueWords(field, answers[field.id]) }))
     .filter((line) => line.value);
+  if (section.id === 'substance_history' && SECTIONS.includes(section)) {
+    if (text(answers.primarySubstances)) lines.unshift({ label: 'Primary Substance(s) of Concern', value: text(answers.primarySubstances) });
+    if (text(answers.ageFirstUsed)) lines.push({ label: 'Age of First Use', value: text(answers.ageFirstUsed) });
+  }
+  return lines;
 }
