@@ -1,16 +1,10 @@
 begin;
 alter table public.notification_preferences add column assessment_ready boolean not null default true;
-do $$
-declare kinds text[];
-begin
-  select array_agg(m[1]) into kinds from pg_constraint c,
-    lateral regexp_matches(pg_get_constraintdef(c.oid),'''([a-z_]+)''','g') m
-    where c.conrelid='public.notification_outbox'::regclass and c.conname='notification_outbox_kind_check';
-  if kinds is null then raise exception 'Unknown notification schema'; end if;
-  alter table public.notification_outbox drop constraint notification_outbox_kind_check;
-  execute format('alter table public.notification_outbox add constraint notification_outbox_kind_check check(kind=any(%L::text[]))',
-    array_append(kinds,'assessment_ready'));
-end $$;
+-- Keep all existing kinds, including the dynamically added discharge handoff.
+alter table public.notification_outbox drop constraint if exists notification_outbox_kind_check;
+alter table public.notification_outbox add constraint notification_outbox_kind_check
+  check (kind in ('new_lead','assigned_to_me','overdue_mine','directory_decision','directory_submission',
+    'bed_opened','placement_response','case_team_post','discharge_handoff','assessment_ready'));
 
 create table rf_exchange.assessment_reads (
   assessment uuid references public.family_assessments on delete cascade,
