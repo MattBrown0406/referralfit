@@ -2,7 +2,7 @@
   "expo": {
     "name": "ReferralFit",
     "slug": "referralfit",
-    "version": "1.9.0",
+    "version": "1.9.1",
     "orientation": "portrait",
     "icon": "./assets/icon-referralfit.png",
     "userInterfaceStyle": "light",
@@ -10,7 +10,7 @@
       "supportsTablet": true,
       "bundleIdentifier": "com.mattbrown.referralfit",
       "associatedDomains": ["applinks:app.referralfit.com"],
-      "buildNumber": "1",
+      "buildNumber": "2",
       "entitlements": {
         "aps-environment": "production"
       },
