@@ -339,3 +339,22 @@ its own repo). Worth a look at the App Store privacy answers too
 **Left out:** the group number and member services phone (Benefits has no
 field for them); comparing the card with the family's typed insurance
 answers; reading the card before the family finishes.
+
+### Practitioner email links
+
+Completed assessments and early safety alerts use the same HTTPS link on all devices.
+The fragment of `https://app.referralfit.com/open/assessment#<assessment UUID>`
+identifies the assessment. It provides no access. Normal sign-in and workspace
+permissions apply. Family invitations continue to use their private portal links.
+
+When releases resume, publish the web build first. Check that both files under
+`/.well-known/` on app.referralfit.com return 200 and JSON without redirects.
+Keep email click tracking off so the button goes directly to that domain.
+Install a newly signed iOS build with Associated Domains. Check Mail with the app
+closed and running, signed in and signed out, and repeat in a browser without
+the app. Confirm the right assessment opens and a different practice sees no data.
+Enable the updated email dispatcher after testing. Old messages keep their original URL.
+
+The Android association covers the directly installed EAS test APK. Before Play
+distribution compare the Play **app signing** SHA-256 with assetlinks.json and add
+it if different. Verify the domain on an installed Play test build.

@@ -251,6 +251,24 @@ Deno.test('the invite is from the practice via ReferralFit, and replies reach th
   assertEquals(body.reply_to, 'grace@okafor.example.test');
 });
 
+Deno.test('practitioner links locate an assessment without granting access or including the family token', () => {
+  const url = LINKS.appUrl + '/open/assessment#' + ASSESSMENT.assessment_id;
+  for (const kind of ['family_assessment_submitted', 'family_assessment_urgent'] as const) {
+    for (const urgent of [false, true]) {
+      const email = renderEmail(row(kind, { ...ASSESSMENT, urgent }), LINKS, NOW);
+      assertStringIncludes(email.html, 'href="' + url + '"');
+      assertStringIncludes(email.text, url);
+      assertEquals(email.text.includes(ASSESSMENT.link_token), false);
+      assertEquals(email.html.includes(ASSESSMENT.link_token), false);
+    }
+    for (const assessment_id of [null, 'invalid#token', ASSESSMENT.assessment_id + '?name=unsafe']) {
+      const fallback = renderEmail(row(kind, { assessment_id }), LINKS, NOW);
+      assertStringIncludes(fallback.html, 'href="' + LINKS.appUrl + '"');
+      assertEquals(fallback.text.includes('unsafe'), false);
+    }
+  }
+});
+
 Deno.test('a finished assessment: to the practitioner, no names or answers; urgent says so', () => {
   const plainEmail = renderEmail(row('family_assessment_submitted', { assessment_id: ASSESSMENT.assessment_id, urgent: false }), LINKS, NOW);
   assertEquals(plainEmail.subject, 'A family finished their assessment');

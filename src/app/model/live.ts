@@ -13,6 +13,7 @@ import {
 } from '../../data';
 import { BedOptions, knownPartnerState, partnerInSearchState, typesForPartner } from '../../lib/matching';
 import { describeError } from '../../lib/errors';
+import { useAssessmentAppLink } from '../../lib/assessment-app-link';
 import { overlayOpen } from '../../lib/overlay';
 import { caseIdForMatch } from '../../lib/case-hub';
 import { discardSharedFile, readSharedNote, sweepSharedCopies, useIncomingShare } from '../../lib/share-receiver';
@@ -79,6 +80,7 @@ export function useLiveData(
   const { sampleIdx, realPartners } = sampleState;
   const { openCaseById } = caseFile;
   const { refreshFromServer } = serverRefresh;
+  useAssessmentAppLink(session?.user?.id, authResolved && loaded && !passwordRecovery, setPendingNav);
   const notificationTapRef = useRef<(...args: Parameters<Parameters<typeof subscribeToNotificationResponses>[0]>) => void>(() => undefined);
   useEffect(() => {
     if (!matchFormState.familyAssessmentCaseId) matchFormState.setAssessmentNotice(null);

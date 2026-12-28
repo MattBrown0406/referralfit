@@ -201,7 +201,7 @@ try {
   console.log('Engagement and admission plan persisted through the practice UI.');
   console.log('Family submission committed one lead, one primary contact and one first call accessible from Today.');
   await app.close();
-  await assessmentJourney({ practice, browser, start, api: config.API_URL, key });
+  await assessmentJourney({ practice, browser, start, api: config.API_URL, key, appOrigin, email, password, viewport });
 } finally {
   await browser?.close();
   for (const server of servers) server.kill('SIGTERM');

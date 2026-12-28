@@ -135,6 +135,14 @@ function plain(value: unknown, max = 120): string {
   return text.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
 }
 
+// A record locator only. The fragment stays out of web requests. The app
+// checks practice access after sign-in and never receives the family's token.
+function assessmentUrl(links: Links, id: unknown): string {
+  return typeof id === 'string' && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)
+    ? `${links.appUrl}/open/assessment#${id}`
+    : links.appUrl;
+}
+
 function count(value: unknown): number {
   const number = typeof value === 'number' ? value : Number(value);
   return Number.isFinite(number) && number > 0 ? Math.floor(number) : 0;
@@ -366,7 +374,7 @@ function content(row: OutboxRow, links: Links, now: Date): Content {
         'A family is still filling out the assessment you sent, and an answer they saved suggests someone may be in danger. Open the case in ReferralFit and reach out today.',
         'If someone may be in danger, call 911. For a mental health crisis, the family can call or text 988.',
       ],
-      button: { label: 'Open ReferralFit', url: links.appUrl },
+      button: { label: 'Open ReferralFit', url: assessmentUrl(links, data.assessment_id) },
       why: 'You get this because you sent a family assessment in ReferralFit. Names and answers never appear in email.',
     };
   }
@@ -381,7 +389,7 @@ function content(row: OutboxRow, links: Links, now: Date): Content {
           'A family finished the assessment you sent, and some answers mention safety concerns. Open the case in ReferralFit and reach out today.',
           'If someone may be in danger, call 911. For a mental health crisis, the family can call or text 988.',
         ],
-        button: { label: 'Open ReferralFit', url: links.appUrl },
+        button: { label: 'Open ReferralFit', url: assessmentUrl(links, data.assessment_id) },
         why: 'You get this because you sent a family assessment in ReferralFit. Names and answers never appear in email.',
       }
       : {
@@ -389,7 +397,7 @@ function content(row: OutboxRow, links: Links, now: Date): Content {
         preheader: 'Open the case to read the answers.',
         heading: 'A family finished their assessment',
         paragraphs: ['A family finished the assessment you sent. Open the case in ReferralFit to read the answers and rate the level of care.'],
-        button: { label: 'Open ReferralFit', url: links.appUrl },
+        button: { label: 'Open ReferralFit', url: assessmentUrl(links, data.assessment_id) },
         why: 'You get this because you sent a family assessment in ReferralFit. Names and answers never appear in email.',
       };
   }

@@ -9,6 +9,7 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.mattbrown.referralfit",
+      "associatedDomains": ["applinks:app.referralfit.com"],
       "buildNumber": "1",
       "entitlements": {
         "aps-environment": "production"
@@ -19,6 +20,12 @@
     },
     "android": {
       "package": "com.mattbrown.referralfit",
+      "intentFilters": [{
+        "action": "VIEW",
+        "autoVerify": true,
+        "data": [{ "scheme": "https", "host": "app.referralfit.com", "path": "/open/assessment" }],
+        "category": ["BROWSABLE", "DEFAULT"]
+      }],
       "versionCode": 3,
       "blockedPermissions": [
         "android.permission.READ_CONTACTS",

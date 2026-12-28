@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 
-export async function assessmentJourney({ practice, browser, start, api, key }) {
+export async function assessmentJourney({ practice, browser, start, api, key, appOrigin, email, password, viewport }) {
   const origin = 'http://127.0.0.1:3330';
   await start('portal', 'node_modules/vite/bin/vite.js', ['--host', '127.0.0.1', '--port', '3330', '--strictPort'],
     { VITE_SUPABASE_URL: api, VITE_SUPABASE_PUBLISHABLE_KEY: key }, origin);
@@ -94,6 +94,30 @@ export async function assessmentJourney({ practice, browser, start, api, key }) 
     assert.equal(await field('fullName').count(), 0);
     assert.deepEqual(errors, []);
     await page.close();
+    if (skip) {
+      // The email URL should also work in a fresh browser without an app or a session.
+      const review = await browser.newPage({ viewport });
+      review.setDefaultTimeout(45_000);
+      review.on('pageerror', error => errors.push(error.message));
+      const opened = [];
+      review.on('request', request => {
+        if (request.url().endsWith('/rpc/open_assessment_notice')) opened.push(request.postDataJSON().p_assessment);
+      });
+      await review.goto(appOrigin + '/open/assessment#' + row.id);
+      await review.getByPlaceholder('you@yourpractice.com').fill(email);
+      assert.equal(review.url(), appOrigin + '/');
+      assert.deepEqual(opened, []);
+      await review.getByPlaceholder('Your password').fill(password);
+      await review.getByPlaceholder('Your password').press('Enter');
+      await review.getByRole('button', { name: 'I agree to the sharing rules', exact: true }).click();
+      await review.getByText('Got it', { exact: true }).click();
+      await review.getByRole('heading', { name: 'Family assessment', exact: true }).first().waitFor();
+      if (!opened.length) await review.waitForRequest(request => request.url().endsWith('/rpc/open_assessment_notice'));
+      assert.deepEqual([...new Set(opened)], [row.id]);
+      assert.deepEqual(errors, []);
+      await review.close();
+      console.log('Signed-out email link opened only the submitted assessment after practice sign-in.');
+    }
     console.log('Assessment link, conditional steps, consent, case receipt and closed link passed for willingness ' + score);
   }
 }
