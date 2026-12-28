@@ -40,6 +40,8 @@
 !/plugins/android-navigation-inset.js
 !/plugins/share-extension-name.js
 !/src/app/components/AppIcon.tsx
+!/src/app/components/AssessmentInbox.tsx
+!/src/app/components/PlacementComparison.tsx
 !/src/app/components/DropdownField.tsx
 !/src/app/components/EmptyState.tsx
 !/src/app/components/FormField.tsx
@@ -175,6 +177,7 @@
 !/src/lib/ai-assist-api.ts
 !/src/lib/app-lock.ts
 !/src/lib/assessment-app-link.ts
+!/src/lib/placement-comparison.ts
 !/src/lib/assessment-match.ts
 !/src/lib/assessment-schema.ts
 !/src/lib/audio-transcribe.ts

@@ -1,4 +1,19 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+
+// Metro sees the local tree. EAS only sees files allowed by .easignore.
+// Check tracked inputs in a checkout, leaving generated and local files alone.
+const root = new URL('../', import.meta.url);
+if (existsSync(new URL('.git', root))) {
+  const omitted = execFileSync('git', [
+    'ls-files', '--cached', '--ignored', '--exclude-from=.easignore', '--',
+    'src', 'modules', 'assets', 'plugins', 'patches', 'App.tsx', 'index.ts',
+    'app.json', 'package.json', 'package-lock.json', 'tsconfig.json',
+  ], { cwd: root, encoding: 'utf8' }).trim();
+  assert.equal(omitted, '', 'Restore missing mobile build files in .easignore: ' + omitted);
+}
+
 import { readFile } from 'node:fs/promises';
 
 const [packageJson, packageLock] = await Promise.all([
