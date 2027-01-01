@@ -631,9 +631,9 @@ export default function FamilyAssessment() {
 
       {step === 0 ? (
         <div className="card">
-          <h2 tabIndex={-1} ref={headingRef}>{openView.recipientName ? `Hello, ${openView.recipientName.split(' ')[0]}` : 'Welcome'}</h2>
-          <p className="help">{NOTES.intro(practice)}</p>
-          <p className="help">{NOTES.time} {NOTES.saving}</p>
+          <p className="fa-hello">{openView.recipientName ? `Hello, ${openView.recipientName.split(' ')[0]}` : 'Welcome'}</p>
+          <h2 className="fa-lead" tabIndex={-1} ref={headingRef}>{NOTES.intro(practice)}</h2>
+          <p className="help">{NOTES.time} {NOTES.saving} {NOTES.notDiagnosis}</p>
           <p className="help">{NOTES.privacy(practice)}{openView.expiresAt ? ` This link works until ${longDate(openView.expiresAt)}.` : ''}</p>
           <CrisisLine />
           <button type="button" onClick={() => goTo(resumeAt)}>

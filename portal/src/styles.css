@@ -238,6 +238,8 @@ table.track tbody th small { display: block; color: var(--gray); font-size: 12px
 .fa-brand { display: flex; align-items: center; gap: 14px; margin-bottom: 20px; }
 .fa-logo { height: 52px; width: auto; max-width: 180px; object-fit: contain; }
 .fa-practice { font-size: 20px; font-weight: 800; }
+.fa-hello { margin: 0 0 6px; color: var(--gray); font-size: 16px; font-weight: 600; }
+.fa .card h2.fa-lead { margin: 0 0 14px; font-size: 19px; line-height: 1.45; }
 .fa-sub, .fa-muted { color: var(--gray); font-size: 14px; }
 .fa .card h2:focus, .fa-done h2:focus { outline: none; }
 .fa-crisis { position: sticky; top: 0; z-index: 2; margin-bottom: 14px; padding: 12px 14px; border-radius: 10px; background: var(--coral); color: #fff; font-weight: 700; font-size: 15px; line-height: 1.45; }

@@ -245,7 +245,7 @@ SET LOCAL ROLE authenticated;
 SELECT is(
   (SELECT status || ':' || issuing_state || ':' || (org_id IS NULL)::text || ':' || (created_by = 'c1000000-0000-0000-0000-000000c7ed01')::text
      FROM public.save_program_credential('f1000000-0000-0000-0000-000000c7ed01', 'd1000000-0000-0000-0000-000000c7ed01', NULL,
-          'state_license', 'carf', 'ignored', ' LIC-100 ', 'or', DATE '2027-06-30', ' https://oha.example.gov/lookup?id=LIC-100 ', ' renewed ')),
+          'state_license', 'carf', 'ignored', ' LIC-100 ', 'or', DATE '2037-06-30', ' https://oha.example.gov/lookup?id=LIC-100 ', ' renewed ')),
   'pending:OR:true:true',
   'a center adds a license to its own listing: pending, normalized, no accreditor kept'
 );
@@ -316,7 +316,7 @@ SELECT lives_ok(
 );
 SELECT lives_ok(
   $$ SELECT public.save_program_credential('f1400000-0000-0000-0000-000000c7ed01', 'd1000000-0000-0000-0000-000000c7ed01', NULL,
-       'legitscript', NULL, '', 'LS-77', '', DATE '2027-01-31', 'https://www.legitscript.com/websites/?checker_keywords=juniper.example.org', '') $$,
+       'legitscript', NULL, '', 'LS-77', '', DATE '2037-01-31', 'https://www.legitscript.com/websites/?checker_keywords=juniper.example.org', '') $$,
   'a center adds its LegitScript certification'
 );
 SELECT throws_ok(
@@ -464,8 +464,8 @@ SELECT lives_ok(
 );
 SELECT is(
   ARRAY[public.listing_credentials_verified('d1000000-0000-0000-0000-000000c7ed01', DATE '2026-11-04'),
-        public.listing_credentials_verified('d1000000-0000-0000-0000-000000c7ed01', DATE '2027-01-31'),
-        public.listing_credentials_verified('d1000000-0000-0000-0000-000000c7ed01', DATE '2027-02-01'),
+        public.listing_credentials_verified('d1000000-0000-0000-0000-000000c7ed01', DATE '2037-01-31'),
+        public.listing_credentials_verified('d1000000-0000-0000-0000-000000c7ed01', DATE '2037-02-01'),
         public.listing_credentials_verified('d4000000-0000-0000-0000-000000c7ed01', DATE '2026-11-04')],
   ARRAY[true, true, false, false],
   'badge: a current verified license AND a current verified LegitScript (good through its last day); nothing on file is no badge'
@@ -477,7 +477,7 @@ SELECT set_config('request.jwt.claim.sub', 'c1000000-0000-0000-0000-000000c7ed01
 SET LOCAL ROLE authenticated;
 SELECT is(
   (SELECT status FROM public.save_program_credential('f1000000-0000-0000-0000-000000c7ed01', 'd1000000-0000-0000-0000-000000c7ed01', NULL,
-     'state_license', NULL, '', 'LIC-100', 'OR', DATE '2027-06-30', 'https://oha.example.gov/lookup?id=LIC-100', 'renewed')),
+     'state_license', NULL, '', 'LIC-100', 'OR', DATE '2037-06-30', 'https://oha.example.gov/lookup?id=LIC-100', 'renewed')),
   'verified',
   'saving the same values again changes nothing (a retry after a timeout is safe)'
 );
@@ -485,7 +485,7 @@ SELECT is(
   (SELECT status || ':' || (verified_by IS NULL)::text || ':' || (verified_at IS NULL)::text || ':' || coalesce(verification_note, 'not on the row')
           || ':' || (updated_by = 'c1000000-0000-0000-0000-000000c7ed01')::text
      FROM public.save_program_credential('f1000000-0000-0000-0000-000000c7ed01', 'd1000000-0000-0000-0000-000000c7ed01', NULL,
-          'state_license', NULL, '', 'LIC-100', 'OR', DATE '2028-06-30', 'https://oha.example.gov/lookup?id=LIC-100', 'renewed')),
+          'state_license', NULL, '', 'LIC-100', 'OR', DATE '2038-06-30', 'https://oha.example.gov/lookup?id=LIC-100', 'renewed')),
   'pending:true:true:not on the row:true',
   'a center''s change resets the verification to pending'
 );
@@ -497,7 +497,7 @@ SELECT is(
 );
 SELECT is(
   (SELECT status FROM public.save_program_credential('f1400000-0000-0000-0000-000000c7ed01', 'd1000000-0000-0000-0000-000000c7ed01', NULL,
-     'legitscript', NULL, '', 'LS-77', '', DATE '2027-01-31', 'https://www.legitscript.com/websites/?checker_keywords=juniper.example.org', 'note only')),
+     'legitscript', NULL, '', 'LS-77', '', DATE '2037-01-31', 'https://www.legitscript.com/websites/?checker_keywords=juniper.example.org', 'note only')),
   'pending',
   'even a note-only change goes back to ReferralFit'
 );
@@ -522,7 +522,7 @@ SELECT set_config('request.jwt.claim.sub', 'c1000000-0000-0000-0000-000000c7ed01
 SET LOCAL ROLE authenticated;
 SELECT lives_ok(
   $$ SELECT public.save_program_credential('f1600000-0000-0000-0000-000000c7ed01', 'd1000000-0000-0000-0000-000000c7ed01', NULL,
-       'accreditation', 'carf', '', 'CARF-1', '', DATE '2027-05-31', NULL, 'first try') $$,
+       'accreditation', 'carf', '', 'CARF-1', '', DATE '2037-05-31', NULL, 'first try') $$,
   'a center adds its CARF accreditation'
 );
 RESET ROLE;
@@ -546,7 +546,7 @@ SET LOCAL ROLE authenticated;
 SELECT is(
   (SELECT status || ':' || identifier || ':' || (verified_by = 'a1000000-0000-0000-0000-000000c7ed01')::text
      FROM public.save_program_credential('f1600000-0000-0000-0000-000000c7ed01', 'd1000000-0000-0000-0000-000000c7ed01', NULL,
-          'accreditation', 'carf', '', 'CARF-2', '', DATE '2027-05-31', NULL, 'corrected number')),
+          'accreditation', 'carf', '', 'CARF-2', '', DATE '2037-05-31', NULL, 'corrected number')),
   'rejected:CARF-2:true',
   'a center''s edit of a rejected credential is saved, but it stays rejected until ReferralFit reviews it again'
 );
@@ -555,19 +555,19 @@ SELECT is(
 -- way forward, and nothing changes.
 SELECT throws_ok(
   $$ SELECT public.save_program_credential('f1600000-0000-0000-0000-000000c7ed01', 'd1000000-0000-0000-0000-000000c7ed01', NULL,
-       'accreditation', 'joint_commission', '', 'CARF-2', '', DATE '2027-05-31', NULL, 'corrected number') $$,
+       'accreditation', 'joint_commission', '', 'CARF-2', '', DATE '2037-05-31', NULL, 'corrected number') $$,
   '22023', 'ReferralFit could not confirm this credential. Correct its number, date or link, or add a new credential.',
   'a rejected credential keeps its accreditor'
 );
 SELECT throws_ok(
   $$ SELECT public.save_program_credential('f1600000-0000-0000-0000-000000c7ed01', 'd1000000-0000-0000-0000-000000c7ed01', NULL,
-       'accreditation', 'other', 'State Recovery Board', 'CARF-2', '', DATE '2027-05-31', NULL, 'corrected number') $$,
+       'accreditation', 'other', 'State Recovery Board', 'CARF-2', '', DATE '2037-05-31', NULL, 'corrected number') $$,
   '22023', 'ReferralFit could not confirm this credential. Correct its number, date or link, or add a new credential.',
   'or another body''s name in its place'
 );
 SELECT throws_ok(
   $$ SELECT public.save_program_credential('f1600000-0000-0000-0000-000000c7ed01', 'd1000000-0000-0000-0000-000000c7ed01', NULL,
-       'state_license', NULL, '', 'CARF-2', 'OR', DATE '2027-05-31', NULL, 'corrected number') $$,
+       'state_license', NULL, '', 'CARF-2', 'OR', DATE '2037-05-31', NULL, 'corrected number') $$,
   '22023', 'ReferralFit could not confirm this credential. Correct its number, date or link, or add a new credential.',
   'and its kind'
 );
@@ -578,7 +578,7 @@ SELECT is(
 );
 SELECT lives_ok(
   $$ SELECT public.save_program_credential('f1700000-0000-0000-0000-000000c7ed01', 'd1000000-0000-0000-0000-000000c7ed01', NULL,
-       'state_license', NULL, '', 'OR-9001', 'OR', DATE '2027-05-31', NULL, '') $$,
+       'state_license', NULL, '', 'OR-9001', 'OR', DATE '2037-05-31', NULL, '') $$,
   'a center adds a state license'
 );
 RESET ROLE;
@@ -593,13 +593,13 @@ SELECT set_config('request.jwt.claim.sub', 'c1000000-0000-0000-0000-000000c7ed01
 SET LOCAL ROLE authenticated;
 SELECT throws_ok(
   $$ SELECT public.save_program_credential('f1700000-0000-0000-0000-000000c7ed01', 'd1000000-0000-0000-0000-000000c7ed01', NULL,
-       'state_license', NULL, '', 'OR-9001', 'WA', DATE '2027-05-31', NULL, '') $$,
+       'state_license', NULL, '', 'OR-9001', 'WA', DATE '2037-05-31', NULL, '') $$,
   '22023', 'ReferralFit could not confirm this credential. Correct its number, date or link, or add a new credential.',
   'a rejected license keeps its issuing state'
 );
 SELECT is(
   (SELECT status || ':' || identifier || ':' || coalesce(proof_url, '') FROM public.save_program_credential('f1700000-0000-0000-0000-000000c7ed01', 'd1000000-0000-0000-0000-000000c7ed01', NULL,
-     'state_license', NULL, '', 'OR-9002', 'OR', DATE '2028-05-31', 'https://oregon.example.gov/lookup/9002', '')),
+     'state_license', NULL, '', 'OR-9002', 'OR', DATE '2038-05-31', 'https://oregon.example.gov/lookup/9002', '')),
   'rejected:OR-9002:https://oregon.example.gov/lookup/9002',
   'its number, date and link can still be corrected (it stays rejected for ReferralFit to review)'
 );
@@ -625,7 +625,7 @@ SELECT is(
 );
 SELECT is(
   (SELECT status FROM public.save_program_credential('f1600000-0000-0000-0000-000000c7ed01', 'd1000000-0000-0000-0000-000000c7ed01', NULL,
-     'accreditation', 'carf', '', 'CARF-3', '', DATE '2027-05-31', NULL, 'corrected number')),
+     'accreditation', 'carf', '', 'CARF-3', '', DATE '2037-05-31', NULL, 'corrected number')),
   'pending',
   'an admin''s edit of a rejected credential resets it like any other'
 );
@@ -872,7 +872,7 @@ SELECT public.import_global_partner('d1000000-0000-0000-0000-000000c7ed01', 'e40
 INSERT INTO public.partners (id, owner_id, name, organization) VALUES
   ('e5000000-0000-0000-0000-000000c7ed01', 'b4000000-0000-0000-0000-000000c7ed01', 'Intake', 'Solo Private Program');
 SELECT public.save_program_credential('f4000000-0000-0000-0000-000000c7ed01', NULL, 'e4000000-0000-0000-0000-000000c7ed01',
-  'accreditation', 'carf', '', 'CARF-9', '', DATE '2027-03-01', NULL, 'From the solo practice');
+  'accreditation', 'carf', '', 'CARF-9', '', DATE '2037-03-01', NULL, 'From the solo practice');
 SELECT public.save_program_credential('f5000000-0000-0000-0000-000000c7ed01', NULL, 'e5000000-0000-0000-0000-000000c7ed01',
   'state_license', NULL, '', 'OR-777', 'OR', NULL, NULL, '');
 RESET ROLE;
