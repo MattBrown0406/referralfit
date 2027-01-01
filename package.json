@@ -78,7 +78,7 @@
     }
   },
   "overrides": {
-    "node-forge": "1.4.2",
+    "node-forge": "1.7.0",
     "postcss": {
       "nanoid": "^3.3.18"
     },
@@ -89,7 +89,7 @@
       "@xmldom/xmldom": "0.9.12"
     },
     "@expo/xcpretty": {
-      "js-yaml": "4.3.2"
+      "js-yaml": "4.3.3"
     }
   }
 }

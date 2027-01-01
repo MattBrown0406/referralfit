@@ -804,7 +804,7 @@ export function CareWorkspace({ caseId, userId, assessment, onAttached, revision
         disabled={busy || !!selected}
         run={() => void refresh(section)}
       />
-      {sent && (
+      {!!sent && (
         <Text style={s.body}>
           Sent for private review · {sent}. In FamilyBridge, open family Tasks → Review ReferralFit plan updates. Nothing has
           been assigned yet.
