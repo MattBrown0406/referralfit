@@ -505,7 +505,7 @@ function Composer({
         say(
           useAI
             ? 'AI review unavailable. Refresh permissions or use the manual plan.'
-            : 'Delivery unconfirmed. Check FamilyBridge before retrying. Refresh if the stage or permission changed.',
+            : 'Delivery unconfirmed. Check FamilyBridge before retrying. If it arrived, close this draft and start a new one for any changes. Refresh if the stage or permission changed.',
         );
     } finally {
       lock.current = false;
@@ -640,7 +640,7 @@ export function CareWorkspace({ caseId, userId, assessment, onAttached, revision
   const [section, open] = useState<'contacts' | 'plan' | 'report'>();
   const [selected, pick] = useState<{ stage: Focus; person?: Person; confirmed: boolean }>();
   const [stage, suggest] = useState<Focus>();
-  const [sent, note] = useState(false);
+  const [sent, note] = useState('');
   const version = useRef(0);
   const sharing = useRef(false);
   function clear() {
@@ -740,7 +740,7 @@ export function CareWorkspace({ caseId, userId, assessment, onAttached, revision
     ]),
   ] as Focus[];
   const choose = (focus: Focus, p?: Person, confirmed = false) => {
-    note(false);
+    note('');
     pick({ stage: focus, person: p, confirmed });
   };
   return (
@@ -806,7 +806,7 @@ export function CareWorkspace({ caseId, userId, assessment, onAttached, revision
       />
       {sent && (
         <Text style={s.body}>
-          Sent for private review. In FamilyBridge, open family Tasks → Review ReferralFit plan updates. Nothing has
+          Sent for private review · {sent}. In FamilyBridge, open family Tasks → Review ReferralFit plan updates. Nothing has
           been assigned yet.
         </Text>
       )}
@@ -826,9 +826,15 @@ export function CareWorkspace({ caseId, userId, assessment, onAttached, revision
           ctx={{ caseId, userId, assessment, plan, report }}
           drafts={drafts}
           close={(did, live) => {
-            if (did) note(true);
-            // A reply that arrives after the draft was hidden only reports it.
-            if (!live) return;
+            const { stage, person } = selected;
+            if (did) note((person ? person.alias + ' · ' : '') + label(stage));
+            // A reply that arrives after the draft was hidden only reports it, and
+            // closes that same draft if it was reopened: its text has been sent.
+            if (!live) {
+              const id = draftKey(stage, person);
+              pick((now) => (now && draftKey(now.stage, now.person) === id ? undefined : now));
+              return;
+            }
             pick(undefined);
             if (did) void refresh(section);
           }}

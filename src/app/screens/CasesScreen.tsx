@@ -77,8 +77,9 @@ function RevenueSummary({ app, totalRevenue, openBalance }: {
     [realCases, receipts.data, todayStamp],
   );
   const undated = React.useMemo(
-    () => receipts.data ? casesMissingPaymentDates(realCases, receipts.data) : 0,
-    [realCases, receipts.data],
+    // Not while a new payment's receipt is still being read back.
+    () => receipts.data && !receipts.loading ? casesMissingPaymentDates(realCases, receipts.data) : 0,
+    [realCases, receipts.data, receipts.loading],
   );
   const year = typeof period === 'number' ? period : current;
   const years = [...totals.keys()].filter(y => y < current);
@@ -127,7 +128,7 @@ function RevenueSummary({ app, totalRevenue, openBalance }: {
         <Text style={styles.revenueNote}>Dated USD payments less refunds. Open balance covers all years.</Text>
       ))}
       {!unavailable && undated > 0 ? (
-        <Text style={styles.revenueNote}>{`${undated === 1 ? '1 case has' : `${undated} cases have`} payments that do not match a dated receipt, so yearly totals may be off. Review payment dates under Business.`}</Text>
+        <Text style={styles.revenueNote}>{`${undated === 1 ? '1 case has' : `${undated} cases have`} payments that do not match a dated receipt, so yearly totals may be off.${app.entitlements.entitlements.pro ? ' Review payment dates under Business.' : ''}`}</Text>
       ) : null}
     </>
   );

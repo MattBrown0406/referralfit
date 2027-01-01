@@ -27,7 +27,7 @@ export async function listFamilyAssessments(caseId: string, limit: 1 | 10 | 'lat
   const { data, error } = await supabase
     .from('family_assessments')
     .select(limit === 1
-      ? 'id,case_id,status,step,urgent,created_at,submitted_at,emailed_at,last_saved_at,expires_at,revoked_at,suicide:answers->>suicideIdeation,homicide:answers->>homicidalIdeation,urgency:answers->>urgencyLevel,concern:answers->>immediateSafetyConcerns,seizure:answers->>seizureHistory,dt:answers->>deliriumTremensHistory,fear:answers->>limitFear'
+      ? 'id,case_id,status,step,urgent,created_at,submitted_at,emailed_at,last_saved_at,expires_at,revoked_at,suicide:answers->>suicideIdeation,homicide:answers->>homicidalIdeation,urgency:answers->>urgencyLevel,concern:answers->>immediateSafetyConcerns,seizure:answers->>seizureHistory,dt:answers->>deliriumTremensHistory,fear:answers->>limitFear,willing:answers->>willingnessToChange'
       : '*')
     .eq('case_id', caseId)
     .order('created_at', { ascending: false })
@@ -40,6 +40,7 @@ export async function listFamilyAssessments(caseId: string, limit: 1 | 10 | 'lat
     return assessmentFromRow({ ...r, answers: {
       suicideIdeation: r.suicide, homicidalIdeation: r.homicide, urgencyLevel: r.urgency,
       immediateSafetyConcerns: r.concern, seizureHistory: r.seizure, deliriumTremensHistory: r.dt, limitFear: r.fear,
+      willingnessToChange: r.willing,
     } });
   }).filter((item): item is FamilyAssessment => Boolean(item));
   // Which invites could not be delivered (the outbox is not readable from the
