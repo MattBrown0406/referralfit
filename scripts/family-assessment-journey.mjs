@@ -39,21 +39,31 @@ export async function assessmentJourney({ practice, browser, start, api, key, ap
     await field('substancesUsed-0-substance').selectOption('Alcohol');
     await field('substancesUsed-0-ageFirstUsed').fill('19');
     for (let i = 3; i < 7; i++) await next();
+    const participants = page.getByRole('button', { name: 'Add member', exact: true });
+    if (skip) {
+      // Answers typed before a change hides their question must never be sent
+      // (the submitted row below has no participants).
+      await field('willingnessToChange').selectOption('6');
+      for (let i = 7; i <= 9; i++) await next();
+      await page.getByRole('group', { name: /considering a DIY/ }).getByLabel('Yes', { exact: true }).check();
+      await participants.click();
+      await field('familyMembersParticipating-0-name').fill('Hidden Member');
+      for (let i = 7; i <= 9; i++) await button('Back');
+    }
     await field('willingnessToChange').selectOption(score);
     for (let i = 7; i <= 9; i++) await next();
-    const participants = page.getByRole('button', { name: 'Add member', exact: true });
     if (!skip) {
       const gate = page.getByRole('group', { name: /considering a DIY/ });
       await gate.waitFor();
       assert.equal(await participants.count(), 0);
       await gate.getByLabel('Yes', { exact: true }).check();
       await participants.click();
-      await field('familyMembersParticipating-0-name').fill('Discarded');
+      await field('familyMembersParticipating-0-name').fill('Kept');
       await gate.getByLabel('No', { exact: true }).check();
       assert.equal(await participants.count(), 0);
       await gate.getByLabel('Yes', { exact: true }).check();
-      assert.equal(await field('familyMembersParticipating-0-name').count(), 0);
-      await participants.click();
+      // Choosing No by mistake and going back to Yes keeps what was typed.
+      assert.equal(await field('familyMembersParticipating-0-name').inputValue(), 'Kept');
       await field('familyMembersParticipating-0-name').fill('Test Parent');
       await field('familyMembersParticipating-0-phone').fill('2025550125');
       await field('familyMembersParticipating-0-email').fill('parent@example.test');

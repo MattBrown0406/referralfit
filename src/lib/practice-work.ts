@@ -79,7 +79,7 @@ export function usePracticeRead<T>(
   deps: readonly unknown[],
   options: { keepWhileLoading?: boolean } = {},
 ) {
-  const [state, setState] = useState<{ data?: T; error?: string; account?: unknown }>({});
+  const [state, setState] = useState<{ data?: T; error?: string; account?: unknown; loading?: boolean }>({});
   const [refresh, setRefresh] = useState(0);
   // The first dependency is the account: what was read for another one is never kept.
   const account = deps[0];
@@ -87,7 +87,7 @@ export function usePracticeRead<T>(
     let current = true;
     // keepWhileLoading: what is on screen stays until the new answer comes,
     // for the same account only.
-    setState((previous) => (options.keepWhileLoading && previous.account === account ? { data: previous.data, account } : { account }));
+    setState((previous) => (options.keepWhileLoading && previous.account === account ? { data: previous.data, account, loading: true } : { account, loading: true }));
     load().then(
       (data) => {
         if (current) setState({ data, account });

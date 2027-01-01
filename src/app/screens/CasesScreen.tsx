@@ -3,7 +3,7 @@ import { Alert, ScrollView, Text, TextInput, TouchableOpacity, View } from 'reac
 import { effectiveDue } from '../../lib/referral-work';
 import { formatMoney } from '../../data';
 import { CaseRecord, isOpenCase } from '../../lib/cases';
-import { annualRevenue } from '../../lib/case-revenue';
+import { annualRevenue, casesMissingPaymentDates } from '../../lib/case-revenue';
 import { money, readReceipts, usePracticeRead } from '../../lib/practice-work';
 import SampleBadge from '../../lib/SampleBadge';
 import { caseIsSample } from '../../lib/sample-data';
@@ -76,6 +76,11 @@ function RevenueSummary({ app, totalRevenue, openBalance }: {
     () => annualRevenue(realCases, receipts.data ?? [], todayStamp),
     [realCases, receipts.data, todayStamp],
   );
+  const undated = React.useMemo(
+    // Not while a new payment's receipt is still being read back.
+    () => receipts.data && !receipts.loading ? casesMissingPaymentDates(realCases, receipts.data) : 0,
+    [realCases, receipts.data, receipts.loading],
+  );
   const year = typeof period === 'number' ? period : current;
   const years = [...totals.keys()].filter(y => y < current);
   if (year < current && !totals.has(year)) years.push(year);
@@ -122,6 +127,9 @@ function RevenueSummary({ app, totalRevenue, openBalance }: {
       ) : (
         <Text style={styles.revenueNote}>Dated USD payments less refunds. Open balance covers all years.</Text>
       ))}
+      {!unavailable && undated > 0 ? (
+        <Text style={styles.revenueNote}>{`${undated === 1 ? '1 case has' : `${undated} cases have`} payments that do not match a dated receipt, so yearly totals may be off.${app.entitlements.entitlements.pro ? ' Review payment dates under Business.' : ''}`}</Text>
+      ) : null}
     </>
   );
 }

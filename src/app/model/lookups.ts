@@ -80,7 +80,7 @@ export function useLookups(
   // rotation breaks ties (src/lib/matching.ts). Referral counts are not an
   // input: the ranker never reads inbound/outbound. With the bed filter on, a
   // confirmed 0 hides; an unknown count sorts below a confirmed open bed.
-  const disputes = useDisputedPrograms(activeUserId ? activeUserId + ':' + workspaceEpoch + ':' + tab : '');
+  const disputes = useDisputedPrograms(activeUserId ? activeUserId + ':' + workspaceEpoch : '', tab);
   const matches = useMemo(
     () => rankPrograms(draftMatchProfile, partners, scorecards, bedOptions),
     [draftMatchProfile, partners, scorecards, bedOptions],

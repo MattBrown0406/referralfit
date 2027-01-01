@@ -44,7 +44,8 @@ export type Answers = Record<string, unknown>;
 
 /** Notes the page shows at fixed places, in the practice's name where it matters. */
 export const NOTES = {
-  intro: (practice: string) => `${practice} asked you to fill out this confidential assessment about your loved one. It gathers background for planning an intervention and finding the right care. It is not a diagnosis or a clinical evaluation.`,
+  intro: (practice: string) => `${practice} would like for you to fill out this confidential assessment to help make the best clinical and financial recommendations possible for treatment options. Please fill this out as completely as possible, but don't worry if you don't have all the answers to the questions in this assessment.`,
+  notDiagnosis: 'This form is not a diagnosis or a clinical evaluation.',
   saving: 'Your answers save as you go, so you can stop and come back with the same link. Answer what you can; only a few questions are required.',
   time: 'It takes most families 30 to 45 minutes.',
   privacy: (practice: string) => `Your answers go only to ${practice}. Please do not forward the link: anyone with it can see what you have saved so far.`,

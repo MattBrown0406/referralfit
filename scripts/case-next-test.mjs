@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 const require = createRequire(import.meta.url);
 const tmp = '../node_modules/.cache/next-step/';
@@ -14,12 +15,19 @@ function load(name) {
       .transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } })
       .outputText.replaceAll('require("./assessment-schema")', 'require("./assessment-schema.cjs")'),
   );
-  return require(out.pathname);
+  return require(fileURLToPath(out));
 }
 load('assessment-schema');
 const { reviewFacts } = load('assessment-review');
 const { caseNext, benefitsNext } = load('case-next');
 const { validTopics, suggestedTopics } = load('family-starter');
+// A reason repeats only what the family answered.
+const fear = suggestedTopics({ limitFear: 'once', familyReadyIntervention: 'unsure' });
+assert.ok(fear.boundaries);
+assert.equal(fear.enabling, undefined, 'a concern about threats is not a report of enabling');
+assert.match(fear.preparation, /unsure/);
+assert.match(suggestedTopics({ familyEnabling: 'some' }).enabling, /enabling/);
+assert.equal(suggestedTopics({ familyReadyIntervention: 'not_ready' }).preparation, undefined);
 const base = { status: 'inquiry', now: Date.parse('2026-12-01'), intake: null };
 const sent = { status: 'sent', expiresAt: '2026-12-05' };
 const returned = { status: 'submitted', submittedAt: '2026-12-02' };

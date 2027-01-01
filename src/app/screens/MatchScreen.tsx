@@ -247,7 +247,7 @@ export function MatchScreen({ app }: { app: AppModel }) {
         <View style={styles.wrapPills}>
           {clientPopulations.map((population) => <Pill key={population} label={population === 'Any' ? 'Any adult or teen' : population} active={matchPopulation === population} onPress={() => setMatchPopulation(population)} />)}
         </View>
-        <Text style={styles.matchFieldHint}>Select Men or Women to include programs restricted to that group. Adolescent matches require teen services. Programs focused exclusively on sex addiction require that need to be selected.</Text>
+        <Text style={styles.matchFieldHint}>Select Men or Women to include programs restricted to that group. Adolescent matches require teen services. To find boys-only or girls-only teen programs, also choose Men only or Women only under needs. Programs focused exclusively on sex addiction require that need to be selected.</Text>
 
         <Text style={styles.fieldLabel}>HAS A BED FOR</Text>
         <View style={styles.wrapPills}>

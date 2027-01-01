@@ -201,7 +201,8 @@ SELECT is(
 SELECT is(
   (SELECT id FROM public.request_vob(jsonb_build_object(
        'id', gen_random_uuid(), 'case_id', 'a9000000-0000-0000-0000-00000000d100',
-       'partner_id', 'e3000000-0000-0000-0000-00000000d100'))),
+       'partner_id', 'e3000000-0000-0000-0000-00000000d100',
+       'plan_revision', (SELECT b.plan_revision FROM public.case_benefits b WHERE b.case_id = 'a9000000-0000-0000-0000-00000000d100')))),
   'c3000000-0000-0000-0000-00000000d100'::uuid,
   'a new request id for the same partner and policy reuses the open request'
 );

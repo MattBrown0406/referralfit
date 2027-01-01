@@ -94,7 +94,12 @@ async function send(caseId: string, care: string, fields: Record<string, unknown
   return data;
 }
 type Contact = { id: string; name: string; relationship: string };
-function Participants({ caseId, plan, refresh }: { caseId: string; plan: PlanStatus; refresh: () => void }) {
+function Participants({ caseId, plan, sharing, refresh }: {
+  caseId: string;
+  plan: PlanStatus;
+  sharing: { current: boolean };
+  refresh: () => void;
+}) {
   const [list, set] = useState<Contact[]>(),
     [id, pick] = useState(''),
     [job, role] = useState<keyof typeof jobs>('participant');
@@ -127,7 +132,17 @@ function Participants({ caseId, plan, refresh }: { caseId: string; plan: PlanSta
         if (Platform.OS === 'web') {
           if (navigator.share) await navigator.share({ text: message });
           else await navigator.clipboard.writeText(message);
-        } else await Share.share({ message });
+        } else {
+          // Android reports the share as done as soon as the sheet opens, so
+          // the flag is lowered when the app is active again instead.
+          sharing.current = Platform.OS === 'android';
+          try {
+            await Share.share({ message });
+          } catch (error) {
+            sharing.current = false;
+            throw error;
+          }
+        }
         say('Confirm below only after you send the link to the intended person.');
       } else {
         const data = await send(caseId, action, { contact: id, job, revision: current?.revision });
@@ -395,27 +410,37 @@ const sections = {
   firstWeek: 'First week',
   individual: 'Individual adaptation',
 };
+// The member's own wording and its request id, kept in memory while the panel
+// rechecks permission (an app switch, a new progress connection). Sending again
+// with the same id cannot create a second proposal.
+export type KeptDrafts = Record<string, { draft: Draft; days: number; request: string }>;
+const draftKey = (stage: Focus, person?: Person) => stage + ':' + (person?.key ?? '');
 type Context = { caseId: string; userId: string; assessment?: FamilyAssessment; plan: PlanStatus; report?: Report };
 function Composer({
   ctx,
   stage,
   person,
   confirmedStage,
+  drafts,
   close,
 }: {
   ctx: Context;
   stage: Focus;
   person?: Person;
   confirmedStage: boolean;
-  close: (sent: boolean) => void;
+  drafts: { current: KeptDrafts };
+  /** `live` is false when the draft was hidden before the reply arrived. */
+  close: (sent: boolean, live: boolean) => void;
 }) {
-  const [draft, set] = useState<Draft>(() => manualPlan(stage, person)),
-    [days, due] = useState(3),
+  const id = draftKey(stage, person);
+  const [kept] = useState(() => drafts.current[id]);
+  const [draft, set] = useState<Draft>(() => kept?.draft ?? manualPlan(stage, person)),
+    [days, due] = useState(kept?.days ?? 3),
     [ok, agree] = useState(false),
     [busy, wait] = useState(false);
   const [message, say] = useState(''),
     [consent, ai] = useState(false),
-    [request] = useState(() => randomUUID());
+    [request] = useState(() => kept?.request ?? randomUUID());
   const lock = useRef(false),
     alive = useRef(true);
   useEffect(() => {
@@ -424,6 +449,9 @@ function Composer({
       alive.current = false;
     };
   }, []);
+  useEffect(() => {
+    drafts.current[id] = { draft, days, request };
+  }, [draft, days]);
   const indicators = ctx.assessment ? suggestedTopics(ctx.assessment.answers) : {};
   async function runPlan(useAI: boolean) {
     if (lock.current || (useAI ? !consent : !ok)) return;
@@ -469,14 +497,15 @@ function Composer({
           days,
         });
         if (result.ok !== true) throw Error();
-        if (alive.current) close(true);
+        if (drafts.current[id]?.request === request) delete drafts.current[id];
+        close(true, alive.current);
       }
     } catch {
       if (alive.current)
         say(
           useAI
             ? 'AI review unavailable. Refresh permissions or use the manual plan.'
-            : 'Delivery unconfirmed. Check FamilyBridge before retrying. Refresh if the stage or permission changed.',
+            : 'Delivery unconfirmed. Check FamilyBridge before retrying. If it arrived, close this draft and start a new one for any changes. Refresh if the stage or permission changed.',
         );
     } finally {
       lock.current = false;
@@ -586,7 +615,7 @@ function Composer({
         disabled={busy || !ok || !draft.title.trim() || !draft.detail.trim()}
         run={() => void runPlan(false)}
       />
-      <Button title="Close without sending" disabled={busy} run={() => close(false)} />
+      <Button title="Close without sending" disabled={busy} run={() => { delete drafts.current[id]; close(false, true); }} />
       {!!message && (
         <Text style={s.warn} accessibilityRole="alert">
           {message}
@@ -601,8 +630,9 @@ type Props = {
   assessment?: FamilyAssessment;
   onAttached: (attached: boolean) => void;
   revision: number;
+  drafts: { current: KeptDrafts };
 };
-export function CareWorkspace({ caseId, userId, assessment, onAttached, revision }: Props) {
+export function CareWorkspace({ caseId, userId, assessment, onAttached, revision, drafts }: Props) {
   const [plan, set] = useState<PlanStatus>(),
     [report, show] = useState<Report>(),
     [message, say] = useState(''),
@@ -610,8 +640,9 @@ export function CareWorkspace({ caseId, userId, assessment, onAttached, revision
   const [section, open] = useState<'contacts' | 'plan' | 'report'>();
   const [selected, pick] = useState<{ stage: Focus; person?: Person; confirmed: boolean }>();
   const [stage, suggest] = useState<Focus>();
-  const [sent, note] = useState(false);
+  const [sent, note] = useState('');
   const version = useRef(0);
+  const sharing = useRef(false);
   function clear() {
     version.current++;
     show(undefined);
@@ -663,7 +694,10 @@ export function CareWorkspace({ caseId, userId, assessment, onAttached, revision
   useEffect(() => {
     void refresh();
     const sub = AppState.addEventListener('change', (s) => {
-      if (s === 'background') {
+      if (s === 'active') sharing.current = false;
+      // Android's share sheet sends the app to the background. Clearing then
+      // would take away the one-time link being shared.
+      if (s === 'background' && !sharing.current) {
         clear();
         say('Refresh to recheck permission.');
       }
@@ -706,7 +740,7 @@ export function CareWorkspace({ caseId, userId, assessment, onAttached, revision
     ]),
   ] as Focus[];
   const choose = (focus: Focus, p?: Person, confirmed = false) => {
-    note(false);
+    note('');
     pick({ stage: focus, person: p, confirmed });
   };
   return (
@@ -770,9 +804,9 @@ export function CareWorkspace({ caseId, userId, assessment, onAttached, revision
         disabled={busy || !!selected}
         run={() => void refresh(section)}
       />
-      {sent && (
+      {!!sent && (
         <Text style={s.body}>
-          Sent for private review. In FamilyBridge, open family Tasks → Review ReferralFit plan updates. Nothing has
+          Sent for private review · {sent}. In FamilyBridge, open family Tasks → Review ReferralFit plan updates. Nothing has
           been assigned yet.
         </Text>
       )}
@@ -782,7 +816,7 @@ export function CareWorkspace({ caseId, userId, assessment, onAttached, revision
         </Text>
       )}
       {plan && complete && section === 'contacts' && (
-        <Participants caseId={caseId} plan={plan} refresh={() => void refresh('contacts')} />
+        <Participants caseId={caseId} plan={plan} sharing={sharing} refresh={() => void refresh('contacts')} />
       )}
       {plan && complete && selected ? (
         <Composer
@@ -790,12 +824,19 @@ export function CareWorkspace({ caseId, userId, assessment, onAttached, revision
           person={selected.person}
           confirmedStage={selected.confirmed}
           ctx={{ caseId, userId, assessment, plan, report }}
-          close={(did) => {
-            pick(undefined);
-            if (did) {
-              note(true);
-              void refresh(section);
+          drafts={drafts}
+          close={(did, live) => {
+            const { stage, person } = selected;
+            if (did) note((person ? person.alias + ' · ' : '') + label(stage));
+            // A reply that arrives after the draft was hidden only reports it, and
+            // closes that same draft if it was reopened: its text has been sent.
+            if (!live) {
+              const id = draftKey(stage, person);
+              pick((now) => (now && draftKey(now.stage, now.person) === id ? undefined : now));
+              return;
             }
+            pick(undefined);
+            if (did) void refresh(section);
           }}
         />
       ) : (

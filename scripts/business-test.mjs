@@ -58,7 +58,7 @@ function equal(label, actual, expected) {
       compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2021 },
     }).outputText);
   }
-  const { annualRevenue } = require(path.join(tmpDir, 'lib/case-revenue.js'));
+  const { annualRevenue, casesMissingPaymentDates } = require(path.join(tmpDir, 'lib/case-revenue.js'));
   const records = [
     { id: 'old', createdAt: '2024-01-01', status: 'closed', paidAmount: 5000 },
     { id: 'sample', isSample: true },
@@ -85,6 +85,11 @@ function equal(label, actual, expected) {
     annualRevenue(records, rows, '2027-01-01').get(2027), 24849);
   equal('Refunds can leave a negative year', annualRevenue(records, [receipt(midnight, -500)], '2027-01-01').get(2027), -500);
   equal('Empty years show zero for this year and last', [...annualRevenue(records, [], '2028-01-01')], [[2028, 0], [2027, 0]]);
+  const manual = (case_id, cents, cash_state = 'counted', id = 'manual:1') => ({ case_id, receipt: id, cents, cash_state, currency: 'USD', occurred_at: midnight });
+  const paid = (id, paidAmount, props = {}) => ({ id, paidAmount, ...props });
+  equal('Flags typed totals, refunds and unreviewed payments, not matching, Square or sample cases', casesMissingPaymentDates(
+    [paid('ok', 50), paid('typed', 5000), paid('refunded', 0), paid('review', 0), paid('square', 0), paid('sample', 9, { isSample: true }), paid('none', 0)],
+    [manual('ok', '5000'), manual('refunded', 500000), manual('review', 100, 'review'), manual('square', 700, 'counted', 'sq:payment:1')]), 3);
   if (oldZone === undefined) delete process.env.TZ;
   else process.env.TZ = oldZone;
 }

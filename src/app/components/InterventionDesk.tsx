@@ -11,6 +11,7 @@ import {
   intervals,
   type Facts,
 } from '../../lib/intervention';
+import { localDateStamp, localDayOf } from '../helpers/dates';
 import type { AppModel } from '../useAppModel';
 import { COLORS } from '../theme';
 type EventKey = keyof typeof outcomes;
@@ -140,7 +141,9 @@ function useDesk<T>(id?: string) {
     wait(true);
     say('');
     try {
-      const r = await supabase.rpc('intervention_desk', { p_action: action, p_case: id ?? null, p_input: input });
+      const r = await supabase.rpc('intervention_desk', { p_action: action, p_case: id ?? null,
+        // Follow-up days are counted from this device's calendar day, not the server's UTC day.
+        p_input: { ...input, today: localDateStamp() } });
       if (r.error || !r.data) throw Error();
       if (version.current === n) set(r.data);
       if (action === 'verify') verificationListeners.forEach((refresh) => refresh());
@@ -388,7 +391,10 @@ export function InterventionDesk({ id }: { id: string }) {
   );
 }
 const verificationListeners = new Set<() => void>();
-export function useDisputedPrograms(scope: string) {
+// Checked again when `trigger` changes (another tab), keeping the last answer
+// for this account and workspace meanwhile: a disputed program must not come
+// back to the list while the check runs, or because it failed.
+export function useDisputedPrograms(scope: string, trigger = '') {
   const [revision, change] = useState(0);
   useEffect(() => {
     const refresh = () => change((n) => n + 1);
@@ -416,7 +422,7 @@ export function useDisputedPrograms(scope: string) {
     return () => {
       alive = false;
     };
-  }, [scope, revision]);
+  }, [scope, revision, trigger]);
   return result?.scope === scope ? result.alerts : undefined;
 }
 export function ProgramCheck({ id }: { id: string }) {
@@ -469,6 +475,9 @@ export function ProgramCheck({ id }: { id: string }) {
                   {label} ·{' '}
                   {item ? status[item.result] + ' ' + day(item.at) + (expired ? ' · refresh' : '') : 'Unverified'}
                 </Text>
+                {item?.result === 'conflict' && (
+                  <Text style={css.note}>Only the practice owner can change a discrepancy.</Text>
+                )}
                 <Choices
                   items={status}
                   disabled={busy}
@@ -489,8 +498,10 @@ export function ProgramCheck({ id }: { id: string }) {
   );
 }
 
+// Timestamps count as this device's calendar day; plain dates stay as they are.
+const calendarDay = (v: string) => (v.length > 10 ? localDayOf(v) : v);
 const elapsed = (a: string, b: string) =>
-  Math.round((Date.parse(b.slice(0, 10)) - Date.parse(a.slice(0, 10))) / 86400000);
+  Math.round((Date.parse(calendarDay(b)) - Date.parse(calendarDay(a))) / 86400000);
 function Results({ rows }: { rows: Brief[] }) {
   const cases = rows.filter((x) => x.first),
     placed = cases.filter((x) => x.admitted);
@@ -555,7 +566,7 @@ export function MorningBrief({ app }: { app: AppModel }) {
       sub.remove();
     };
   }, []);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localDateStamp();
   const queue = (data?.cases ?? [])
     .filter((x) => x.open && app.caseById.has(x.id))
     .map((x) => {

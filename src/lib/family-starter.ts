@@ -37,14 +37,20 @@ export function suggestedTopics(a: Record<string, unknown>): Partial<Record<Topi
   if (a.rescueMoney === 'repeated') reasons.money='Review how money requests are handled.';
   if (a.rescueSelf === 'repeated') reasons.personal='Discuss the caregiver’s own support and wellbeing.';
   if (['rescueCover','rescueFeelings','rescueControl','rescueSecrets'].some(k=>a[k]==='repeated')) reasons.enabling='Explore responsibilities and what is making change difficult.';
-  if (reasons.boundaries) reasons.enabling = 'The family reported taking over responsibilities.';
+  // Each reason repeats only what the family answered: a concern about threats
+  // or trust is not a report of enabling.
+  if (a.familyEnabling === 'yes' || a.familyEnabling === 'some')
+    reasons.enabling ??= 'The family reported enabling behaviors.';
   if (reasons.alignment) reasons.communication = 'Family members may benefit from a shared communication plan.';
-  if (a.familyReadyIntervention) reasons.preparation = 'The family described readiness for an intervention.';
+  if (a.familyReadyIntervention === 'yes' || a.familyReadyIntervention === 'mostly')
+    reasons.preparation = 'The family described readiness for an intervention.';
+  else if (a.familyReadyIntervention === 'unsure')
+    reasons.preparation = 'The family is unsure it is ready for an intervention.';
   if (a.treatmentPreferences || a.priorTreatment === 'yes')
     reasons.expectations = 'Treatment preferences or prior care were reported.';
   if (a.priorTreatment === 'yes' || reasons.home)
     reasons.discharge = 'Review continuity of care and the home environment.';
-  if (a.supportNetwork || a.familyUnityLevel) reasons.personal = 'Include each family member’s own recovery.';
+  if (a.supportNetwork || a.familyUnityLevel) reasons.personal ??= 'Include each family member’s own recovery.';
   if (reasons.boundaries || reasons.money || reasons.alignment)
     reasons.accountability = 'Review shared agreements and responsibilities.';
   return reasons;
