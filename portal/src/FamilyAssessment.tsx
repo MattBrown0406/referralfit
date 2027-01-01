@@ -12,7 +12,6 @@ import {
   firstProblemField,
   pruneHidden,
   assessmentSteps,
-  pruneIntervention,
   readChecks,
   writeChecks,
   safetyFlags,
@@ -232,7 +231,7 @@ export default function FamilyAssessment() {
     const own = sameAnswers(fresh.answers, sent) || unconfirmedRef.current.some((item) => sameAnswers(item, fresh.answers));
     // The server holds this page's own earlier save: the page's answers as
     // they are now are the newest (an answer changed back stays changed back).
-    const merged = own ? answersRef.current : pruneIntervention(mergeAnswers(baseRef.current, answersRef.current, fresh.answers));
+    const merged = own ? answersRef.current : mergeAnswers(baseRef.current, answersRef.current, fresh.answers);
     revisionRef.current = fresh.revision;
     baseRef.current = fresh.answers;
     unconfirmedRef.current = [];
@@ -375,9 +374,10 @@ export default function FamilyAssessment() {
 
   function setAnswer(field: Field, value: unknown) {
     editsRef.current += 1;
-    const changed = { ...answersRef.current, [field.id]: value };
-    const next = field.id === 'willingnessToChange' || field.id === 'consideringIntervention'
-      ? pruneIntervention(changed) : changed;
+    // Answers to questions this one hides stay in the draft, so choosing the
+    // wrong option and going back loses nothing. pruneHidden leaves them out
+    // when the form is sent.
+    const next = { ...answersRef.current, [field.id]: value };
     answersRef.current = next;
     setAnswers(next);
     queueSave();
@@ -433,6 +433,13 @@ export default function FamilyAssessment() {
       const done = await supabase.functions.invoke('family-assessment-upload', { body: { token, side, action: 'done', path: target.path } });
       if (done.error || (done.data as { done?: unknown } | null)?.done !== true) throw new Error('done');
       setCards((current) => ({ ...current, [side]: true }));
+      // This page's own photo is not a change to what is being signed for:
+      // without this, the next refresh would clear the signature.
+      if (consentContext.current) {
+        const context = JSON.parse(consentContext.current) as unknown[];
+        context[side === 'front' ? 4 : 5] = true;
+        consentContext.current = JSON.stringify(context);
+      }
     } catch {
       setPhotoError((current) => ({ ...current, [side]: 'The photo was not sent. Check your connection and try again, or type the details from the card below.' }));
     } finally {
@@ -473,6 +480,9 @@ export default function FamilyAssessment() {
     }
     // Answers to questions that are now hidden are not kept.
     const final = pruneHidden(answersRef.current);
+    // The server compares the signed sharing terms, which name the client,
+    // after trimming plain spaces only; a pasted tab would never match.
+    if (typeof final.fullName === 'string') final.fullName = final.fullName.trim();
     try {
       const { error } = await supabase.rpc('public_family_assessment_submit_v2', {
         p_program_permission: sharePrograms,

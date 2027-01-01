@@ -1,4 +1,4 @@
-import { CareWorkspace } from './CareWorkspace';
+import { CareWorkspace, type KeptDrafts } from './CareWorkspace';
 import { SafetyMenu } from '../../lib/ContentSafety';
 import { countUse } from '../../lib/usage';
 import { useEffect, useRef, useState } from 'react';
@@ -26,6 +26,7 @@ export function FamilyStarter(props: Props | { caseId: string; userId: string })
   const [revision, refresh] = useState(0);
   const caseId = 'caseId' in props ? props.caseId : props.assessment.caseId;
   const [verified, setVerified] = useState(false);
+  const drafts = useRef<KeptDrafts>({});
   return (
     <View style={s.panel}>
       <TouchableOpacity
@@ -34,6 +35,7 @@ export function FamilyStarter(props: Props | { caseId: string; userId: string })
         onPress={() => {
           setVerified(false);
           setAttached(false);
+          drafts.current = {};
           toggle(!open);
         }}
         style={s.button}
@@ -49,7 +51,7 @@ export function FamilyStarter(props: Props | { caseId: string; userId: string })
       {open && !verified && <VerifyMailbox onVerified={() => setVerified(true)} />}
       {open && verified && (
         <CareWorkspace key={String(revision)} caseId={caseId} userId={props.userId}
-          assessment={assessment} onAttached={setAttached} revision={revision} />
+          assessment={assessment} onAttached={setAttached} revision={revision} drafts={drafts} />
       )}
       {open && verified && !attached && <FamilyInvite caseId={caseId} assessment={assessment} changed={()=>refresh(n=>n+1)} />}
       {open && !attached && 'assessment' in props && <Draft {...props} verified={verified} />}
@@ -628,6 +630,7 @@ function Progress({ caseId, verified, changed }: { caseId: string; verified: boo
     [busy, wait] = useState(false),
     [error, fail] = useState(false);
   const lock = useRef(false);
+  const wasConnected = useRef(false);
   useEffect(() => {
     if (!summary?.connected) return;
     // Clear stale counts while the panel is left open. Refresh requires a fresh access check.
@@ -645,7 +648,8 @@ function Progress({ caseId, verified, changed }: { caseId: string; verified: boo
     markStopped(false);
     wait(true);
     fail(false);
-    show(undefined);
+    // A failed pairing keeps the form and its short-lived code for another try.
+    if (progress !== 'pair') show(undefined);
     try {
       const { data, error } = await supabase.functions.invoke('family-starter', {
         body: { progress, caseId, ...(progress === 'pair' ? { code, authorized: ok } : {}) },
@@ -656,10 +660,14 @@ function Progress({ caseId, verified, changed }: { caseId: string; verified: boo
         if (data.connected) throw Error();
         markStopped(true);
       }
-      if (progress !== 'read' || !data.connected) changed();
+      // Looking at progress that was never connected changes nothing above.
+      if (progress !== 'read' || (wasConnected.current && !data.connected)) changed();
+      wasConnected.current = data.connected;
       show(data);
-      type('');
-      approve(false);
+      if (progress !== 'read' || data.connected) {
+        type('');
+        approve(false);
+      }
     } catch {
       fail(true);
     } finally {

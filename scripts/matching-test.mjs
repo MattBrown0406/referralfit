@@ -185,6 +185,14 @@ const ids = (ranked) => ranked.map((score) => score.partner.id);
   const adultWoman = profile({ population: 'Women', therapies: ['Trauma'] });
   assert.deepEqual(ids(rankPrograms(adultWoman, [adultOnly, teenOnly, both, teenByNeed], noCards)).sort(), ['adult', 'both'].sort(),
     'an adult never sees an adolescent-only program');
+  const boys = partner({ id: 'boys', populations: ['Adolescents', 'Men only'], therapies: ['Trauma'] });
+  const girls = partner({ id: 'girls', populations: ['Adolescents'], therapies: ['Women only', 'Trauma'] });
+  const men = partner({ id: 'men', populations: ['Men only'], therapies: ['Trauma'] });
+  const everyone = [boys, girls, men, teenOnly];
+  const teenWith = (need) => ids(rankPrograms(profile({ population: 'Adolescent', therapies: need ? [need, 'Trauma'] : ['Trauma'] }), everyone, noCards)).sort();
+  assert.deepEqual(teenWith(''), ['teen'], 'a teen search alone does not establish gender eligibility');
+  assert.deepEqual(teenWith('Men only'), ['boys'], 'boys-only teen programs can be found, adult men-only ones stay out');
+  assert.deepEqual(teenWith('Women only'), ['girls'], 'girls-only teen programs can be found');
   const legacyTeen = profile({ therapies: ['Adolescent', 'Trauma'] });
   assert.deepEqual(ids(rankPrograms(legacyTeen, [adultOnly, teenOnly, both], noCards)).sort(), ['both', 'teen'].sort());
 }

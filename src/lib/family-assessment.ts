@@ -13,7 +13,6 @@ import {
   dsmCount,
   dsmSeverity,
   fieldIndex,
-  fieldVisible,
   safetyFlags,
   sectionAnswerLines,
   withdrawalWarning,
@@ -207,7 +206,8 @@ const FIELDS = fieldIndex();
 
 function lineFor(field: Field, answers: Answers): string {
   const section = SECTIONS.find((item) => item.fields.includes(field));
-  if (!section || !fieldVisible(field, answers)) return '';
+  // sectionAnswerLines leaves out hidden questions, and keeps older assessments' answers.
+  if (!section) return '';
   const line = sectionAnswerLines({ ...section, fields: [field] }, answers)[0];
   return line ? `${line.label}: ${line.value}` : '';
 }

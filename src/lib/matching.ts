@@ -163,7 +163,12 @@ export function populationForProfile(profile: Pick<ReferralMatch, 'population' |
   return 'Any';
 }
 
-function admits(population: ClientPopulation, rules: ReturnType<typeof admissionRules>): boolean {
+function admits(population: ClientPopulation, rules: ReturnType<typeof admissionRules>, needs: string[] = []): boolean {
+  // A teen search says nothing about gender, so the Men only or Women only need
+  // does: with it, boys-only and girls-only teen programs can be found.
+  if (population === 'Adolescent' && rules.teens && rules.menOnly !== rules.womenOnly) {
+    return needs.some((need) => tag(need) === (rules.menOnly ? 'men only' : 'women only'));
+  }
   // Unknown gender is not evidence for a restricted program. Contradictory
   // "only" restrictions cannot be resolved by ranking or a positive bed count.
   if (rules.menOnly && population !== 'Men') return false;
@@ -172,8 +177,8 @@ function admits(population: ClientPopulation, rules: ReturnType<typeof admission
   return population === 'Any' || !rules.teens || rules.adults;
 }
 
-export function populationFits(population: ClientPopulation, partner: Partner): boolean {
-  return admits(population, admissionRules(partner));
+export function populationFits(population: ClientPopulation, partner: Partner, needs: string[] = []): boolean {
+  return admits(population, admissionRules(partner), needs);
 }
 
 // ─── Needs ──────────────────────────────────────────────────────────────────
@@ -571,7 +576,7 @@ export function scoreProgram(
   const partnerTypeList = typesForPartner(partner);
   if (profile.levelOfCare === 'Any type' ? isIndividualProfessional(partnerTypeList) : !partnerTypeList.includes(profile.levelOfCare)) failed.push('level');
   const admissions = admissionRules(partner);
-  if (!admits(populationForProfile(profile), admissions)) failed.push('population');
+  if (!admits(populationForProfile(profile), admissions, profile.therapies)) failed.push('population');
   if (admissions.sexAddictionOnly && !profile.therapies.some((need) => tag(need) === 'sex addiction')) failed.push('specialty');
   const payment = paymentFitForPartner(profile, partner);
   if (!payment.paymentFit) failed.push('payment');

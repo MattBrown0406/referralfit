@@ -174,6 +174,11 @@ export function matchFromAssessment(input: AssessmentMatchInput): AssessmentMatc
   if (years !== null && years < 18) {
     population = 'Adolescent';
     used.push(`Adolescent: age ${years}`);
+    if (gender === 'male' || gender === 'female') {
+      toCheck.push(gender === 'male'
+        ? 'Boys-only teen programs are not in this search. Add Men only to see them (it hides co-ed programs).'
+        : 'Girls-only teen programs are not in this search. Add Women only to see them (it hides co-ed programs).');
+    }
   } else if (gender === 'male') {
     population = 'Men';
     used.push('Men: gender Male');

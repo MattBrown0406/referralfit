@@ -91,6 +91,11 @@ check(() => {
   }
 }, 'skip the intervention page only at 7–10, discard hidden details, keep safety answers');
 check(() => {
+  const old = { willingnessToChange: '8', familyEnabling: 'some', enablingDetails: 'Pays rent', childrenPresent: 'yes', familyUnityLevel: 'divided' };
+  assert.equal(app.dimensionHints(old).environment.length, 4, 'an older assessment keeps its family answers on the rating sheet');
+  assert.equal(app.dimensionHints({ ...old, consideringIntervention: 'no' }).environment.length, 0, 'skipped questions stay hidden on a new one');
+}, 'family answers on the level-of-care sheet');
+check(() => {
   const a = { whatMotivatesIndividual: 'Family and money', treatmentPreferences: 'Near home, quiet room' };
   for (const f of SECTIONS[11].fields.filter((f) => f.kind === 'checksWithOther')) {
     assert.deepEqual(schema.readChecks(f.options, a[f.id]), { checked: [], other: a[f.id] });
@@ -358,6 +363,9 @@ check(() => {
   assert.match(page, /if \(uploading\) \{ setProblem\(/, 'sending waits for a card photo on its way');
   assert.match(page, /conflictsRef\.current !== conflicts/, 'answers from another device while signing are looked over first');
   assert.match(page, /pruneHidden\(answersRef\.current\)/, 'answers to hidden questions are not sent');
+  assert.doesNotMatch(page, /pruneIntervention/, 'a wrong choice in one question never erases saved answers to others');
+  assert.match(page, /final\.fullName = final\.fullName\.trim\(\)/, 'the sharing terms name the client as the server does');
+  assert.match(page, /context\[side === 'front' \? 4 : 5\] = true/, 'a card photo sent from this page does not clear the signature');
   assert.match(page, /withdrawalWarning\(answers\) \? <div className="fa-warning" role="alert">\{WITHDRAWAL_TEXT\}/, 'the withdrawal warning shows where it was asked');
   assert.match(page, /p_consent_version: open\.consentVersion/);
   assert.doesNotMatch(page, /localStorage/, 'answers never stay in the browser');
@@ -409,6 +417,11 @@ check(() => {
 
 check(() => {
   const sheet = read('src/lib/FamilyAssessmentSheet.tsx');
+  // Panels beside each other need different keys: with the same one, React drops
+  // a running AI review and leaves an old one on screen.
+  const keys = [...sheet.matchAll(/<(?:AssessmentReview|FamilyStarter|InterventionContacts|ProgramSharing)\b[^>]*?key=\{([^}]+)\}/g)].map((m) => m[1].replace(/\s/g, ''));
+  assert.equal(keys.length, 4);
+  assert.equal(new Set(keys).size, 4, 'each panel under a finished assessment has its own key');
   const app = readAppSource();
   assert.match(sheet, /requestCardReading\(assessment\.id, cardSides\(assessment\), carriers, key\)/);
   assert.match(sheet, /The card photos go to Anthropic on your own key to be read/);

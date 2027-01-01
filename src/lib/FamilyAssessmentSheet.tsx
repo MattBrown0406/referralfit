@@ -509,7 +509,7 @@ export default function FamilyAssessmentSheet({ onImported, initialId, allowStar
                 <Text style={styles.urgentNote}>Reach out to the family today. If someone may be in danger, call 911; for a mental health crisis, call or text 988.</Text>
               ) : null}
               {aiKeysSupported && hasKey && !loadError && (
-                <AssessmentReview key={userId + finished.id} assessment={finished} userId={userId} />
+                <AssessmentReview key={'review' + userId + finished.id} assessment={finished} userId={userId} />
               )}
               <View style={styles.card}>
                 <Text style={styles.cardTitle}>Level of care</Text>
@@ -539,11 +539,11 @@ export default function FamilyAssessmentSheet({ onImported, initialId, allowStar
               {allowStarter && onImported && !loadError && finished.id === newest?.id &&
                 Array.isArray(finished.answers.familyMembersParticipating) && finished.answers.familyMembersParticipating.length > 0 &&
                 finished.answers.consideringIntervention !== 'no' && (
-                  <InterventionContacts key={finished.id} assessment={finished} onImported={onImported} />
+                  <InterventionContacts key={'contacts' + finished.id} assessment={finished} onImported={onImported} />
                 )}
               {!loadError && <ProgramSharing key={'program'+userId+finished.id} assessment={finished} />}
               {allowStarter && !loadError && finished.id === newest?.id && (
-                <FamilyStarter hasKey={hasKey} key={userId + finished.id} assessment={finished} userId={userId} />
+                <FamilyStarter hasKey={hasKey} key={'starter' + userId + finished.id} assessment={finished} userId={userId} />
               )}
 
               {builtBrief ? (
